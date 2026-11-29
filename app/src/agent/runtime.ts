@@ -110,6 +110,8 @@ export async function runAgent(
       messages: [...history, command],
       tools: runTools,
       signal,
+      // cu-bench only: SHUDDHALEKHAN_AGENT_MAX_STEPS=Infinity removes the cap (see app/scripts/cu-bench/bench.ts).
+      maxSteps: Number(process.env.SHUDDHALEKHAN_AGENT_MAX_STEPS) || undefined,
       onStatus: callbacks.onStatus,
       onSteps: callbacks.onSteps,
       onAudit: callbacks.onAudit,
