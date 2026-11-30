@@ -9,13 +9,13 @@ const CONSONANTS: Record<string, string> = {
   क: 'k', ख: 'kh', ग: 'g', घ: 'gh', ङ: 'n', च: 'ch', छ: 'chh', ज: 'j', झ: 'jh', ञ: 'n',
   ट: 't', ठ: 'th', ड: 'd', ढ: 'dh', ण: 'n', त: 't', थ: 'th', द: 'd', ध: 'dh', न: 'n',
   प: 'p', फ: 'ph', ब: 'b', भ: 'bh', म: 'm', य: 'y', र: 'r', ऱ: 'r', ल: 'l', ळ: 'l', व: 'v',
-  श: 'sh', ष: 'sh', स: 's', ह: 'h',
+  श: 'sh', ष: 'sh', स: 's', ह: 'h', ऩ: 'n', ऴ: 'l',
 };
 // NFC splits these into consonant + nukta, so the pair is looked up after normalizing.
 const NUKTA_CONSONANTS: Record<string, string> = { क: 'q', ख: 'kh', ग: 'g', ज: 'z', फ: 'f', ड: 'd', ढ: 'dh', य: 'y' };
 const VOWELS: Record<string, string> = {
   अ: 'a', आ: 'aa', इ: 'i', ई: 'i', उ: 'u', ऊ: 'u', ऋ: 'ru', ए: 'e', ऐ: 'ai', ओ: 'o', औ: 'au',
-  ॲ: 'a', ऍ: 'e', ऑ: 'o',
+  ॲ: 'a', ऍ: 'e', ऑ: 'o', ॐ: 'om',
 };
 const VOWEL_SIGNS: Record<string, string> = {
   'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ru', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॅ': 'e', 'ॉ': 'o',
@@ -54,9 +54,9 @@ function spell(word: string, hindi: boolean): string {
       last.nasal = true;
     } else if (char === 'ः') {
       units.push({ consonant: 'h', vowel: '', nasal: false });
-    } else if (char !== NUKTA) {
-      units.push({ consonant: char, vowel: '', nasal: false });
     }
+    // Anything else (avagraha, Vedic accents) is dropped: Roman output must hold no Devanagari, or Corrected
+    // Dictation would take the transcript for native script.
   }
   // Schwa deletion: drop the final inherent "a", and a medial one between two sounded syllables (कारभार → karbhar).
   for (let index = units.length - 1; index >= 0; index--) {
