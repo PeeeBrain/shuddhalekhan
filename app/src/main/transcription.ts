@@ -79,23 +79,25 @@ export function withRomanization(transcriber: Transcriber): Transcriber {
     capabilities: transcriber.capabilities,
     transportCapabilities: transcriber.transportCapabilities,
     async transcribe(request) {
-      if (request.recognition.script !== 'roman') return transcriber.transcribe(request);
+      if (request.recognition.script === 'native') return transcriber.transcribe(request);
       const [romanize, text] = await Promise.all([loadRomanizer(), transcriber.transcribe(request)]);
-      return romanize(text);
+      return romanize(text, request.recognition.language);
     },
     startStreaming: startStreaming && (request => {
-      if (request.recognition.script !== 'roman') return startStreaming(request);
+      if (request.recognition.script === 'native') return startStreaming(request);
       const romanizer = loadRomanizer();
       const session = startStreaming({ ...request, onSnapshot: snapshot => {
         void romanizer.then(romanize => {
-          const committed = romanize(snapshot.committed);
-          request.onSnapshot({ ...snapshot, committed,
-            tentative: committed + romanize(snapshot.tentative.slice(snapshot.committed.length)) });
-        });
+          const tentative = romanize(snapshot.tentative, request.recognition.language);
+          let committed = romanize(snapshot.committed, request.recognition.language);
+          // A word split across the boundary is spelled whole, so it stays tentative until it is finished.
+          if (snapshot.tentative.startsWith(snapshot.committed) && !tentative.startsWith(committed)) committed = committed.slice(0, committed.lastIndexOf(' ') + 1);
+          request.onSnapshot({ ...snapshot, committed, tentative });
+        }).catch(() => {}); // A failed load surfaces from finish().
       } });
       return {
         send: pcm => session.send(pcm),
-        finish: async () => (await romanizer)(await session.finish()),
+        finish: async () => (await romanizer)(await session.finish(), request.recognition.language),
         cancel: () => session.cancel(),
       };
     }),

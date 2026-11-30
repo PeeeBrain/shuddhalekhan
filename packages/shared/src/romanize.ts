@@ -28,7 +28,7 @@ const LABIALS = new Set(['p', 'ph', 'b', 'bh', 'm', 'f']);
 type Unit = { consonant: string; vowel: string | null; nasal: boolean };
 
 /** Casual Latin spelling by rule: "a" for long ā inside words, and the silent inherent "a" dropped. */
-function spell(word: string): string {
+function spell(word: string, hindi: boolean): string {
   const units: Unit[] = [];
   const chars = [...word];
   for (let index = 0; index < chars.length; index++) {
@@ -38,7 +38,7 @@ function spell(word: string): string {
       units.push({ consonant: 'ksh', vowel: null, nasal: false });
       index += 2;
     } else if (char === 'ज' && chars[index + 1] === VIRAMA && chars[index + 2] === 'ञ') {
-      units.push({ consonant: 'dny', vowel: null, nasal: false });
+      units.push({ consonant: hindi ? 'gy' : 'dny', vowel: null, nasal: false });
       index += 2;
     } else if (CONSONANTS[char]) {
       const nukta = chars[index + 1] === NUKTA;
@@ -74,26 +74,32 @@ function spell(word: string): string {
   }).join('');
 }
 
-let romanizer: Promise<(text: string) => string> | undefined;
+type Romanize = (text: string, language: string) => string;
+let romanizer: Promise<Romanize> | undefined;
 
 /**
  * Loads the word list once and returns a function that writes Devanagari in casual Latin spelling ("tu kasa aahes"),
  * leaving every other script as it is, so Latin text passes through unchanged. Common Marathi words use their most
- * frequent human spelling; others are spelled by rule.
+ * frequent human spelling; others are spelled by rule. Hindi (`language` "hi" or "hi-IN") spells ज्ञ "gy" ("gyan")
+ * where Marathi spells it "dny"; any other language, including auto-detect, is treated as Marathi.
  */
-export function loadRomanizer(): Promise<(text: string) => string> {
+export function loadRomanizer(): Promise<Romanize> {
   romanizer ??= import('./romanize-words').then(({ ROMANIZED_WORDS }) => {
     const words = new Map(ROMANIZED_WORDS.split('\n').map(line => {
       const [word = '', roman = ''] = line.split('\t');
       return [word, roman];
     }));
-    return (text: string) => /[\u0900-\u097F]/u.test(text) ? text.normalize('NFC')
-      .replace(/[\u0900-\u0963\u0970-\u097F]+/gu, word => words.get(word) ?? spell(word))
-      .replace(/[\u0966-\u096F]/gu, digit => String((digit.codePointAt(0) ?? 0x0966) - 0x0966))
-      .replace(/\u0965|\u0964/gu, '.') : text;
+    return (text, language) => {
+      if (!/[\u0900-\u097F]/u.test(text)) return text;
+      const hindi = /^hi(?:-|$)/iu.test(language);
+      return text.normalize('NFC')
+        .replace(/[\u0900-\u0963\u0970-\u097F]+/gu, word => (hindi && word.includes('ज्ञ') ? undefined : words.get(word)) ?? spell(word, hindi))
+        .replace(/[\u0966-\u096F]/gu, digit => String((digit.codePointAt(0) ?? 0x0966) - 0x0966))
+        .replace(/\u0965|\u0964/gu, '.');
+    };
   });
   return romanizer;
 }
 
 /** The rule speller alone, for building the word list from data; transcripts go through `loadRomanizer`. */
-export const spellDevanagariWord = spell;
+export const spellDevanagariWord = (word: string) => spell(word.normalize('NFC'), false);

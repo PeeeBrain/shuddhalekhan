@@ -71,3 +71,7 @@ See [`app/README.md`](app/README.md) for desktop application details.
 Run focused mobile tests and the mobile typecheck/lint commands in [the mobile verification guide](mobile/README.md#verification). For native or keyboard changes, build a Release IPA with the manual **Mobile iOS** GitHub workflow and install it on the USB-connected iPhone with iLoader, retaining the keyboard extension. JavaScript-only changes ship over the air with EAS Update; see [distribution](mobile/README.md#distribution).
 
 Verify the installed build number, capture filtered device logs, and reproduce the change on the phone. For keyboard dictation, start a session in the app, switch to Notes, Dictate, speak, then Stop and insert. Confirm text appears exactly once, then try another utterance and another app. The guide includes the PowerShell USB capture commands, expected connection/recording/transcription events, and startup timing checks. Local JavaScript checks alone cannot verify iOS background recording.
+
+## Third-party data
+
+The Roman output script's word list, [`packages/shared/src/romanize-words.ts`](packages/shared/src/romanize-words.ts), is derived from Google's [Dakshina dataset](https://github.com/google-research-datasets/dakshina) and is licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), not MIT. The rest of the project stays under the MIT License.

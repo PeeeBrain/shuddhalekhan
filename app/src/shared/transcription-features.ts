@@ -84,7 +84,8 @@ export function resolveRecognitionSettings(config: AppConfig, localLanguages?: r
   return {
     language: features.language.kind === 'fixed' ? features.language.value : config.language,
     task: config.task,
-    script: features.scripts.includes(config.script) ? config.script : 'roman',
+    // Translation writes English, so there is no Devanagari to convert.
+    script: config.task === 'translate' ? 'native' : features.scripts.includes(config.script) ? config.script : 'roman',
     dictionary: features.dictionaryHints && !incompatibleLocalVocabulary ? [...new Set(config.dictionary)] : [],
     removeFillerWords: features.cleanup && config.removeFillerWords,
   };

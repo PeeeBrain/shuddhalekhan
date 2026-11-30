@@ -82,7 +82,7 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
     text = parseResponse(z.object({ text: z.string().max(200_000) }), data).text;
   }
   // Sarvam writes the chosen script itself; everyone else's Devanagari is romanized here.
-  if (provider !== 'sarvam' && settings.transcriptionScript !== 'native') text = (await loadRomanizer())(text);
+  if (provider !== 'sarvam' && settings.transcriptionScript !== 'native') text = (await loadRomanizer())(text, settings.language);
   return validateTranscript(text);
 }
 

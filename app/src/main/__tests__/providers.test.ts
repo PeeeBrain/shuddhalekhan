@@ -766,10 +766,13 @@ describe('output script', () => {
 
   it('writes Devanagari in casual Latin spelling and leaves other text alone', async () => {
     const romanize = await loadRomanizer();
-    expect(romanize('तू कसा आहेस?')).toBe('tu kasa aahes?');
-    expect(romanize('उद्या ३ वाजता meeting आहे।')).toBe('udya 3 vajta meeting ahe.');
-    expect(romanize('क्षमा ज्ञान ज़रूर')).toBe('kshama dnyan zarur');
-    expect(romanize('Call PhonePe at 5')).toBe('Call PhonePe at 5');
+    expect(romanize('तू कसा आहेस?', 'mr')).toBe('tu kasa aahes?');
+    expect(romanize('उद्या ३ वाजता meeting आहे।', 'auto')).toBe('udya 3 vajata meeting ahe.');
+    expect(romanize('क्षमा ज्ञान ज़रूर', 'mr')).toBe('kshama dnyan zarur');
+    // Hindi spells by its own conventions and never takes a Marathi word-list spelling.
+    expect(romanize('ज्ञान नहीं', 'hi')).toBe('gyan naheen');
+    expect(romanize('नहीं', 'mr')).toBe('naheen');
+    expect(romanize('Call PhonePe at 5', 'mr')).toBe('Call PhonePe at 5');
   });
 
   it('romanizes a non-Sarvam batch transcript only when the recording asks for Roman', async () => {
@@ -800,7 +803,7 @@ describe('output script', () => {
     expect(await session?.finish()).toBe('tu kasa aahes');
     expect(previews.map(({ sequence }) => sequence)).toEqual([1, 2]);
     for (const { committed, tentative } of previews) expect(tentative.startsWith(committed)).toBe(true);
-    expect(previews[1]?.committed).toBe('tu kasa me');
+    expect(previews[1]).toMatchObject({ committed: 'tu kasa ', tentative: 'tu kasa mith' });
   });
 
   it('offers code-mixed text only where Sarvam writes it', () => {
@@ -810,6 +813,8 @@ describe('output script', () => {
     const switched = normalizeTranscriptionTransition(sarvam, { transcription: BASE_CONFIG.transcription });
     expect(switched.script).toBe('roman');
     expect(resolveRecognitionSettings({ ...BASE_CONFIG, script: 'codemix' }).script).toBe('roman');
+    // Translation already writes English, so the wrapper must not run on it.
+    expect(resolveRecognitionSettings({ ...BASE_CONFIG, script: 'roman', task: 'translate' }).script).toBe('native');
     // Sarvam transliterates instead of running verbatim, so filler cleanup applies again.
     const verbatim: AppConfig = { ...sarvam, script: 'roman', transcription: { ...sarvam.transcription,
       providers: { ...sarvam.transcription.providers, sarvam: { model: 'saaras:v4', mode: 'verbatim' } } } };
