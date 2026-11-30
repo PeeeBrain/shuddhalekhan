@@ -177,7 +177,7 @@ export class MobileController {
         transcript = validateTranscript(await this.ports.formatDictation(transcript, preferences, language), true);
       }
       // Parakeet recognizes neither Hindi nor Marathi, so only endpoint text needs a script.
-      if (!onDevice) transcript = await inOutputScript(transcript, this.state.settings);
+      if (!onDevice) transcript = validateTranscript(await inOutputScript(transcript, this.state.settings));
       // Recognition can start immediately. Keep the recording route until the Stop cue finishes.
       if (stopCue) await stopCue;
       active.signal.throwIfAborted();
