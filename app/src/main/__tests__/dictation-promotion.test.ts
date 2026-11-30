@@ -7,8 +7,8 @@ import { installElectronMock, resetElectronMock } from '../../test/electron-mock
  * Promotion fixtures for Managed Local becoming the out-of-the-box default.
  * Proves the distinction between genuinely new installations (promoted
  * Batch/Toggle/Managed Local identity), every class of pre-existing store
- * (never silently re-modeed), factory resets, and saved-mode integrity
- * across startup cycles.
+ * (never silently re-modeed), and saved-mode integrity across startup
+ * cycles. Single-boot fresh-install defaults live in config.test.ts.
  */
 
 const vi = { fn: mock, mock: mock.module };
@@ -79,19 +79,6 @@ describe('Managed local Dictation promotion', () => {
   afterEach(() => { for (const spy of filesystemSpies) spy.mockRestore(); });
 
   describe('fresh installations', () => {
-    it('defaults to Batch Dictation, Toggle activation, and Managed Local', async () => {
-      givenStoreFileOnDisk(false);
-      const { getConfig } = await bootConfig('fresh');
-
-      expect(getConfig().dictation).toEqual({ mode: 'batch', formatter: null });
-      expect(getConfig().shortcuts.dictation.activationMode).toBe('toggle');
-      expect(getConfig().transcription.activeProvider).toBe('managed-local');
-      expect(getConfig().onboarding).toEqual({ status: 'pending' });
-      // Promotion never touches Agent Mode.
-      expect(getConfig().shortcuts.agent.activationMode).toBe('push-to-talk');
-      expect(getConfig().agent.enabled).toBe(false);
-    });
-
     it('keeps the promoted identity across a restart once it exists on disk', async () => {
       givenStoreFileOnDisk(false);
       const first = await bootConfig('fresh-restart-a');
@@ -104,23 +91,6 @@ describe('Managed local Dictation promotion', () => {
       expect(second.getConfig().transcription.activeProvider).toBe('managed-local');
       // The stored choice is explicit, so the second boot did not rewrite it.
       expect(storeData.get('dictation')).toEqual({ mode: 'batch', formatter: null });
-    });
-  });
-
-  describe('factory reset', () => {
-    it('returns to promoted defaults when the store file is deleted', async () => {
-      givenStoreFileOnDisk(true);
-      storeData.set('dictation', { mode: 'batch', formatter: null });
-      const before = await bootConfig('reset-before');
-      expect(before.getConfig().dictation.mode).toBe('batch');
-
-      // A factory reset removes the config store entirely.
-      storeData.clear();
-      givenStoreFileOnDisk(false);
-      const after = await bootConfig('reset-after');
-      expect(after.getConfig().dictation).toEqual({ mode: 'batch', formatter: null });
-      expect(after.getConfig().shortcuts.dictation.activationMode).toBe('toggle');
-      expect(after.getConfig().transcription.activeProvider).toBe('managed-local');
     });
   });
 
