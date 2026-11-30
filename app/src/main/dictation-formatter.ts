@@ -74,7 +74,8 @@ function countScriptMatches(text: string, pattern: RegExp): number {
 }
 
 function hasWrongLanguageShift(rawText: string, correctedText: string, language: string): boolean {
-  const devanagari = /[\u0900-\u097F]/g;
+  // Script, not block: the danda is shared punctuation, so Bengali text that gains one hasn't changed script.
+  const devanagari = /\p{Script=Devanagari}/gu;
   const latin = /[A-Za-z]/g;
   const rawDevanagari = countScriptMatches(rawText, devanagari);
   const correctedDevanagari = countScriptMatches(correctedText, devanagari);
@@ -203,7 +204,7 @@ export async function applyDictationFormatter(
   }
 
   // A Roman transcript can't contain a Devanagari term, so the term's Roman spelling is protected instead.
-  const devanagari = /[\u0900-\u097F]/u;
+  const devanagari = /\p{Script=Devanagari}/u;
   if (!devanagari.test(rawText) && protectedTerms.some(term => devanagari.test(term))) {
     const romanize = await loadRomanizer();
     protectedTerms = protectedTerms.map(term => romanize(term, language));

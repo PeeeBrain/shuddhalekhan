@@ -67,6 +67,13 @@ export const FORMATTER_CORPUS: DictationFormatterCorpusFixture[] = [
     rejectedOutputs: ['', expanded, 'परवा मीटिंग आहे.', 'Parva meeting हो.'],
   },
   {
+    id: 'bengali-danda',
+    language: 'bn',
+    raw: 'আমি বাড়ি যাব',
+    acceptableOutputs: ['আমি বাড়ি যাব।'],
+    rejectedOutputs: ['', expanded],
+  },
+  {
     id: 'mixed-english-hindi',
     language: 'auto',
     raw: 'schedule the meeting at 3pm actually 4pm बैठक confirm करो',

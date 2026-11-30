@@ -93,9 +93,10 @@ describe('applyDictationFormatter', () => {
     let sentTerms: unknown;
     globalThis.fetch = async (_url, options) => {
       sentTerms = JSON.parse(String(options?.body)).messages.at(-1).content;
-      return jsonResponse('me sataryala jain');
+      return jsonResponse('আমি বাড়ি যাব। me sataryala jain');
     };
-    const rawText = 'me karhadla jain';
+    // A Bengali danda is shared punctuation, not Devanagari.
+    const rawText = 'আমি বাড়ি যাব। me karhadla jain';
     expect(await applyDictationFormatter({ profile, rawText, language: 'mr', protectedTerms: ['कऱ्हाडला'], apiKey: null }))
       .toEqual({ kind: 'fallback', rawText, reason: 'invalid-output' });
     expect(sentTerms).toContain('karhadla');
