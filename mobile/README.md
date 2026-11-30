@@ -101,7 +101,7 @@ The monorepo uses Bun's hoisted linker and a shared React 19.3 version to keep n
 
 ### Native contracts
 
-Edit `KeyboardSessionProtocol.swift` and `KeyboardSessionChannel.swift` in `modules/shuddhalekhan-speech/ios/`, and `AgentActivityAttributes.swift` in `modules/shuddhalekhan-agent-activity/ios/`. The `with-shared-native-contracts` Expo plugin copies them into the extension targets before Xcode project generation; those copies are ignored and missing inputs fail prebuild. Run prebuild after editing a contract if building directly in Xcode.
+Edit `KeyboardSessionProtocol.swift` and `KeyboardSessionChannel.swift` in `modules/shuddhalekhan-speech/ios/`, and `AgentActivityAttributes.swift` in `modules/shuddhalekhan-agent-activity/ios/`. The `with-shared-native-contracts` Expo plugin copies them into the extension targets before Xcode project generation; those copies are ignored and missing inputs fail prebuild. Run prebuild after editing a contract if building directly in Xcode. A clean checkout also needs one `scripts/build-ios.sh` run before building in Xcode: it fetches ONNX Runtime and bundles `romanizer.js`, which prebuild does not.
 
 ### Phone pass
 

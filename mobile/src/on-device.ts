@@ -57,6 +57,14 @@ export function useOnDeviceModel(preloadLanguage: string | null) {
     return () => { mounted.current = false; subscription?.remove(); };
   }, []);
 
+  // Native removes an IndicConformer install it cannot load; reading the state again lets Settings offer the download.
+  const refreshLocalModel = (language: string) => {
+    const key = localModelKey(language);
+    void speech?.getModelState(language).then(kind => {
+      if (mounted.current && installing.current !== key) setModel(key, { kind });
+    }).catch(() => undefined);
+  };
+
   const preloadKey = preloadLanguage === null ? null : localModelKey(preloadLanguage);
   const preloadReady = preloadKey !== null && localModels[preloadKey].kind === 'ready';
   useEffect(() => {
@@ -67,12 +75,9 @@ export function useOnDeviceModel(preloadLanguage: string | null) {
     // Preparation shares native's existing load task; it never downloads or opens the microphone.
     const language = checkedLocalLanguage(preloadLanguage);
     void Promise.resolve().then(() => nativeSpeech.prepareModel(language)).catch(() => {
-      // A session or transcription retries preparation and reports failure when explicitly requested. Native removes
-      // an IndicConformer install it cannot load, so check again: Settings then offers the download.
+      // A session or transcription retries preparation and reports failure when explicitly requested.
       prepared.current = null;
-      void nativeSpeech.getModelState(language).then(kind => {
-        if (mounted.current && installing.current !== preloadKey) setModel(preloadKey, { kind });
-      }).catch(() => undefined);
+      refreshLocalModel(language);
     }).finally(() => {
       if (mounted.current) setPreparingModel(false);
     });
@@ -91,5 +96,5 @@ export function useOnDeviceModel(preloadLanguage: string | null) {
       if (mounted.current) setModel(key, { kind: 'error', message: 'The model could not be downloaded or loaded. Check your connection and free storage, then retry.' });
     } finally { installing.current = null; }
   };
-  return { localModels, installLocalModel, preparingModel };
+  return { localModels, installLocalModel, refreshLocalModel, preparingModel };
 }
