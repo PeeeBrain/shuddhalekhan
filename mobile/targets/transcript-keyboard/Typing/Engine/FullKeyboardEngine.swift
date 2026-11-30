@@ -1318,7 +1318,7 @@ final class FullKeyboardEngine {
     private(set) var swipedWord: SwipedWord? {
         didSet { pendingSwipeChoices = nil }
     }
-    var pendingSwipeChoices: (before: String?, after: String?, words: [String])?
+    private(set) var pendingSwipeChoices: (before: String?, after: String?, words: [String])?
     /// Words just taken back after swipes typed them, which the next swipe there skips.
     let swipeRetries = SwipeRetries()
     /// Settings › Labs › Delete swiped words letter by letter (off by default): delete
