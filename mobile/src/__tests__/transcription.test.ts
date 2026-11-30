@@ -223,7 +223,7 @@ describe('provider request contracts', () => {
     });
   });
 
-  test('Roman output: Sarvam transliterates itself, other providers\' Devanagari is romanized on the phone', async () => {
+  test('Roman output: Sarvam transliterates itself, other providers\' Devanagari is left for the controller', async () => {
     const modes: string[] = [];
     await withServer(async request => {
       const form = await request.formData();
@@ -235,7 +235,7 @@ describe('provider request contracts', () => {
         settings: settings('', { transcriptionProvider: 'sarvam', transcriptionModel: 'saaras:v4', transcriptionScript: 'roman' }) })).toBe('तू कसा आहेस');
       expect(modes).toEqual(['translit']);
       expect(await transcribe({ audio: audio(), signal, fetch: globalThis.fetch,
-        settings: settings(`${url}/inference`, { transcriptionProvider: 'local-whisper-cpp', transcriptionScript: 'roman' }) })).toBe('tu kasa aahes');
+        settings: settings(`${url}/inference`, { transcriptionProvider: 'local-whisper-cpp', transcriptionScript: 'roman' }) })).toBe('तू कसा आहेस');
     });
   });
 

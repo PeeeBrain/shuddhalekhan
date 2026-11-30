@@ -81,9 +81,16 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
     const data = await send(form, headers);
     text = parseResponse(z.object({ text: z.string().max(200_000) }), data).text;
   }
-  // Sarvam writes the chosen script itself; everyone else's Devanagari is romanized here.
-  if (provider !== 'sarvam' && settings.transcriptionScript !== 'native') text = (await loadRomanizer())(text, settings.language);
   return validateTranscript(text);
+}
+
+/**
+ * Writes an endpoint transcript in the output script. Sarvam writes it itself; everyone else's Devanagari is
+ * romanized here, after Dictation formatting, so Vocabulary still matches the words as spoken.
+ */
+export async function inOutputScript(text: string, settings: MobileSettings): Promise<string> {
+  if (settings.transcriptionProvider === 'sarvam' || settings.transcriptionScript === 'native') return text;
+  return (await loadRomanizer())(text, settings.language);
 }
 
 export function validateTranscript(text: string, local = false): string {
