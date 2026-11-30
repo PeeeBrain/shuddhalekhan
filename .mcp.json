@@ -6,7 +6,9 @@
       "args": [
         "mcp"
       ],
-      "env": {}
+      "env": {
+        "X86SIM_AUDIO": "1"
+      }
     }
   }
 }

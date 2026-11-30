@@ -102,14 +102,16 @@ Linux: `stop` sends SIGTERM to the process group `launch` created, so the app's 
 
 ## iOS builds in the simulator (Linux)
 
-agent-sim runs the real iOS runtime on this Linux machine (see the `agent-sim` skill for its commands; the project's `.mcp.json` also exposes it as an MCP server). It runs the same unsigned IPA the maintainer sideloads, so it is the first gate for iOS changes. It does not replace the phone checks in [mobile verification](../../../mobile/README.md#verification). Run `agent-sim doctor` first; if agent-sim isn't installed, say so and stop.
+agent-sim runs the real iOS runtime on this Linux machine. It runs the same unsigned IPA the maintainer sideloads, so it is the first gate for iOS changes. It does not replace the phone checks in [mobile verification](../../../mobile/README.md#verification).
+
+**Drive the phone only through the `agent-sim` MCP server**, the `mcp__agent-sim__*` tools. It is configured for Claude Code in `.mcp.json` and for Codex in `.codex/config.toml`. Use the CLI only for what the MCP has no tool for: the viewer, `agent-sim down`, and the boot that captures keyboard logs (below). If the tools are missing, say so and stop; don't fall back to the CLI. The `agent-sim` skill explains the tools.
 
 1. **Get the build into `.cache/`.** A release: `gh release download vX.Y.Z -p Shuddhalekhan-unsigned.ipa`. A branch or PR: `gh run download <run-id>` from the **Mobile iOS** workflow (artifact `Shuddhalekhan-unsigned-ipa`). A run whose IPA job was skipped has no artifact. Use the newest run that has one, and say which commit it was built from.
-2. **Boot with the microphone:** `X86SIM_AUDIO=1 agent-sim up`. The phone records the host's default PipeWire source. Without the variable, every recording is silence ("No speech was recognized"). It also plays the phone's sound on the host speakers.
+2. **Boot with `boot`.** Both MCP configs set `X86SIM_AUDIO=1`, so the phone records the host's default PipeWire source and plays its sound on the host speakers. A phone that is already running keeps the environment it was booted with: if `systemctl --user show agent-sim-phone-p -p Environment` lacks `X86SIM_AUDIO=1`, run `agent-sim down`, then `boot`. Without it every recording is silence ("No speech was recognized").
 3. **Show the maintainer:** `systemd-run --user --unit=agent-sim-viewer --collect agent-sim serve --listen 0.0.0.0:7979`. The URL, with its token, is in `journalctl --user -u agent-sim-viewer`; open it in the preview pane. Run it as a unit: a viewer started from your shell dies when the maintainer interrupts a command.
-4. **Install, grant, launch:** `agent-sim install <ipa>`, then `agent-sim privacy grant microphone com.shuddhalekhan.mobile` (the simulator never shows the microphone prompt and records it as denied), then `agent-sim launch com.shuddhalekhan.mobile`. Installing over an older build keeps its settings.
+4. **Install, grant, launch:** `install` the IPA, then `privacy` grant `microphone` to `com.shuddhalekhan.mobile` (the simulator never shows the microphone prompt and records it as denied), then `launch` it. Installing over an older build keeps its settings.
 
-Drive with `snapshot`, `tap`, and `type`. SwiftUI text fields and menus ignore `tap @ref`, so tap their coordinates and then `type`. `snapshot` does not see the keyboard extension; take a screenshot. Real speech needs the maintainer at the host's microphone: tell them before you start recording, and wait for them rather than racing them. An endpoint on the host (Whisper, a provider, an MCP server) is reached at the host's LAN IP, and HTTP has to be allowed in the app's settings.
+Drive with `snapshot`, `tap`, `type`, and `wait_for`. SwiftUI text fields and menus ignore `tap` on an `@ref`, so tap their coordinates and then `type`. `snapshot` does not see the keyboard extension; use `screenshot`. Real speech needs the maintainer at the host's microphone: tell them before you start recording, and wait for them rather than racing them. An endpoint on the host (Whisper, a provider, an MCP server) is reached at the host's LAN IP, and HTTP has to be allowed in the app's settings.
 
 | Verifiable here | Needs the iPhone |
 |---|---|
@@ -118,7 +120,7 @@ Drive with `snapshot`, `tap`, and `type`. SwiftUI text fields and menus ignore `
 | Agent Mode runs, MCP discovery, tool approvals | Live Activity and the lock screen |
 | The keyboard extension: it registers, Full Access, typing | Speed: everything runs through an arm64 translator |
 
-**Logs.** For the app: `agent-sim launch com.shuddhalekhan.mobile --logs`, then `agent-sim logs com.shuddhalekhan.mobile`. The keyboard extension is launched by iOS, so it needs logging for every process. Boot with `X86SIM_OSLOG=all X86SIM_OSLOG_DIR=/Volumes/SystemRoot$HOME/.local/share/x86sim/var/device-a64-p/data/var/log` added and read `oslog.transcript-keyboard.*.log` in that directory. This slows the phone, so reboot without it, and delete those files, when you're done.
+**Logs.** For the app: `launch` with `logs: true`, then `logs`. The keyboard extension is launched by iOS, so it needs logging for every process, which only a boot from the CLI can turn on: `agent-sim down`, then `X86SIM_AUDIO=1 X86SIM_OSLOG=all X86SIM_OSLOG_DIR=/Volumes/SystemRoot$HOME/.local/share/x86sim/var/device-a64-p/data/var/log agent-sim up`. Read `oslog.transcript-keyboard.*.log` in that directory. This slows the phone, so when you're done delete those files, `agent-sim down`, and `boot` again.
 
 **Cleanup.** `systemctl --user stop agent-sim-viewer`, then `agent-sim down` (unless the maintainer is still using the phone). Keep IPAs and screenshots in `.cache/`, and never commit them.
 

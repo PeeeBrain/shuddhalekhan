@@ -54,7 +54,8 @@ app/fixtures/transcription-quality/*.wav
 # Agent CLI files
 CLAUDE.md
 GEMINI.md
-.codex
+.codex/*
+!.codex/config.toml
 TODO.md
 
 

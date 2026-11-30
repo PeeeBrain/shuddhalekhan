@@ -10,5 +10,8 @@
       "Edit(/app/eval-data/**)",
       "Write(/app/eval-data/**)"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "agent-sim"
+  ]
 }

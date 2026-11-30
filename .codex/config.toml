@@ -1,0 +1,8 @@
+[mcp_servers.agent-sim]
+command = "agent-sim"
+args = ["mcp"]
+# X86SIM_AUDIO=1: a phone the MCP boots records the host's microphone (else every recording is silence)
+env = { X86SIM_AUDIO = "1" }
+# booting the phone takes ~25 s; snapshots can be slow right after boot
+startup_timeout_sec = 30
+tool_timeout_sec = 180
