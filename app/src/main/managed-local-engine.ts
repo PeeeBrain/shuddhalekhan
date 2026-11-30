@@ -48,15 +48,17 @@ export function createManagedLocalEngine({
       drained.splice(0).forEach(resolve => resolve());
     }
   };
-  const ensure = async (pinned?: RuntimePlan): Promise<NonNullable<typeof current>> => {
+  // `entered` is the generation the caller began in: a shutdown while it waits ends it instead of loading a worker.
+  const ensure = async (pinned?: RuntimePlan, entered = generation): Promise<NonNullable<typeof current>> => {
     if (selecting) await selecting;
+    if (entered !== generation) throw new Error('Local speech recognition stopped.');
     const settings = structuredClone(pinned?.settings ?? getSettings());
     const desiredKey = JSON.stringify(settings);
     if (current?.key === desiredKey && (!pinned?.candidates || pinned.candidates.some(candidate =>
       candidate.backend === current?.runtime.backend && candidate.modelPath === current.runtime.modelPath))) return current;
     if (leases) {
       await new Promise<void>(resolve => drained.push(resolve));
-      return ensure(pinned);
+      return ensure(pinned, entered);
     }
     const token = generation;
     selecting = (async () => {

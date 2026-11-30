@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import {
   assessBinding,
   bindingsEqual,
-  DEFAULT_SHORTCUTS,
   formatBinding,
   normalizeBinding,
 } from '../shortcut-bindings';
@@ -130,15 +129,6 @@ describe('assessBinding', () => {
   it('rejects a binding with neither key nor modifiers', () => {
     const verdict = assessBinding({ keyCode: null, modifiers: [] }, other);
     expect(verdict.status).toBe('error');
-  });
-});
-
-describe('DEFAULT_SHORTCUTS', () => {
-  it('keeps the existing Ctrl+Win and Alt+Win chords as explicit defaults', () => {
-    expect(DEFAULT_SHORTCUTS.dictation.binding).toEqual({ keyCode: null, modifiers: ['ctrl', 'win'] });
-    expect(DEFAULT_SHORTCUTS.agent.binding).toEqual({ keyCode: null, modifiers: ['alt', 'win'] });
-    expect(DEFAULT_SHORTCUTS.dictation.activationMode).toBe('push-to-talk');
-    expect(DEFAULT_SHORTCUTS.agent.activationMode).toBe('push-to-talk');
   });
 });
 

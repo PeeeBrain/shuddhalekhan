@@ -8,6 +8,9 @@ import { createManagedLocalEngine, type LocalRuntime } from '../managed-local-en
 import { createManagedLocalTranscriber } from '../managed-local-runtime';
 import { resolveManagedLocalSelection } from '../../shared/managed-local-selection';
 
+/** While set, decodes wait here instead of answering at once. */
+let heldDecodes: Array<() => void> | null = null;
+
 class Process extends EventEmitter {
   killed = false;
   readonly received: unknown[] = [];
@@ -20,9 +23,10 @@ class Process extends EventEmitter {
     if (message.kind === 'transcribe') {
       if (!('requestId' in message)) throw new Error('Missing correlation id');
       this.emit('decode');
-      queueMicrotask(() => this.crashDecode ? this.emit('exit', 1) : this.emit('message', {
+      const reply = () => this.crashDecode ? this.emit('exit', 1) : this.emit('message', {
         kind: 'result', requestId: message.requestId, text: this.runtime.model + ':' + this.runtime.backend,
-      }));
+      });
+      if (heldDecodes) heldDecodes.push(reply); else queueMicrotask(reply);
     }
   }
   kill() { this.killed = true; this.emit('exit', 0); return true; }
@@ -33,7 +37,7 @@ const request = { audio: new Uint8Array([1, 2]), recognition: {
 } };
 
 const failuresPath = join(tmpdir(), `shuddhalekhan-gpu-failures-${process.pid}.json`);
-afterEach(() => rmSync(failuresPath, { force: true }));
+afterEach(() => { rmSync(failuresPath, { force: true }); heldDecodes = null; });
 
 function rig({ failLoad = false, crashDecode = false, startup, identity = { device: 'GPU-1', driver: '580.1' } }: {
   failLoad?: boolean | string; crashDecode?: boolean; startup?: Promise<void>; identity?: GpuIdentity | null;
@@ -171,5 +175,21 @@ describe('Managed Local recording decode', () => {
       expect(processes.map(p => p.runtime.backend)).toEqual(['cuda']);
       expect(engine.isBusy()).toBe(false);
     } finally { await engine.shutdown(); }
+  });
+
+  it('starts no worker for a waiting recording after shutdown', async () => {
+    const { engine, settings, processes } = rig();
+    heldDecodes = [];
+    const first = engine.forRecording();
+    await engine.warmup();
+    const decoding = first.transcribe(request).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // The next recording pins other settings, so it waits for the busy worker to drain.
+    settings.numThreads = 2;
+    const waiting = engine.forRecording().transcribe(request);
+    await engine.shutdown();
+    await decoding;
+    await expect(waiting).rejects.toThrow('stopped');
+    expect(processes).toHaveLength(1);
   });
 });
