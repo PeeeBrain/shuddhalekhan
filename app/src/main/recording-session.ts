@@ -709,7 +709,8 @@ export class RecordingSession {
     }
     streaming.expectedChunkSequence += 1;
     const send = streaming.queue.then(async () => {
-      if (streaming.failed || this.activeRun !== run) { pcm.fill(0); return; }
+      // A failed stream is also cancelled; the recognition deadline cancels without failing it.
+      if (streaming.cancelled || this.activeRun !== run) { pcm.fill(0); return; }
       try {
         await streaming.session.send(pcm);
         if (this.activeRun === run && !streaming.failed) {

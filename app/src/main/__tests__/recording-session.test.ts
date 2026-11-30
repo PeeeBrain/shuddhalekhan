@@ -1646,6 +1646,53 @@ describe('RecordingSession', () => {
     expect(onResult).toHaveBeenCalledTimes(1);
   });
 
+  it('sends no queued audio to a stream the deadline cancelled', async () => {
+    const timers: Array<{ callback: () => void; delay: number }> = [];
+    let publishSnapshot!: StreamingTranscriptionRequest['onSnapshot'];
+    let firstSent!: () => void;
+    let delivered!: () => void;
+    let sends = 0;
+    const send = vi.fn(() => ++sends === 1 ? new Promise<void>((resolve) => { firstSent = resolve; }) : Promise.resolve());
+    const transcriber: Transcriber = {
+      ...createTranscriber(async () => 'unused'),
+      id: 'whisper-live-kit',
+      transportCapabilities: { batch: true, streaming: true },
+      startStreaming: vi.fn((request: StreamingTranscriptionRequest) => {
+        publishSnapshot = request.onSnapshot;
+        return { send, finish: vi.fn(async () => 'unused'), cancel: vi.fn() };
+      }),
+    };
+    session = createSession({
+      runtimeShell: audioStream,
+      transcriber,
+      setTimeoutFn: ((callback: () => void, delay: number) =>
+        timers.push({ callback, delay }) as unknown as ReturnType<typeof setTimeout>) as typeof setTimeout,
+      clearTimeoutFn: (() => undefined) as typeof clearTimeout,
+      keyboardHook: { start: keyboardStart, stop: keyboardStop },
+      captureTarget,
+      isAgentModeEnabled,
+      // Delivering Recognized So Far keeps the run active while the queued chunk waits.
+      onResult: vi.fn(() => new Promise<void>((resolve) => { delivered = resolve; })),
+    });
+    session.start();
+    session.begin('dictation', 'queued');
+    publishSnapshot({ sequence: 0, committed: 'recognized so far', tentative: 'recognized so far' });
+    const chunk = (electronMock.ipcMain.on as any).mock.calls.find((call: any) => call[0] === 'runtime:audio-chunk')[1];
+    void chunk({}, 1, 'queued', 1, 0, new Uint8Array(640).buffer);
+    const queued = chunk({}, 1, 'queued', 1, 1, new Uint8Array(640).buffer);
+    const ending = session.end();
+    void audioStream.setRecordingHandlers.mock.calls.at(-1)?.[0].onAudioData({}, 1, 'queued', 1, new Uint8Array(128).fill(4).buffer);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    timers.find((timer) => timer.delay === 120_000)?.callback();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    firstSent();
+    await queued;
+    delivered();
+    await ending;
+
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('releases the preview provider when cancelling a recording', async () => {
     const cancelStream = vi.fn();
     const runtimeShell = {
