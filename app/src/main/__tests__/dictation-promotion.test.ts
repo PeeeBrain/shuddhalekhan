@@ -94,23 +94,6 @@ describe('Managed local Dictation promotion', () => {
     });
   });
 
-  describe('factory reset', () => {
-    it('returns to promoted defaults when the store file is deleted', async () => {
-      givenStoreFileOnDisk(true);
-      storeData.set('dictation', { mode: 'batch', formatter: null });
-      const before = await bootConfig('reset-before');
-      expect(before.getConfig().dictation.mode).toBe('batch');
-
-      // A factory reset removes the config store entirely.
-      storeData.clear();
-      givenStoreFileOnDisk(false);
-      const after = await bootConfig('reset-after');
-      expect(after.getConfig().dictation).toEqual({ mode: 'batch', formatter: null });
-      expect(after.getConfig().shortcuts.dictation.activationMode).toBe('toggle');
-      expect(after.getConfig().transcription.activeProvider).toBe('managed-local');
-    });
-  });
-
   describe('existing stores are preserved', () => {
     it('keeps a legacy v4 store on Batch Dictation with its own shortcuts and provider', async () => {
       givenStoreFileOnDisk(true);

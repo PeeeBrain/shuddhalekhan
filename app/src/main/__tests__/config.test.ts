@@ -741,6 +741,19 @@ describe('config store', () => {
     expect(getConfig().shortcuts.agent).toEqual({ binding: null, activationMode: 'toggle' });
   });
 
+  it('falls back to Ctrl+Win push-to-talk when a migrated store lost its Dictation shortcut', async () => {
+    existsSync.mockReturnValue(false);
+    storeData.set('shortcutsMigrated', true);
+    storeData.set('shortcuts', { agent: { binding: null, activationMode: 'toggle' } });
+
+    const { getConfig } = await import(`../config?test=${Date.now()}-shortcut-missing-intent`);
+
+    expect(getConfig().shortcuts.dictation).toEqual({
+      binding: { keyCode: null, modifiers: ['ctrl', 'win'] },
+      activationMode: 'push-to-talk',
+    });
+  });
+
   it('unassigns a stored paste-chord shortcut so it is not grabbed and other settings still save', async () => {
     existsSync.mockReturnValue(false);
     storeData.set('shortcutsMigrated', true);
