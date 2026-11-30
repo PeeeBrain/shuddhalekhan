@@ -280,7 +280,10 @@ async function routeRecordingResult(result: RecordingResult | null): Promise<voi
 
   if (result.outcome.kind === 'failed') {
     if (result.intent === 'dictation') {
-      setLastTranscript(await inOutputScript(result.text, result.dictation), result.targetSnapshot);
+      const text = await inOutputScript(result.text, result.dictation);
+      // The first Roman conversion loads the word list; a cancel during that wait owns the run.
+      if (result.signal.aborted) return;
+      setLastTranscript(text, result.targetSnapshot);
       settleLastTranscript('failed');
       runtimeShell.showFailure(result.recordingSessionId,
         'Transcription could not complete. Last Transcript contains the text recognized so far.',

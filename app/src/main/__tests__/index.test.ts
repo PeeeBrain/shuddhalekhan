@@ -942,6 +942,19 @@ describe('main process IPC orchestration', () => {
     expect(electronMock.clipboard.writeText).not.toHaveBeenCalled();
   });
 
+  it('leaves a failed Roman run alone once it is cancelled while its text is converted', async () => {
+    const controller = new AbortController();
+    const routing = sessionOptions.onResult({
+      text: 'तू कसा', intent: 'dictation', recordingSessionId: 'cancelled-roman',
+      targetSnapshot: defaultTargetSnapshot, signal: controller.signal,
+      outcome: { kind: 'failed', message: 'Batch fallback failed' },
+      dictation: { config: { mode: 'corrected', formatter: null }, language: 'mr', protectedTerms: [], formatterApiKey: null, romanize: true },
+    });
+    controller.abort();
+    await routing;
+    expect(runtimeShellShowFailure).not.toHaveBeenCalled();
+  });
+
   it('keeps partial recognition copy-only and never inserts it after final recognition fails', async () => {
     await import(`../index?test=${Date.now()}-recognized-so-far`);
 
