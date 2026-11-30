@@ -55,8 +55,7 @@ function spell(word: string, hindi: boolean): string {
     } else if (char === 'ः') {
       units.push({ consonant: 'h', vowel: '', nasal: false });
     }
-    // Anything else (avagraha, Vedic accents) is dropped: Roman output must hold no Devanagari, or Corrected
-    // Dictation would take the transcript for native script.
+    // Anything else (avagraha, Vedic accents) is dropped, so Roman output holds no Devanagari.
   }
   // Schwa deletion: drop the final inherent "a", and a medial one between two sounded syllables (कारभार → karbhar).
   for (let index = units.length - 1; index >= 0; index--) {
