@@ -8,7 +8,7 @@ export type TranscriptScript = (typeof TRANSCRIPT_SCRIPTS)[number];
 const CONSONANTS: Record<string, string> = {
   क: 'k', ख: 'kh', ग: 'g', घ: 'gh', ङ: 'n', च: 'ch', छ: 'chh', ज: 'j', झ: 'jh', ञ: 'n',
   ट: 't', ठ: 'th', ड: 'd', ढ: 'dh', ण: 'n', त: 't', थ: 'th', द: 'd', ध: 'dh', न: 'n',
-  प: 'p', फ: 'ph', ब: 'b', भ: 'bh', म: 'm', य: 'y', र: 'r', ल: 'l', ळ: 'l', व: 'v',
+  प: 'p', फ: 'ph', ब: 'b', भ: 'bh', म: 'm', य: 'y', र: 'r', ऱ: 'r', ल: 'l', ळ: 'l', व: 'v',
   श: 'sh', ष: 'sh', स: 's', ह: 'h',
 };
 // NFC splits these into consonant + nukta, so the pair is looked up after normalizing.
@@ -90,7 +90,8 @@ export function loadRomanizer(): Promise<Romanize> {
       return [word, roman];
     }));
     return (text, language) => {
-      if (!/[\u0900-\u097F]/u.test(text)) return text;
+      // The danda alone doesn't count: Bengali and other scripts share it.
+      if (!/[\u0900-\u0963\u0966-\u097F]/u.test(text)) return text;
       const hindi = /^hi(?:-|$)/iu.test(language);
       return text.normalize('NFC')
         // Joiners only pick a glyph form (र्‍य); they carry no sound and would split the word.
