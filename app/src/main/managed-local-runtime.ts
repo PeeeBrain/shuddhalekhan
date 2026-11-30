@@ -46,6 +46,8 @@ export function createManagedLocalTranscriber({
   let activeStartup: object | null = null;
   const pending = new Map<string, PendingRequest>();
   let queue: Promise<unknown> = Promise.resolve();
+  /** Bumped by shutdown, so decodes queued before it end instead of starting the worker again. */
+  let shutdowns = 0;
 
   const rejectPending = (error: Error): void => {
     rejectReady?.(error);
@@ -104,10 +106,12 @@ export function createManagedLocalTranscriber({
     ));
   };
 
-  const ensureReady = (): Promise<void> => {
+  // `epoch` is the shutdown count the caller began under; a shutdown since then ends it instead of restarting.
+  const ensureReady = (epoch = shutdowns): Promise<void> => {
+    if (epoch !== shutdowns) return Promise.reject(new TranscriptionFailure('model', 'Local speech recognition stopped.'));
     if (ready) {
       const startup = ready;
-      return startup.then(() => { if (ready !== startup) return ensureReady(); });
+      return startup.then(() => { if (ready !== startup) return ensureReady(epoch); });
     }
     const startupToken = {};
     activeStartup = startupToken;
@@ -154,7 +158,7 @@ export function createManagedLocalTranscriber({
       }
     })();
     ready = startup;
-    return startup.then(ensureReady);
+    return startup.then(() => ensureReady(epoch));
   };
 
   const awaitResult = (requestId: string): Promise<string> => {
@@ -176,11 +180,12 @@ export function createManagedLocalTranscriber({
     },
     transcribe({ audio, recognition, signal }) {
       const { dictionary, removeFillerWords } = structuredClone(recognition);
+      const enqueuedAt = shutdowns;
       // Native decodes cannot be interrupted, so the worker gets one at a time. An aborted caller returns at
       // once; its decode drains here before the next one is sent, and work still queued behind it is skipped.
       const job = queue.then(async () => {
         signal?.throwIfAborted();
-        await ensureReady();
+        await ensureReady(enqueuedAt);
         signal?.throwIfAborted();
         if (!child) throw new TranscriptionFailure('model', 'Local speech recognition is unavailable.');
         const requestId = randomUUID();
@@ -197,8 +202,9 @@ export function createManagedLocalTranscriber({
         job.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
       });
     },
-    warmup: ensureReady,
+    warmup: () => ensureReady(),
     async shutdown() {
+      shutdowns++;
       const process = child;
       if (process) reset(process, new TranscriptionFailure('model', 'Local speech recognition stopped.'), true);
       else { activeStartup = null; ready = null; }
