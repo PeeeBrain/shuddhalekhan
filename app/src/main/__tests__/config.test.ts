@@ -741,16 +741,16 @@ describe('config store', () => {
     expect(getConfig().shortcuts.agent).toEqual({ binding: null, activationMode: 'toggle' });
   });
 
-  it('falls back to Ctrl+Win push-to-talk when a migrated store lost its Dictation shortcut', async () => {
+  it('falls back to the push-to-talk default chords when a migrated store lost its shortcuts', async () => {
     existsSync.mockReturnValue(false);
     storeData.set('shortcutsMigrated', true);
-    storeData.set('shortcuts', { agent: { binding: null, activationMode: 'toggle' } });
+    storeData.set('shortcuts', {});
 
     const { getConfig } = await import(`../config?test=${Date.now()}-shortcut-missing-intent`);
 
-    expect(getConfig().shortcuts.dictation).toEqual({
-      binding: { keyCode: null, modifiers: ['ctrl', 'win'] },
-      activationMode: 'push-to-talk',
+    expect(getConfig().shortcuts).toEqual({
+      dictation: { binding: { keyCode: null, modifiers: ['ctrl', 'win'] }, activationMode: 'push-to-talk' },
+      agent: { binding: { keyCode: null, modifiers: ['alt', 'win'] }, activationMode: 'push-to-talk' },
     });
   });
 
