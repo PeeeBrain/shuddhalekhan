@@ -283,6 +283,10 @@ async function routeRecordingResult(result: RecordingResult | null): Promise<voi
       const text = await inOutputScript(result.text, result.dictation);
       // The first Roman conversion loads the word list; a cancel during that wait owns the run.
       if (result.signal.aborted) return;
+      if (!text.trim()) {
+        showTranscriptionError(new TranscriptionFailure('unknown', 'Transcription could not complete. Record again.'));
+        return;
+      }
       setLastTranscript(text, result.targetSnapshot);
       settleLastTranscript('failed');
       runtimeShell.showFailure(result.recordingSessionId,
@@ -332,6 +336,11 @@ async function routeRecordingResult(result: RecordingResult | null): Promise<voi
   const rawText = await inOutputScript(result.text, delivery);
   text = await inOutputScript(text, delivery);
   if (result.signal.aborted) return;
+  // Roman conversion drops marks it can't voice, so a transcript of marks alone leaves nothing to insert.
+  if (!text.trim()) {
+    showTranscriptionError(new TranscriptionFailure('unknown', 'No speech was recognized. Record again.'));
+    return;
+  }
 
   setLastTranscript(text, result.targetSnapshot, rawText);
 

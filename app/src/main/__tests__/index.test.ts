@@ -955,6 +955,19 @@ describe('main process IPC orchestration', () => {
     expect(runtimeShellShowFailure).not.toHaveBeenCalled();
   });
 
+  it('inserts nothing and keeps the previous transcript when Roman conversion leaves no text', async () => {
+    const { setLastTranscript, getLastTranscript } = await import('../last-transcript');
+    setLastTranscript('previous words', defaultTargetSnapshot);
+    const dictation = { config: { mode: 'corrected', formatter: null }, language: 'mr', protectedTerms: [], formatterApiKey: null, romanize: true };
+    await sessionOptions.onResult({ text: '॰', intent: 'dictation', recordingSessionId: 'marks-only',
+      targetSnapshot: defaultTargetSnapshot, dictation });
+    await sessionOptions.onResult({ text: '॰', intent: 'dictation', recordingSessionId: 'marks-only-failed',
+      targetSnapshot: defaultTargetSnapshot, dictation, outcome: { kind: 'failed', message: 'Batch fallback failed' } });
+    expect(simulatePaste).not.toHaveBeenCalled();
+    expect(electronMock.clipboard.writeText).not.toHaveBeenCalled();
+    expect(getLastTranscript()).toMatchObject({ text: 'previous words', injectionStatus: 'pending' });
+  });
+
   it('keeps partial recognition copy-only and never inserts it after final recognition fails', async () => {
     await import(`../index?test=${Date.now()}-recognized-so-far`);
 
