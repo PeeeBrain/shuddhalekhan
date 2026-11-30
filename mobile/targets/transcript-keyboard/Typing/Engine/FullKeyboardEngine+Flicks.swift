@@ -32,8 +32,10 @@ extension FullKeyboardEngine {
     /// Letting go of a pulled key: past half way, its character goes in as a typed one (as a
     /// slide from 123 does: a mark after a word corrects it, a digit is just a digit). False
     /// otherwise, and the letter goes in.
-    func commitFlick(_ touch: ActiveTouch) -> Bool {
-        guard let progress = touch.flick, progress >= KeyboardFlicks.commitProgress, let character = touch.key.flick else { return false }
+    func commitFlick(_ touch: ActiveTouch, at point: CGPoint? = nil) -> Bool {
+        guard let lastProgress = touch.flick, let character = touch.key.flick else { return false }
+        let progress = point.map { KeyboardFlicks.progress(pull: $0.y - touch.startPoint.y) } ?? lastProgress
+        guard progress >= KeyboardFlicks.commitProgress else { return false }
         typingLog?.ui("flick", [TypingLogField("key", .string(touch.key.label)), TypingLogField("chosen", .string(character))])
         if dropsSuggestionSpace(before: character) || !correctWord(endingWith: character) {
             insert(character, source: "flick")

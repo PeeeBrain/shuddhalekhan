@@ -4,9 +4,9 @@
 import QuartzCore
 import UIKit
 
-/// Settings › Keyboard › Swipe typing: slide from a letter through the letters of a word and lift,
+/// Swipe typing: slide from a letter through the letters of a word and lift,
 /// and the word goes in, as with Apple's QuickPath and Gboard's glide typing. English and
-/// Spanish, and with Settings › Labs › Swipe typing in more languages on every layout
+/// Spanish layouts upstream. Shuddhalekhan ships only the English model; the decoder also supports other layouts
 /// with a typing model (French (France), Polish, and German while its model is chosen); every
 /// other layout keeps a drag as a slide to another key.
 ///

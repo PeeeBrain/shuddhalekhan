@@ -62,6 +62,7 @@ nonisolated enum VocabularySpelling {
         }
         guard !glued.isEmpty, !text.isEmpty else { return text }
 
+        let maxWindow = max(maxWindowLength, phrases.keys.map(\.count).max() ?? 0)
         let tokens = words(in: text)
         guard !tokens.isEmpty else { return text }
 
@@ -76,7 +77,8 @@ nonisolated enum VocabularySpelling {
                 words: tokens,
                 text: text,
                 glued: glued,
-                phrases: phrases
+                phrases: phrases,
+                maxWindow: maxWindow
             ) else {
                 index += 1
                 continue
@@ -101,9 +103,10 @@ nonisolated enum VocabularySpelling {
         words: [Word],
         text: String,
         glued: [String: Spelling],
-        phrases: [[String]: Spelling]
+        phrases: [[String]: Spelling],
+        maxWindow: Int
     ) -> Match? {
-        let longest = min(maxWindowLength, words.count - index)
+        let longest = min(maxWindow, words.count - index)
         for wordCount in stride(from: longest, through: 1, by: -1) {
             guard canJoinWindow(from: index, count: wordCount, words: words, text: text) else {
                 continue
@@ -273,11 +276,11 @@ nonisolated enum VocabularySpelling {
     private static func possessive(
         in word: String
     ) -> (suffix: String, stemKey: String, stemHasApostrophe: Bool)? {
-        for suffix in ["'s", "’s"] where word.hasSuffix(suffix) {
+        for suffix in ["'s", "’s"] where word.lowercased().hasSuffix(suffix) {
             let stem = String(word.dropLast(suffix.count))
             let stemKey = normalize(stem)
             guard !stemKey.isEmpty else { return nil }
-            return (suffix, stemKey, stem.contains(where: isApostrophe))
+            return (String(word.suffix(suffix.count)), stemKey, stem.contains(where: isApostrophe))
         }
         return nil
     }

@@ -62,7 +62,7 @@ final class FullKeyboardView: UIView {
     private var subscriptions: Set<AnyCancellable> = []
     var showsRecording = false
     /// The press (`voiceKeyHeld`'s source) whose start was accepted, so only its release finishes it.
-    private var heldBy: String?
+    var heldBy: String?
     /// The field the keys were last set up for, once UIKit names it.
     private var fieldDocument: UUID?
     /// The page and case VoiceOver last read the keys in.
@@ -695,6 +695,10 @@ final class FullKeyboardView: UIView {
         }
         emojiPanel?.glyphs.purge()
         if !showsRecording, let panel = recordingPanel {
+            stripView.holdsStill = false
+            endReveal(panel)
+            stripView.isHidden = false
+            stripView.alpha = 1
             panel.tearDown()
             panel.removeFromSuperview()
             recordingPanel = nil
@@ -750,8 +754,10 @@ final class FullKeyboardView: UIView {
         stripView.barMidX = layout.stripBarFrame.midX - layout.stripFrame.minX
         // The bar from the keyboard's top to the strip's bottom, between the two voice keys.
         var bar = CGRect(x: layout.stripBarFrame.minX, y: 0, width: layout.stripBarFrame.width, height: layout.stripBarFrame.maxY)
-        if let voice = layout.key(.voice), voice.row < 0, let agent = layout.agentKey {
-            bar = CGRect(x: agent.hitFrame.maxX, y: bar.minY, width: voice.hitFrame.minX - agent.hitFrame.maxX, height: bar.height)
+        if let agent = layout.agentKey, let voice = layout.key(.voice) {
+            let lower = min(agent.hitFrame.maxX, voice.row < 0 ? voice.hitFrame.maxX : bar.maxX)
+            let upper = voice.row < 0 ? max(agent.hitFrame.minX, voice.hitFrame.minX) : bar.maxX
+            bar = CGRect(x: lower, y: bar.minY, width: max(0, upper - lower), height: bar.height)
         }
         stripView.barTouchFrame = bar.offsetBy(dx: -layout.stripFrame.minX, dy: -layout.stripFrame.minY)
 
@@ -923,6 +929,7 @@ final class FullKeyboardView: UIView {
             self?.model.onStop?()
         }
         panel.onCancel = { [weak self] in
+            self?.heldBy = nil
             self?.typingLog?.ui("dictation_cancel")
             self?.model.onCancel?()
         }

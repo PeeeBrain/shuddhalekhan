@@ -2,10 +2,11 @@
 // See Typing/NOTICE.md.
 
 import CoreGraphics
+import Darwin
 import Foundation
 import UIKit
 
-/// Learn how I type (on by default): a private, on-device record of how you type and dictate,
+/// Learn how I type (opt-in): a private, on-device record of how you type and dictate,
 /// kept in the App Group so the app can show it and the keyboard can personalize itself.
 ///
 /// It is deliberately not a keystroke log or a copy of what you write. Taps are folded into
@@ -27,10 +28,9 @@ struct TypingJournalSettings {
         self.defaults = defaults
     }
 
-    /// Learn how I type: on until you turn it off. Only a switch you turned off is saved as
-    /// off, so an iPhone that never touched it learns.
+    /// Learn how I type is opt-in.
     var isEnabled: Bool {
-        get { defaults.map { $0.object(forKey: Key.enabled) as? Bool ?? true } ?? false }
+        get { defaults?.bool(forKey: Key.enabled) ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.enabled) }
     }
 
@@ -195,11 +195,12 @@ final class TypingJournal {
         ),
         settings: TypingJournalSettings = TypingJournalSettings()
     ) {
-        settings.erasedAt = Date().timeIntervalSince1970
-        settings.disabledDictationFixes = []
-        settings.eraseLearnedWords()
-        if let url = directory?.appendingPathComponent(fileName) {
-            try? FileManager.default.removeItem(at: url)
+        let url = directory?.appendingPathComponent(fileName)
+        withFileLock(for: url) {
+            settings.erasedAt = Date().timeIntervalSince1970
+            settings.disabledDictationFixes = []
+            settings.eraseLearnedWords()
+            if let url { try? FileManager.default.removeItem(at: url) }
         }
         shared?.refreshFromDisk()
     }
@@ -222,7 +223,7 @@ final class TypingJournal {
     /// Fields a journal may learn from: plain text or web search that allows autocorrect,
     /// never addresses, codes, or anything credential-shaped.
     static func allows(field: KeyboardFieldKind, target: KeyboardTextTarget) -> Bool {
-        guard field.takesWords, target.autocorrectionType != .no else { return false }
+        guard field.takesWords, target.autocorrectionType != .no, target.isSecureTextEntry != true else { return false }
         let blocked: Set<UITextContentType> = [
             .password, .newPassword, .oneTimeCode, .username, .emailAddress, .URL,
             .creditCardNumber, .telephoneNumber,
@@ -301,50 +302,77 @@ final class TypingJournal {
     func record(_ kind: TypingJournalCorrection.Kind, typed: String, final: String, language: String? = nil) {
         guard !typed.isEmpty, !final.isEmpty, typed != final else { return }
         if kind != .retyped { erasedWord = nil }
-        refreshFromDisk()
-        snapshot.corrections.append(
-            TypingJournalCorrection(
-                kind: kind, typed: typed, final: final, at: Date().timeIntervalSince1970, language: language
+        Self.withFileLock(for: url) {
+            refreshFromDisk()
+            snapshot.corrections.append(
+                TypingJournalCorrection(
+                    kind: kind, typed: typed, final: final, at: Date().timeIntervalSince1970, language: language
+                )
             )
-        )
-        if snapshot.corrections.count > TypingJournalSnapshot.correctionLimit {
-            snapshot.corrections.removeFirst(snapshot.corrections.count - TypingJournalSnapshot.correctionLimit)
+            if snapshot.corrections.count > TypingJournalSnapshot.correctionLimit {
+                snapshot.corrections.removeFirst(snapshot.corrections.count - TypingJournalSnapshot.correctionLimit)
+            }
+            revision += 1
+            writeSnapshot()
         }
-        revision += 1
-        save()
     }
 
     /// Adds what happened to one dictation: its outcome, and its word pairs with counts,
     /// kept under the language it was dictated in (`LanguageLearning.dictationCode`).
     func recordDictation(_ result: DictationEditResult, language: String? = nil) {
-        refreshFromDisk()
-        let now = Date().timeIntervalSince1970
-        snapshot.dictationOutcomes.append(TypingJournalDictationOutcome(
-            outcome: result.outcome,
-            words: result.wordCount,
-            changedWords: result.changedWordCount,
-            at: now
-        ))
-        if snapshot.dictationOutcomes.count > TypingJournalSnapshot.dictationOutcomeLimit {
-            snapshot.dictationOutcomes.removeFirst(
-                snapshot.dictationOutcomes.count - TypingJournalSnapshot.dictationOutcomeLimit
+        Self.withFileLock(for: url) {
+            refreshFromDisk()
+            let now = Date().timeIntervalSince1970
+            snapshot.dictationOutcomes.append(TypingJournalDictationOutcome(
+                outcome: result.outcome,
+                words: result.wordCount,
+                changedWords: result.changedWordCount,
+                at: now
+            ))
+            if snapshot.dictationOutcomes.count > TypingJournalSnapshot.dictationOutcomeLimit {
+                snapshot.dictationOutcomes.removeFirst(
+                    snapshot.dictationOutcomes.count - TypingJournalSnapshot.dictationOutcomeLimit
+                )
+            }
+            snapshot.dictationFixes = TypingJournalDictationFix.merging(
+                result, into: snapshot.dictationFixes, at: now, language: LanguageLearning.dictationCode(language)
             )
+            revision += 1
+            writeSnapshot()
         }
-        snapshot.dictationFixes = TypingJournalDictationFix.merging(
-            result, into: snapshot.dictationFixes, at: now, language: LanguageLearning.dictationCode(language)
-        )
-        revision += 1
-        save()
     }
 
     func save() {
-        refreshFromDisk()
-        Self.add(pendingKeys, to: &snapshot)
+        Self.withFileLock(for: url) {
+            refreshFromDisk()
+            writeSnapshot()
+        }
+    }
+
+    private func writeSnapshot() {
+        var merged = snapshot
+        Self.add(pendingKeys, to: &merged)
+        if let url {
+            guard let data = try? JSONEncoder().encode(merged) else { return }
+            guard settings.erasedAt <= loadedAt else { return dropPendingIfErased() }
+            do {
+                try data.write(to: url, options: .atomic)
+            } catch { return }
+            fileDate = Self.modificationDate(url)
+        }
+        snapshot = merged
         pendingKeys = [:]
         unsavedTaps = 0
-        guard let url, let data = try? JSONEncoder().encode(snapshot) else { return }
-        try? data.write(to: url, options: .atomic)
-        fileDate = Self.modificationDate(url)
+    }
+
+    /// Keep the read, merge and atomic snapshot replacement together across processes.
+    private static func withFileLock(for url: URL?, _ body: () -> Void) {
+        guard let url else { return body() }
+        let fd = open(url.appendingPathExtension("lock").path, O_CREAT | O_RDWR, mode_t(S_IRUSR | S_IWUSR))
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX) == 0 else { return }
+        body()
     }
 
     /// Picks up what another process (the keyboard, or the app's keyboard preview) wrote,

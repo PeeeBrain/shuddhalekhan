@@ -14,6 +14,7 @@ extension FullKeyboardView {
     /// ✓ and the key takes its spot back. Reduce Motion crossfades instead.
     func setRecording(_ recording: Bool) {
         showsRecording = recording
+        if !recording { heldBy = nil }
         dismissStyleMenu()
         if recording { closeEmojiPanel() }
         let animated = window != nil
@@ -121,7 +122,7 @@ extension FullKeyboardView {
         return true
     }
 
-    private func endReveal(_ panel: VoiceRecordingPanel) {
+    func endReveal(_ panel: VoiceRecordingPanel) {
         stripView.mask = nil
         wordsMask = nil
         panel.dotsMask = nil

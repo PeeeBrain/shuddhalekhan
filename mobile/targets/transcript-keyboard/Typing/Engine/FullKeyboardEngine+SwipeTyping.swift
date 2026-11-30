@@ -132,8 +132,8 @@ extension FullKeyboardEngine {
         if isSwiping {
             return swipePreview.map { [KeyboardSuggestion(displayText: $0, replacement: $0, kind: .primary(autoReplace: true))] } ?? []
         }
-        guard let swipedWord else { return nil }
-        let items = swipedWord.alternatives.prefix(3).map { KeyboardSuggestion(displayText: $0, replacement: $0, kind: .swiped) }
+        guard let choices = pendingSwipeChoices?.words ?? swipedWord?.alternatives else { return nil }
+        let items = choices.prefix(3).map { KeyboardSuggestion(displayText: $0, replacement: $0, kind: .swiped) }
         return items.count >= 2 ? [items[1], items[0]] + items.dropFirst(2) : items
     }
 
@@ -155,7 +155,8 @@ extension FullKeyboardEngine {
         return AutoCapitalization.shouldCapitalize(
             mode: autoCapitalizationMode,
             before: (before ?? "") + " ",
-            hasText: true
+            hasText: true,
+            language: layout.language
         )
     }
 

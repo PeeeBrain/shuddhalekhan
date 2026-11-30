@@ -9,11 +9,9 @@ import UIKit
 /// `FullKeyboardView.syncSettings`.
 @MainActor
 extension FullKeyboardView {
-    /// The Dictation key at the strip's trailing end (the Agent key takes its leading end),
-    /// kept in `VoiceKeyPlacement.current` too for typing logs.
+    /// The Dictation key at the strip's trailing end (the Agent key takes its leading end).
     func syncVoicePlacement() {
         let placement = voicePlacementOverride ?? .stripTrailing
-        VoiceKeyPlacement.current = placement
         guard engine.voicePlacement != placement else { return }
         plane.cancelAllTouches()
         dismissStyleMenu()

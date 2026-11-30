@@ -21,7 +21,7 @@ import CoreGraphics
 /// general keyboard settings), so the keyboard has its own (Settings › Keyboard › Key flicks).
 nonisolated enum KeyboardFlicks {
     /// Settings › Keyboard › Key flicks, set by the keyboard view from the App Group.
-    nonisolated(unsafe) static var isEnabled = true
+    @MainActor static var isEnabled = true
 
     /// No change below this pull (pt).
     static let start: CGFloat = 8
@@ -59,10 +59,9 @@ nonisolated enum KeyboardFlicks {
                 if let c = keys[i].character { keys[i].flick = numbersPage[c] }
             }
         case .letters:
-            let measured = language == .english || language == .german
             let rows: [[String]] = language.isFrench
                 ? [digits, frenchMiddle, frenchBottom]
-                : [digits, measured ? englishMiddle : [], measured ? englishBottom : []]
+                : [digits, englishMiddle, englishBottom]
             for row in 0..<3 {
                 let letters = keys.indices
                     .filter { keys[$0].row == row && keys[$0].shifted == nil && keys[$0].character?.first?.isLetter == true }

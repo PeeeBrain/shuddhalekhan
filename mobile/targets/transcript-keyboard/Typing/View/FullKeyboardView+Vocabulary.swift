@@ -39,9 +39,14 @@ extension FullKeyboardView {
         typingLog?.ui("vocabulary_add")
         let settings = CustomVocabularySettings()
         let terms = CustomVocabularySettings.sanitize(settings.terms + engine.autocorrect.vocabulary + [word])
+        vocabularyOffer = nil
+        guard terms.contains(where: { VocabularySpelling.normalizedKey($0) == VocabularySpelling.normalizedKey(word) }) else {
+            UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn't add this term to the vocabulary."))
+            refreshStrip()
+            return
+        }
         settings.terms = terms
         engine.autocorrect.setVocabulary(terms)
-        vocabularyOffer = nil
         engine.refreshSuggestions()
         refreshStrip()
     }

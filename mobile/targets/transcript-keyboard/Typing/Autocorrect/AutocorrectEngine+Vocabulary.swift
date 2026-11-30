@@ -21,7 +21,8 @@ extension AutocorrectEngine {
     /// The vocabulary word `token` spells, whatever its capitals; nil when it isn't one.
     func vocabularyTerm(for token: String) -> String? {
         guard !vocabulary.isEmpty else { return nil }
-        return Self.vocabularyWords(vocabulary).first { $0.caseInsensitiveCompare(token) == .orderedSame }
+        return vocabulary.first { $0.caseInsensitiveCompare(token) == .orderedSame }
+            ?? Self.vocabularyWords(vocabulary).first { $0.caseInsensitiveCompare(token) == .orderedSame }
     }
 
     /// Whether `word` is in your vocabulary spelled exactly so, capitals and all: it keeps

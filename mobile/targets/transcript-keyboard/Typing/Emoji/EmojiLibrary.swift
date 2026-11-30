@@ -59,7 +59,7 @@ nonisolated struct EmojiEntry: Equatable, Sendable {
 /// The file is memory-mapped and searched in place: names, keywords and postings stay in
 /// its clean pages, which iOS doesn't count against the keyboard's memory limit, and the
 /// heap holds only the emoji and a few offset arrays. Immutable once loaded.
-nonisolated final class EmojiLibrary: @unchecked Sendable {
+nonisolated final class EmojiLibrary: Sendable {
     struct Hit: Equatable, Sendable {
         let entry: Int32
         let weight: Float
@@ -189,7 +189,10 @@ nonisolated final class EmojiLibrary: @unchecked Sendable {
                 var lineEnd = lineStart
                 while lineEnd < count, bytes[lineEnd] != 10 { lineEnd += 1 }
                 defer { lineStart = lineEnd + 1 }
-                guard lineEnd - lineStart > 2, bytes[lineStart + 1] == 9 else { continue }
+                guard lineEnd - lineStart > 2, bytes[lineStart + 1] == 9 else {
+                    if bytes[lineStart] == UInt8(ascii: "E") { remap.append(-1) }
+                    continue
+                }
                 let body = lineStart + 2
                 switch bytes[lineStart] {
                 case UInt8(ascii: "W"):
@@ -214,7 +217,10 @@ nonisolated final class EmojiLibrary: @unchecked Sendable {
                         fields.append(start..<i)
                         start = i + 1
                     }
-                    guard fields.count == 7 else { continue }
+                    guard fields.count == 7 else {
+                        remap.append(-1)
+                        continue
+                    }
                     func string(_ range: Range<Int>) -> String {
                         String(decoding: UnsafeBufferPointer(rebasing: bytes[range]), as: UTF8.self)
                     }
@@ -279,7 +285,7 @@ nonisolated final class EmojiLibrary: @unchecked Sendable {
         let name = CTFontCopyPostScriptName(used as! CTFont) as String
         var glyph = CGGlyph()
         CTRunGetGlyphs(run, CFRange(location: 0, length: 1), &glyph)
-        return glyph != 0 && name == "AppleColorEmoji"
+        return glyph != 0 && (name == "AppleColorEmoji" || name == ".AppleColorEmojiUI")
     }
 
     // MARK: - Lookup

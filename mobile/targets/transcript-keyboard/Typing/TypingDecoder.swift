@@ -62,7 +62,14 @@ nonisolated final class TypingDecoderModel: @unchecked Sendable {
         let pairWordsAt = rowsAt + 4 * (words + 1)
         let pairCostsAt = pairWordsAt + 4 * bigrams
         let blobAt = pairCostsAt + bigrams
-        guard blobAt + blob == size else { munmap(mapped, size); return nil }
+        guard blobAt + blob == size, u32(offsetsAt) == 0 else { munmap(mapped, size); return nil }
+        var lastOffset = 0
+        for i in 1..<(words + 1) {
+            let offset = u32(offsetsAt + 4 * i)
+            guard offset > lastOffset, offset <= blob else { munmap(mapped, size); return nil }
+            lastOffset = offset
+        }
+        guard lastOffset == blob else { munmap(mapped, size); return nil }
         self.base = base
         self.byteCount = size
         self.language = String(decoding: languageBytes, as: UTF8.self)
@@ -104,9 +111,9 @@ nonisolated final class TypingDecoderModel: @unchecked Sendable {
 
     /// The word's letter codes, read in place from the mapped file (Swipe typing reads
     /// thousands a swipe).
-    @inline(__always) func withCodes<R>(_ i: Int, _ body: (UnsafeRawBufferPointer) -> R) -> R {
+    @inline(__always) func withCodes(_ i: Int, _ body: (UnsafeRawBufferPointer) -> Void) {
         let s = start(i)
-        return body(UnsafeRawBufferPointer(start: base.advanced(by: blobAt + s), count: start(i + 1) - s))
+        body(UnsafeRawBufferPointer(start: base.advanced(by: blobAt + s), count: start(i + 1) - s))
     }
 
     /// The word's letter codes, or nil when it has a letter the model doesn't.
@@ -555,7 +562,12 @@ nonisolated struct TypingDecoder {
             readings.append(Reading(text: model.word(word), cost: spatial + parameters.lmWeight * lmCost(word, after: prev)))
         }
         if !userWords.isEmpty {
-            for (word, spatial) in search(userWords, costs, range: 0..<costs.count, limit: 3, maxEdits: parameters.maxEdits)
+            let blocked = Set(userWords.codes.indices.filter { index in
+                guard let word = model.index(ofCodes: userWords.codes[index]) else { return false }
+                return neverSuggest.words.contains(word) || neverSuggest.follows(word, after: prev)
+            })
+            for (word, spatial) in search(userWords, costs, range: 0..<costs.count, limit: 3,
+                                          maxEdits: parameters.maxEdits, skipping: blocked)
             where userWords.codes[word] != letters {
                 readings.append(Reading(text: userWords.texts[word], cost: spatial + parameters.lmWeight * parameters.userWordCost))
             }
@@ -759,7 +771,7 @@ nonisolated struct TypingDecoder {
             let lefts = halves(left).filter { canStandAlone($0.0) }
             guard !lefts.isEmpty else { return }
             let rights = halves(right).filter { canStandAlone($0.0) }
-            for (l, ls) in lefts {
+            for (l, ls) in lefts where !never.follows(l, after: prev) {
                 let lcost = ls + parameters.lmWeight * lmCost(l, after: prev)
                 for (r, rs) in rights where !never.follows(r, after: l) {
                     let cost = lcost + rs + parameters.lmWeight * lmCost(r, after: l) + extra

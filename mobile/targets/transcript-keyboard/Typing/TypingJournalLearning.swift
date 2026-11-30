@@ -64,7 +64,8 @@ nonisolated struct TypingJournalDictationFix: Codable, Equatable, Sendable {
             }
         }
 
-        for index in records.indices where records[index].isSubstitution {
+        for index in records.indices where records[index].isSubstitution
+            && (records[index].language == nil || records[index].language == language) {
             if contradicts(result, records[index]) {
                 records[index].contradictions += 1
             }

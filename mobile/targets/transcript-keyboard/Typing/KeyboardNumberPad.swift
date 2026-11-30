@@ -37,8 +37,6 @@ nonisolated enum KeyboardNumberPad {
         locale.decimalSeparator ?? "."
     }
 
-    /// The decimal pad's separator the keyboard draws; tests set it.
-    nonisolated(unsafe) static var separator = decimalSeparator()
 
     static let gap: CGFloat = 6
     /// Turned, Apple's keycaps are this wide, centred.
@@ -70,7 +68,8 @@ nonisolated extension KeyboardLayout {
         showsGlobe: Bool,
         inset: CGFloat,
         voicePlacement: VoiceKeyPlacement,
-        joinsUnfoldedKeyboard: Bool = false
+        joinsUnfoldedKeyboard: Bool = false,
+        decimalSeparator: String = KeyboardNumberPad.decimalSeparator()
     ) -> [KeyboardKey] {
         let split = posture.splitsKeyboard && orientation == .portrait && !joinsUnfoldedKeyboard
         let gap = posture == .phone ? KeyboardNumberPad.gap : KeyboardNumberPad.duoGap
@@ -100,7 +99,7 @@ nonisolated extension KeyboardLayout {
             ["1", "2", "3"].map { .character($0) },
             ["4", "5", "6"].map { .character($0) },
             ["7", "8", "9"].map { .character($0) },
-            [decimal ? .character(KeyboardNumberPad.separator) : nil, .character("0"), .delete],
+            [decimal ? .character(decimalSeparator) : nil, .character("0"), .delete],
         ]
         let hitTop = m.stripArea - max(m.stripBottom, stripTouchBand)
         var keys: [KeyboardKey] = []
@@ -110,8 +109,8 @@ nonisolated extension KeyboardLayout {
             let y1 = r == 3 ? m.totalHeight : y + keyHeight + gap / 2
             for (c, kind) in row.enumerated() {
                 let col = columns[c]
-                let x0 = c == 0 ? 0 : col.x - gap / 2
-                let x1 = c == 2 ? width : col.x + col.w + gap / 2
+                let x0 = c == 0 ? (split ? col.x : 0) : col.x - gap / 2
+                let x1 = c == 2 ? (split ? col.x + col.w : width) : col.x + col.w + gap / 2
                 let frame = CGRect(x: col.x, y: y, width: col.w, height: keyHeight)
                 let hit = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
                 if r == 3, c == 0, showsGlobe {
@@ -121,7 +120,7 @@ nonisolated extension KeyboardLayout {
                     keys.append(KeyboardKey(kind: .globe, row: r, frame: half, hitFrame: halfHit, label: "globe"))
                     if let kind {
                         let rest = CGRect(x: half.maxX + gap, y: y, width: frame.maxX - half.maxX - gap, height: keyHeight)
-                        keys.append(KeyboardKey(kind: kind, row: r, frame: rest, hitFrame: CGRect(x: halfHit.maxX, y: y0, width: x1 - halfHit.maxX, height: y1 - y0), label: KeyboardNumberPad.separator))
+                        keys.append(KeyboardKey(kind: kind, row: r, frame: rest, hitFrame: CGRect(x: halfHit.maxX, y: y0, width: x1 - halfHit.maxX, height: y1 - y0), label: decimalSeparator))
                     }
                     continue
                 }

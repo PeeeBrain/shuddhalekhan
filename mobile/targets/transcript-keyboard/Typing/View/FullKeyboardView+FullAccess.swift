@@ -47,6 +47,7 @@ extension FullKeyboardView {
             if pointsToSetting { showAllowPasteHint() }
             return
         }
+        hideUndo()
         keyFeedback()
         clipboard.markPasted()
         if !pointsToSetting && readDuration < KeyboardClipboardTracker.askedReadDuration {

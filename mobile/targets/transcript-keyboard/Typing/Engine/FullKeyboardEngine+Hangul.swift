@@ -86,8 +86,7 @@ extension FullKeyboardEngine {
         }
         guard (target.documentContextAfterInput ?? "") == (korean.afterText ?? "") else { return false }
         let expected = korean.beforeTail + korean.composer.text
-        if (textBefore ?? "").hasSuffix(expected) { return true }
-        return (typingContext ?? "").hasSuffix(expected)
+        return (textBefore ?? "").hasSuffix(expected)
     }
 
     /// Replaces the run's text in the field: only what changed since `old` is deleted, then

@@ -300,6 +300,7 @@ final class FullKeyboardEngine {
 
     /// Call after the text or the cursor changed outside these keys.
     func textDidChange() {
+        pendingSwipeChoices = nil
         commitHangulIfHostMoved()
         lastSpaceAt = nil
         // The host's report may be an echo of the keys' own insert, or still lag it: either
@@ -380,19 +381,20 @@ final class FullKeyboardEngine {
         // leaves the text alone when that isn't the text the strip was made for (the cursor moved,
         // or a lagging host hasn't shown the last keys yet), and when text is selected.
         // Swipe readings and Revert check the host's text themselves; a prediction only inserts.
-        let replaces = suggestion.kind != .swiped && suggestion.kind != .revert && suggestion.kind != .nextWord
+        let heldSpace = spacePending
+        let inserts = suggestion.kind == .nextWord || (heldSpace && suggestion.kind == .emoji)
+        let replaces = !inserts && suggestion.kind != .swiped && suggestion.kind != .revert
         if hasSelection || replaces && (hostIsBehind || stripBefore != suggestionsBefore) { return refreshSuggestions() }
-        // `typeHeldSpace` asks `spacePending`, so the record stays until the pick's own insert
-        // replaces it; every delete below counts the token in the host's text (`textBefore`).
-        typeHeldSpace(before: suggestion)
-        // A queued tap on a prediction must not replace a word started in the meantime.
-        if suggestion.kind == .nextWord,
-           AutocorrectEngine.currentToken(in: textBefore) != nil
-            || textBefore.map({ !($0.isEmpty || $0.last == " " || $0.last!.isNewline) }) == true
-            || !suggestions.contains(suggestion) { return }
-        // The strip shows a swipe's readings: mid-swipe they're only shown, after it one
-        // takes the swiped word's place.
         if isSwiping { return }
+        if inserts {
+            guard suggestions.contains(suggestion), stripBefore == suggestionsBefore else { return }
+            if !heldSpace, let before = textBefore, let last = before.last,
+               last != " ", !last.isNewline { return }
+            suggestionSpaceBefore = nil
+            insertPicked((heldSpace ? " " : "") + suggestion.replacement)
+            return
+        }
+        // The strip shows a swipe's readings: after the gesture one takes the word's place.
         if suggestion.kind == .swiped {
             replaceSwipedWord(with: suggestion.replacement)
             return
@@ -745,7 +747,7 @@ final class FullKeyboardEngine {
 
         switch touch.key.kind {
         case .character:
-            if !touch.committed, !commitFlick(touch) {
+            if !touch.committed, !commitFlick(touch, at: point) {
                 commitCharacter(touch.key, at: touch.startPoint, down: touch.downPoint)
             }
         case .shift:
@@ -836,8 +838,9 @@ final class FullKeyboardEngine {
             activeAccentTouchID = nil
             typingLog?.ui("accent_cancel", [TypingLogField("id", .int(id))])
         }
-        guard touches.removeValue(forKey: id) != nil else { return }
+        guard let touch = touches.removeValue(forKey: id) else { return }
         touchOrder.removeAll { $0 == id }
+        if touch.key.kind == .shift { shift.shiftUp() }
         onChange?()
     }
 
@@ -1291,9 +1294,10 @@ final class FullKeyboardEngine {
                 TypingLogField("src", .string(source)),
             ])
         }
+        let canRewrite = !hostIsBehind && !hasSelection
         let contextBefore = typingContext
         rememberTypingContext(before: contextBefore, inserted: text)
-        typeIntoField(text, source: source)
+        typeIntoField(text, source: source, canRewrite: canRewrite)
         lastSpaceAt = nil
         layerState.didInsert(text)
         rebuildLayoutIfNeeded()
@@ -1311,7 +1315,10 @@ final class FullKeyboardEngine {
 
     // MARK: - Swipe typing (Settings › Keyboard › Swipe typing; SwipeTyping.swift)
 
-    private(set) var swipedWord: SwipedWord?
+    private(set) var swipedWord: SwipedWord? {
+        didSet { pendingSwipeChoices = nil }
+    }
+    var pendingSwipeChoices: (before: String?, after: String?, words: [String])?
     /// Words just taken back after swipes typed them, which the next swipe there skips.
     let swipeRetries = SwipeRetries()
     /// Settings › Labs › Delete swiped words letter by letter (off by default): delete
@@ -1330,6 +1337,7 @@ final class FullKeyboardEngine {
         touchOrder.removeAll { $0 == id }
         isSwiping = true
         swipePreview = nil
+        pendingSwipeChoices = nil
         typingLog?.ui("swipe_start", [TypingLogField("id", .int(id))])
         refreshSuggestions()
         onChange?()
@@ -1363,7 +1371,11 @@ final class FullKeyboardEngine {
                 TypingLogField("readings", .strings(Array(readings.prefix(4)))),
             ])
         }
-        guard let first = readings.first else {
+        guard let first = readings.first(where: { shift.state == .locked || !autocorrect.isOwnCapitals($0, typed: "") }) else {
+            if !readings.isEmpty {
+                swipedWord = nil
+                pendingSwipeChoices = (textBefore, target.documentContextAfterInput, Array(readings.prefix(3)))
+            }
             refreshSuggestions()
             onChange?()
             return
@@ -1401,6 +1413,14 @@ final class FullKeyboardEngine {
 
     /// Puts another of the swipe's readings in its word's place; the word joins the others.
     private func replaceSwipedWord(with text: String) {
+        if let choice = pendingSwipeChoices {
+            pendingSwipeChoices = nil
+            guard choice.words.contains(text), choice.before == textBefore,
+                  choice.after == target.documentContextAfterInput, !hostIsBehind else { return refreshSuggestions() }
+            let prefix = SwipeTyping.needsSpace(before: choice.before) ? " " : ""
+            insert(prefix + text, source: "swipe_pick")
+            return
+        }
         guard var swiped = swipedWord, let before = hostTextAtSwipe(swiped), before.hasSuffix(swiped.word) else {
             swipedWord = nil
             refreshSuggestions()

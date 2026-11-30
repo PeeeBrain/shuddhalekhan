@@ -115,7 +115,8 @@ nonisolated enum EmojiShortcode {
         }
         guard picked.count < limit else { return picked }
         // The names and keywords the token starts, the index's own order and your use deciding.
-        for entry in library.search(token.lookupName, limit: limit + 8, boost: { usage[$0] ?? 0 }) {
+        for entry in library.search(token.lookupName, limit: library.entries.count, boost: { usage[$0] ?? 0 }) {
+            if picked.count == limit { break }
             take(entry)
         }
         return picked

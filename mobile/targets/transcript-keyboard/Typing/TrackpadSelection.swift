@@ -96,7 +96,10 @@ final class TrackpadSelectionSession {
     /// document context the host may not have caught up to yet. `sharedBefore`/`sharedAfter`
     /// are the UTF-16 units of that text the host shares around the cursor, which the range
     /// and the strip stay inside.
-    init(state: TrackpadCursor.State, sharedBefore: Int, sharedAfter: Int) {
+    let document: UUID?
+
+    init(state: TrackpadCursor.State, sharedBefore: Int, sharedAfter: Int, document: UUID?) {
+        self.document = document
         let text = state.layout.text
         let boundaries = state.layout.utf16
         let cursor = min(max(0, state.cursor), text.count)
@@ -167,9 +170,9 @@ final class TrackpadSelectionSession {
     var range: Range<Int> {
         let a = offset(left)
         let b = offset(right)
-        let lower = max(min(a, b), anchor - sharedBefore)
-        let upper = min(max(a, b), anchor + sharedAfter)
-        return lower..<max(lower, upper)
+        let lower = anchor - sharedBefore
+        let upper = anchor + sharedAfter
+        return min(upper, max(lower, min(a, b)))..<min(upper, max(lower, max(a, b)))
     }
 
     private func offset(_ end: End) -> Int {

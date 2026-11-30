@@ -175,10 +175,10 @@ extension FullKeyboardEngine {
 
     /// Types what `insert` was given: a typed or picked quote curled, and a hyphen typed
     /// after a hyphen making both an em dash. Accent picks and emoji go in as they are.
-    func typeIntoField(_ text: String, source: String?) {
+    func typeIntoField(_ text: String, source: String?, canRewrite: Bool) {
         guard !text.isEmpty else { return }
         guard source == "key" || source == "slide" || source == nil else { return target.insertText(text) }
-        if text == "-", smartDashes, !hasSelection, target.documentContextBeforeInput?.last == "-" {
+        if text == "-", smartDashes, canRewrite, target.documentContextBeforeInput?.last == "-" {
             typingLog?.edit("smart_dash", [TypingLogField("deleted", .string("-")), TypingLogField("inserted", .string(SmartPunctuation.emDash))])
             rememberTypingContext(before: textBefore.map { String($0.dropLast(1)) }, inserted: SmartPunctuation.emDash)
             target.deleteBackward()

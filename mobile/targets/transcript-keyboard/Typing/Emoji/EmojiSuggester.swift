@@ -108,7 +108,7 @@ nonisolated enum EmojiSuggester {
         }
 
         // The word being typed: names and keywords it starts.
-        if let partial = context.partial, partial.count >= 3, library.hits(forWord: partial) == nil {
+        if let partial = context.partial, partial.count >= 3, library.hits(forWord: partial)?.isEmpty != false {
             var best: [Int: Float] = [:]
             for (rank, index) in library.search(partial, limit: 12).enumerated() {
                 best[index] = 0.8 - 0.03 * Float(rank)
@@ -194,7 +194,7 @@ nonisolated enum EmojiSuggester {
                 guard family < 0 || families.insert(family).inserted else { continue }
                 picked.append(entry)
             }
-            return picked
+            if !picked.isEmpty { return picked }
         }
         return []
     }

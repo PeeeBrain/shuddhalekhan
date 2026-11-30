@@ -125,7 +125,7 @@ nonisolated enum TrackpadCursor {
                 let character = text[i]
                 let advance = width(character)
                 let isSpace = character.isWhitespace
-                if !isSpace, row.width + advance > wrapWidth, i > row.start {
+                while !isSpace, row.width + advance > wrapWidth, i > row.start {
                     let cut = lastBreak.flatMap { $0 > row.start ? $0 : nil } ?? i
                     let kept = cut - row.start
                     rows.append(Row(start: row.start, end: cut, wraps: true, x: Array(row.x[...kept])))

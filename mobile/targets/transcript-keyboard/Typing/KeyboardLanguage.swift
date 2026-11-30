@@ -148,8 +148,8 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
 
     /// The major version of the iOS version the keyboard runs on, for where Apple's keyboard was measured to differ
     /// between versions: Ukrainian's rows (`ukrainianHasTwelveKeys`) and the iPhone's key rows
-    /// (`KeyboardMetrics.appleRowsAreIOS26`). Tests set it.
-    nonisolated(unsafe) static var systemMajorVersion = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+    /// (`KeyboardMetrics.appleRowsAreIOS26`).
+    static let systemMajorVersion = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
 
     /// Apple's Ukrainian keyboard has twelve keys in rows 1 and 2 from iOS 27 (iOS 27.0 and 27.2
     /// simulators) and Russian's eleven before it (iOS 26.2 to 26.5 simulators, black box).
@@ -750,7 +750,13 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
             return code
         }
         let underscored = identifier.replacingOccurrences(of: "-", with: "_")
-        let base = underscored.split(separator: "_").first.map(String.init) ?? underscored
+        let parts = underscored.split(separator: "_")
+        let base = parts.first.map(String.init) ?? underscored
+        if parts.count > 1, parts[1].count == 4 {
+            let script = "\(base)_\(parts[1])"
+            return [underscored, script].first { available.contains($0) }
+                ?? available.first { $0.hasPrefix(script + "_") }
+        }
         return [underscored, base].first { available.contains($0) }
             ?? available.first { $0.hasPrefix(base + "_") }
     }

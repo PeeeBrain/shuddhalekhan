@@ -111,6 +111,7 @@ final class EmojiGlyphRenderer {
         renders += 1
         renderTime += took
         slowestRender = max(slowestRender, took)
+        guard glyph.bytes <= byteLimit else { return glyph }
         let node = Node(key: key, glyph: glyph)
         glyphs[key] = node
         insertAtFront(node)

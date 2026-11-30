@@ -55,7 +55,8 @@ extension FullKeyboardEngine {
         // up (a prefix, not a suffix) leaves the whole span, and the action checks again.
         let sharedBefore = matchingBeforeLength(known: knownBefore, host: hostBefore) ?? knownBefore.utf16.count
         let sharedAfter = matchingAfterLength(known: knownAfter, host: hostAfter) ?? knownAfter.utf16.count
-        let session = TrackpadSelectionSession(state: base, sharedBefore: sharedBefore, sharedAfter: sharedAfter)
+        let session = TrackpadSelectionSession(state: base, sharedBefore: sharedBefore, sharedAfter: sharedAfter,
+                                               document: target.documentIdentifier)
         let second: TrackpadSelectionSession.Role = point.x < space.point.x ? .left : .right
         session.add(touch: id, role: second, point: point, time: time)
         session.add(touch: spaceID, role: second == .left ? .right : .left, point: space.point, time: time)
@@ -251,12 +252,8 @@ extension FullKeyboardEngine {
         trackpadSelectionState.pendingDictation = nil
         guard let session = trackpadSelectionState.session else { return }
         guard selectionStaleReason(session) != nil else { return }
-        trackpadSelectionState.session = nil
-        typingLog?.ui("selection_action", [
-            TypingLogField("action", .string("dismiss")),
-            TypingLogField("reason", .string("host_edit")),
-        ])
-        onChange?()
+        for id in session.touchRoles.keys { removeSelectionTouch(id) }
+        _ = dismissSelection(reason: "host_edit")
     }
 
     private func dismissSelection(reason: String) -> Bool {
@@ -279,6 +276,7 @@ extension FullKeyboardEngine {
     /// learns more at its edges): the parts both agree on must cover the whole range, in the
     /// host's and the session's own units.
     private func verifySelection(_ session: TrackpadSelectionSession) -> SelectionVerification {
+        guard session.document == target.documentIdentifier else { return .stale("field") }
         let hostBefore = target.documentContextBeforeInput ?? ""
         let hostAfter = target.documentContextAfterInput ?? ""
         guard let before = matchingBeforeLength(known: session.before, host: hostBefore),
@@ -308,17 +306,17 @@ extension FullKeyboardEngine {
     /// there. The shorter one must end the longer one; which is longer doesn't matter.
     private func matchingBeforeLength(known: String, host: String) -> Int? {
         if host.utf16.count <= known.utf16.count {
-            return known.hasSuffix(host) ? host.utf16.count : nil
+            return known.utf16.reversed().starts(with: host.utf16.reversed()) ? host.utf16.count : nil
         }
-        return host.hasSuffix(known) ? known.utf16.count : nil
+        return host.utf16.reversed().starts(with: known.utf16.reversed()) ? known.utf16.count : nil
     }
 
     /// UTF-16 units of after-text both share from the cursor, or nil when they don't meet.
     private func matchingAfterLength(known: String, host: String) -> Int? {
         if host.utf16.count <= known.utf16.count {
-            return known.hasPrefix(host) ? host.utf16.count : nil
+            return known.utf16.starts(with: host.utf16) ? host.utf16.count : nil
         }
-        return host.hasPrefix(known) ? known.utf16.count : nil
+        return host.utf16.starts(with: known.utf16) ? known.utf16.count : nil
     }
 
     /// Move to the range's end and take its characters out one by one: a 👍🏽 is one.

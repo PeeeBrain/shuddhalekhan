@@ -114,6 +114,8 @@ final class DeleteWordSwipe {
         if character.isLetter || character.isNumber || character == "_" { return true }
         if character == "'" || character == "’" { return true }
         return character.unicodeScalars.first?.properties.isEmojiPresentation == true
+            || character.unicodeScalars.contains { $0.value == 0xFE0F }
+                && character.unicodeScalars.first?.properties.isEmoji == true
     }
 }
 

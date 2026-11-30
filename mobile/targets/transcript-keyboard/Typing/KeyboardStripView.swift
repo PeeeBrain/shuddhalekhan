@@ -401,8 +401,10 @@ final class KeyboardStripView: UIView {
         undoChip.configuration = chip
         fullAccessHintView?.palette = palette
         noticeView?.palette = palette
-        for (item, slot) in Self.slots(for: currentSuggestions).enumerated() {
-            slotButtons[slot].configure(with: currentSuggestions[item], palette: palette, animated: false)
+        if !showsUndo, !showsClipboard, !showsFullAccessHint, notice == nil {
+            for (item, slot) in Self.slots(for: currentSuggestions).enumerated() {
+                slotButtons[slot].configure(with: currentSuggestions[item], palette: palette, animated: false)
+            }
         }
         updateDividers(animated: false)
     }
@@ -550,8 +552,9 @@ final class KeyboardStripView: UIView {
     }
 
     @objc private func handleSlotTap(_ sender: SlotButton) {
-        guard let item = Self.slots(for: currentSuggestions).firstIndex(of: sender.tag) else { return }
-        onSelectSuggestion?(currentSuggestions[item])
+        guard let suggestion = sender.trackedSuggestion,
+              sender.suggestion == suggestion else { return }
+        onSelectSuggestion?(suggestion)
     }
 
     @objc private func handleSlotHold(_ recognizer: UILongPressGestureRecognizer) {
@@ -633,7 +636,26 @@ final class KeyboardStripView: UIView {
         var chipHeight: CGFloat? { didSet { if chipHeight != oldValue { setNeedsDisplay() } } }
         /// Apple's bar: the bubble fills the slot across, from `pillInset` down `chipHeight`.
         var fillsCell = false { didSet { if fillsCell != oldValue { setNeedsDisplay() } } }
-        private var suggestion: KeyboardSuggestion?
+        private(set) var suggestion: KeyboardSuggestion?
+        private(set) var trackedSuggestion: KeyboardSuggestion?
+
+        override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+            guard super.beginTracking(touch, with: event) else { return false }
+            trackedSuggestion = suggestion
+            return true
+        }
+
+        override func accessibilityActivate() -> Bool {
+            guard suggestion != nil else { return false }
+            trackedSuggestion = suggestion
+            sendActions(for: .touchUpInside)
+            return true
+        }
+
+        override func cancelTracking(with event: UIEvent?) {
+            super.cancelTracking(with: event)
+            trackedSuggestion = nil
+        }
         private var palette = FullKeyboardPalette(isDark: false)
         private var glyphs: [Glyph] = []
         private var wordX = Glide.at(0)

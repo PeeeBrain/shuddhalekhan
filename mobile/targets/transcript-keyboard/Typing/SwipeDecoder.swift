@@ -300,16 +300,20 @@ nonisolated struct SwipeDecoder: Sendable {
             offsets.append(Int32(sequence.count))
             nearness.append(squares / Double(count))
         }
+        let previousWord = previous.flatMap { model.index(of: $0.lowercased()) }
         for (s, _) in starts {
             for code in grid.codesOfKey[s] {
                 let (lo, hi) = model.narrow(0, model.wordCount, depth: 0, byte: Int(code))
                 guard lo < hi else { continue }
-                for i in lo..<hi where !neverSuggest.words.contains(i) && !extraIndices.contains(i) {
+                for i in lo..<hi where !neverSuggest.words.contains(i) && !extraIndices.contains(i)
+                    && !neverSuggest.follows(i, after: previousWord) {
                     model.withCodes(i) { consider($0, id: i) }
                 }
             }
         }
         for n in 0..<extraWords.count {
+            if let word = extraWords.modelIndex[n],
+               neverSuggest.words.contains(word) || neverSuggest.follows(word, after: previousWord) { continue }
             consider(extraWords.codes[n], id: -1 - n)
         }
         guard !words.isEmpty else { return none }
@@ -351,11 +355,9 @@ nonisolated struct SwipeDecoder: Sendable {
         }
         quick.sort { $0.cost < $1.cost }
 
-        let previousWord = previous.flatMap { model.index(of: $0.lowercased()) }
         var scored: [(word: Int, cost: Double)] = []
         for (c, _) in quick.prefix(max(limit, p.shortlist)) {
             let word = Int(words[c])
-            if word >= 0, neverSuggest.follows(word, after: previousWord) { continue }
             scored.append((word, spatial(c, aligned: true) + p.lmWeight * lmCost(word, after: previousWord)))
         }
         scored.sort { $0.cost < $1.cost }

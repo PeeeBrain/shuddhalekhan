@@ -97,7 +97,7 @@ nonisolated struct AdaptiveTouchSpans {
 
     /// A letter key typed `letter`. No allocation: the word's storage is reserved.
     mutating func typed(_ tap: AdaptiveTouchTap, geometry: UInt64, now: TimeInterval) {
-        if !word.isEmpty, geometry != wordGeometry || now - lastAt > Self.timeout {
+        if (!word.isEmpty && geometry != wordGeometry) || now - lastAt > Self.timeout {
             word.removeAll(keepingCapacity: true)
             erased.removeAll(keepingCapacity: true)
             resetWordState()

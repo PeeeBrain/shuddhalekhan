@@ -58,12 +58,6 @@ extension FullKeyboardView {
         }
     }
 
-    /// The dictation's text is about to insert: replace the range it was dictated for, when
-    /// the field still shows it.
-    func applyPendingSelectionDictation() {
-        engine.applyPendingSelectionDictation()
-    }
-
     func scheduleSelectionDictationClear(after delay: TimeInterval) {
         selectionDictationClear?.cancel()
         let work = DispatchWorkItem { [weak self] in

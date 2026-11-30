@@ -179,7 +179,8 @@ extension AutocorrectEngine {
     /// whole ("aujourd'hui"), and for an apostrophe without a letter on both sides ("l'").
     func frenchElisionFix(for token: String) -> String? {
         guard language.isFrench,
-              token.filter({ $0 == "'" }).count == 1, let mark = token.firstIndex(of: "'") else { return nil }
+              let mark = token.firstIndex(where: { $0 == "'" || $0 == "’" }),
+              !token[token.index(after: mark)...].contains(where: { $0 == "'" || $0 == "’" }) else { return nil }
         let head = String(token[..<mark])
         let tail = String(token[token.index(after: mark)...])
         guard !head.isEmpty, !tail.isEmpty, head.allSatisfy(\.isLetter), tail.allSatisfy(\.isLetter),
@@ -201,7 +202,7 @@ extension AutocorrectEngine {
             fixedTail = word
         }
         guard fixedHead != head || fixedTail != tail else { return nil }
-        return fixedHead + "'" + fixedTail
+        return fixedHead + String(token[mark]) + fixedTail
     }
 
     /// "i'm", "i'll", "i've" and "i'd" typed with their apostrophe, at the end of `before`, take

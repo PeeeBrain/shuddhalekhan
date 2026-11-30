@@ -571,6 +571,7 @@ final class AdaptiveTouch {
         guard next != geometry else { return }
         if next?.key != geometry?.key || next?.frames != geometry?.frames { spans.forget() }
         geometry = next
+        offsetsCache = nil
     }
 
     /// Whether personal centres are in use for the current geometry.
@@ -613,13 +614,18 @@ final class AdaptiveTouch {
         let data = model.serialized()
         let generation = model.generation
         settings.summary = (Int(model.contexts.map(\.accepted).max() ?? 0), model.contexts.contains(where: \.inUse))
-        Self.writer.async {
+        Self.writer.async { [weak self] in
             let resetAt = UserDefaults(suiteName: KeyboardBridge.appGroup)?.double(forKey: AdaptiveTouchSettings.Key.resetAt) ?? 0
             guard resetAt <= generation else {
                 try? FileManager.default.removeItem(at: url)
                 return
             }
-            Self.write(data, to: url)
+            if !Self.write(data, to: url) {
+                Task { @MainActor [weak self] in
+                    guard let self, self.model.generation == generation else { return }
+                    self.unsaved = max(1, self.unsaved)
+                }
+            }
         }
     }
 
@@ -628,7 +634,7 @@ final class AdaptiveTouch {
         writer.sync {}
     }
 
-    nonisolated private static func write(_ data: Data, to url: URL) {
+    nonisolated private static func write(_ data: Data, to url: URL) -> Bool {
         let folder = url.deletingLastPathComponent()
         var excluded = URLResourceValues()
         excluded.isExcludedFromBackup = true
@@ -638,9 +644,10 @@ final class AdaptiveTouch {
         )
         var folderURL = folder
         try? folderURL.setResourceValues(excluded)
-        guard (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
+        guard (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return false }
         var fileURL = url
         try? fileURL.setResourceValues(excluded)
+        return true
     }
 
     // MARK: - Labels

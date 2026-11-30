@@ -577,7 +577,6 @@ nonisolated enum VoiceKeyPlacement: String, CaseIterable, Sendable {
     /// The keyboard's, for typing logs: `FullKeyboardView` keeps the voice-key placement setting
     /// (`FullKeyboardSettings.voiceKeyPlacement`) here; layouts take theirs as a parameter. The
     /// snapshot stage's `--voice-placement` can render the others for comparison.
-    nonisolated(unsafe) static var current: VoiceKeyPlacement = .stripTrailing
 
     var isInStrip: Bool { self == .stripLeading || self == .stripTrailing }
 }
@@ -811,7 +810,10 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
     /// Where the suggestion / undo strip sits.
     var stripFrame: CGRect {
         let full = stripBarFrame
-        guard let voice = key(.voice), voice.row < 0 else { return full }
+        guard let voice = key(.voice), let agent = agentKey else { return full }
+        if voice.row >= 0 {
+            return CGRect(x: agent.hitFrame.maxX, y: full.minY, width: full.maxX - agent.hitFrame.maxX, height: full.height)
+        }
         let reserved = metrics.appleBar ? KeyboardMetrics.appleIconCellWidth : voice.frame.width + metrics.side + metrics.gap
         // Shuddhalekhan: the Agent key (`agentKey`) takes the same room at the other end.
         return CGRect(x: full.minX + reserved, y: full.minY, width: full.width - 2 * reserved, height: full.height)
@@ -819,8 +821,12 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
 
     /// Shuddhalekhan's Agent key: the strip's Dictation key mirrored to the bar's other end.
     var agentKey: KeyboardKey? {
-        guard let voice = key(.voice), voice.row < 0 else { return nil }
+        guard let voice = key(.voice) else { return nil }
         let bar = stripBarFrame
+        if voice.row >= 0 {
+            let key = Self.stripVoiceKey(width: width, metrics: metrics, inset: horizontalInset, placement: .stripLeading)
+            return KeyboardKey(kind: .voice, row: -1, frame: key.frame, hitFrame: key.hitFrame, label: "agent")
+        }
         func mirrored(_ rect: CGRect) -> CGRect {
             CGRect(x: bar.minX + bar.maxX - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
         }

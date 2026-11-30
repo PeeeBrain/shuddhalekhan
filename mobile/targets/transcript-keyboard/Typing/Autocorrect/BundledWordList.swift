@@ -118,6 +118,7 @@ nonisolated struct BundledOwnWords: Sendable {
         let typedLower = !word.contains(where: \.isUppercase)
         var lower = typedLower ? word : word.lowercased()
         if lower.contains("\u{2019}") { lower = lower.replacingOccurrences(of: "\u{2019}", with: "'") }
+        lower = lower.precomposedStringWithCanonicalMapping
         let share = capitals?.value(of: lower)
         if typedLower, lower.count >= 2, let share, share >= Self.nameShare { return false }
         return model.index(of: lower) != nil || list.contains(lower) || share != nil
@@ -127,7 +128,7 @@ nonisolated struct BundledOwnWords: Sendable {
     /// (50–94%: "tom", "mary", also ordinary words or capped as such): the phone's dictionary,
     /// where it works, decides whether it is a name (`SystemTextChecker.isWordValid`).
     func mayBeName(_ word: String) -> Bool {
-        guard word.count >= 2, !word.contains(where: \.isUppercase), let share = capitals?.value(of: word) else { return false }
+        guard word.count >= 2, !word.contains(where: \.isUppercase), let share = capitals?.value(of: word.replacingOccurrences(of: "’", with: "'").precomposedStringWithCanonicalMapping) else { return false }
         return share < Self.nameShare
     }
 }

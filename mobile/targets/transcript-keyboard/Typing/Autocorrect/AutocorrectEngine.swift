@@ -226,14 +226,20 @@ final class AutocorrectEngine {
     var contextModel: TypingDecoderModel?
     /// The letter keys for `decoder`, from the current layout.
     var decoderKeys: TypingDecoder.Keys? {
-        didSet { partner?.decoderKeys = decoderKeys }
+        didSet {
+            decoderCache = nil
+            partner?.decoderKeys = decoderKeys
+        }
     }
     /// The centres Spatial autocorrect reads with Adaptive touch off (the stock ones, or
     /// moved by Learn how I type), while `decoderKeys` has its personal ones: what space puts
     /// in is a reading these also clear by the margin, else their own decision. Personal
     /// centres rank readings; they never make a correction the keyboard wouldn't without them.
     var decoderBaselineKeys: TypingDecoder.Keys? {
-        didSet { partner?.decoderBaselineKeys = decoderBaselineKeys }
+        didSet {
+            decoderCache = nil
+            partner?.decoderBaselineKeys = decoderBaselineKeys
+        }
     }
     /// Where each letter of the word being typed was tapped, one point per letter; nil when
     /// the keys don't know (the cursor moved, the text came from elsewhere).
@@ -515,7 +521,7 @@ final class AutocorrectEngine {
         while start > beforeInput.startIndex {
             let prev = beforeInput.index(before: start)
             let ch = beforeInput[prev]
-            if ch.isLetter || (ch == "'" && start < end && prev > beforeInput.startIndex && beforeInput[beforeInput.index(before: prev)].isLetter) {
+            if ch.isLetter || ((ch == "'" || ch == "’") && start < end && prev > beforeInput.startIndex && beforeInput[beforeInput.index(before: prev)].isLetter) {
                 start = prev
             } else {
                 break
@@ -691,7 +697,7 @@ final class AutocorrectEngine {
         let allowAuto = !suppressedInSession.contains(lower)
             && !learning.rejected.contains(lower)
             && !learnedWords.contains(lower)
-            && !Self.shorthandAllowlist.contains(lower)
+            && (!Self.shorthandAllowlist.contains(lower) || vocabularyTerm(for: token) != nil)
 
         partner?.beforeInput = beforeInput
         // Autocorrect off: your text replacements only.
@@ -859,7 +865,12 @@ final class AutocorrectEngine {
         guard !suppressedInSession.contains(lower),
               !learning.rejected.contains(lower),
               !learnedWords.contains(lower) else { return nil }
-        guard isEnabled, hasWords, !Self.shorthandAllowlist.contains(lower) else { return nil }
+        guard isEnabled else { return nil }
+        if let term = vocabularyTerm(for: token) {
+            lastFixLanguage = nil
+            return Self.vocabularySpelling(of: token, as: term).map { (token, $0) }
+        }
+        guard hasWords, !Self.shorthandAllowlist.contains(lower) else { return nil }
         guard let fix = cautiousReplacement(for: token) else { return nil }
         return (token, fix)
     }
@@ -1127,7 +1138,7 @@ final class AutocorrectEngine {
 
         // 5. Single-edit `UITextChecker` typo on words of 3+ characters, never rewriting valid words
         // (a French elision's sides each as a word, `frenchElisionFix`).
-        if token.contains("'") { return frenchElisionFix(for: token) }
+        if token.contains("'") || token.contains("’") { return frenchElisionFix(for: token) }
         guard token.count >= 3 else { return nil }
         guard !checker.isWordValid(token) else { return nil }
 
@@ -1371,7 +1382,7 @@ final class AutocorrectEngine {
     /// see" becomes "we'll see", as Apple's keyboard decides at the next word. `before` is
     /// the text up to the end of `word`. Nil to leave it.
     func revision(of word: String, before: String, next: String, field: KeyboardFieldKind, autocorrectionType: UITextAutocorrectionType?) -> String? {
-        guard field.takesWords, autocorrectionType != .no, hasWords, word.count >= 2 else { return nil }
+        guard isEnabled, field.takesWords, autocorrectionType != .no, hasWords, word.count >= 2 else { return nil }
         let isAllCaps = word == word.uppercased() && word != word.lowercased() && !word.hasPrefix("I'")
         guard !isAllCaps, let nextWord = next.split(separator: " ").first.map(String.init) else { return nil }
         let previous = Self.previousWord(before, token: word)

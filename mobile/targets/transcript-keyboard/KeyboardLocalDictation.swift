@@ -66,6 +66,8 @@ final class KeyboardLocalDictation {
   /// For the audio server's preflight and the page's load, before the microphone is asked for (and a permission
   /// prompt may be up): a stall hands over to the app.
   private static let askPatience: TimeInterval = 5
+  /// Time to respond to the microphone prompt and obtain a stream.
+  private static let permissionPatience: TimeInterval = 30
   /// Hex's wait for a capture's first audio.
   private static let firstAudioPatience: TimeInterval = 3
   private static let audioSessionQueue = DispatchQueue(label: "com.shuddhalekhan.keyboard.audio-session", qos: .userInitiated)
@@ -91,13 +93,25 @@ final class KeyboardLocalDictation {
   }
 
   /// What a keyboard iOS ended mid-dictation left behind: once per process, before it records anything.
+  private static var failedRemovals = Set<URL>()
   private static let abandonedRecordingsRemoved: Void = {
     let folder = FileManager.default.temporaryDirectory
     for url in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
     where url.lastPathComponent.hasPrefix("keyboard-") && url.pathExtension == "wav" {
-      try? FileManager.default.removeItem(at: url)
+      removeRecording(url)
     }
   }()
+
+  private static func removeRecording(_ url: URL) {
+    do {
+      try FileManager.default.removeItem(at: url)
+      failedRemovals.remove(url)
+    } catch let error as CocoaError where error.code == .fileNoSuchFile {
+      failedRemovals.remove(url)
+    } catch {
+      failedRemovals.insert(url)
+    }
+  }
 
   // MARK: Readiness
 
@@ -255,7 +269,8 @@ final class KeyboardLocalDictation {
     retireCapture()
     discardFile()
     // A transcription still queued finds its audio gone and doesn't run.
-    if let transcribing { try? FileManager.default.removeItem(at: transcribing) }
+    if let transcribing { Self.removeRecording(transcribing) }
+    transcribing = nil
     releaseAudioSession()
     phase = .idle
   }
@@ -281,13 +296,20 @@ final class KeyboardLocalDictation {
     guard generation == current else { return }
     switch event {
     case .asked:
+      guard phase == .starting, !asked else { return }
       asked = true
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.permissionPatience) { [weak self] in
+        guard let self, self.generation == current, self.phase == .starting, self.file == nil else { return }
+        self.fail("The keyboard couldn't open the microphone in time.", beforeRecording: true)
+      }
     case .started(let rate):
       guard phase == .starting, file == nil else { return }
+      for url in Self.failedRemovals { Self.removeRecording(url) }
       let url = FileManager.default.temporaryDirectory.appendingPathComponent("keyboard-\(UUID().uuidString).wav")
       do {
         file = try KeyboardPCMFile(url: url, sampleRate: rate)
       } catch {
+        Self.removeRecording(url)
         capture?.stop(flush: false)
         return fail("Couldn't record here. Try again.", beforeRecording: true)
       }
@@ -372,7 +394,7 @@ final class KeyboardLocalDictation {
     let seconds = file.seconds
     // Under a third of a second can't hold a word: end quietly, as the app session does with silence.
     guard seconds >= 0.3 else {
-      try? FileManager.default.removeItem(at: file.url)
+      Self.removeRecording(file.url)
       phase = .idle
       if let notice = earlyStop {
         earlyStop = nil
@@ -390,8 +412,9 @@ final class KeyboardLocalDictation {
       } catch {
         result = .failure(error)
       }
-      try? FileManager.default.removeItem(at: file.url)
+      Self.removeRecording(file.url)
       guard let self, self.generation == current else { return }
+      self.transcribing = nil
       switch result {
       case .success(let heard):
         // Inserted before the keyboard leaves its dictation state, as the session path does.
@@ -425,7 +448,7 @@ final class KeyboardLocalDictation {
     guard let file else { return }
     self.file = nil
     file.close()
-    try? FileManager.default.removeItem(at: file.url)
+    Self.removeRecording(file.url)
   }
 
   // MARK: Audio session
@@ -480,6 +503,7 @@ actor KeyboardParakeet {
   private var manager: AsrManager?
   private var model: ParakeetModel?
   private var loading: Task<AsrManager, Error>?
+  private var cleanup: Task<Void, Never>?
   private var isTranscribing = false
   /// The last transcription: a cancelled dictation's keeps running, and the next waits for it.
   private var last: Task<String, Error>?
@@ -526,7 +550,9 @@ actor KeyboardParakeet {
     ModelHub.offlineMode = false
     // The other language's model, if loaded, leaves its memory to this one's compile.
     release()
+    await cleanup?.value
     defer { downloading = false }
+    try Task.checkCancellation()
     _ = try await AsrModels.download(to: AsrModels.defaultCacheDirectory(for: version), force: false, version: version,
       encoderPrecision: .int8)
     // FluidAudio skips the download when the files exist, which a keyboard ended mid-download can leave incomplete.
@@ -586,7 +612,7 @@ actor KeyboardParakeet {
     let released = manager
     manager = nil
     model = nil
-    if let released { Task { await released.cleanup() } }
+    if let released { cleanup = Task { await released.cleanup() } }
   }
 
   private func load(_ configuration: ParakeetConfiguration) async throws -> AsrManager {
@@ -597,17 +623,21 @@ actor KeyboardParakeet {
       return loaded
     }
     release()
-    guard Self.canLoad else { throw Failure.shortOfMemory }
     // FluidAudio answers a failed load (in a keyboard, usually memory) by deleting the model and downloading it again.
     // Offline, the load just fails and the app's session takes the dictation.
-    if !downloading { ModelHub.offlineMode = true }
+    let offline = !downloading
     model = configuration.model
     let version = Self.version(configuration)
     // v3's mel prepend and parallel chunks can switch languages at chunk boundaries; v2 keeps FluidAudio's defaults.
     // One chunk at a time (Hex): parallel chunks would outgrow the memory budget measured for one.
     let config = configuration.model == .english
       ? ASRConfig(parallelChunkConcurrency: 1) : ASRConfig(parallelChunkConcurrency: 1, melChunkContext: false)
+    let previousCleanup = cleanup
     let task = Task {
+      await previousCleanup?.value
+      try Task.checkCancellation()
+      guard Self.canLoad else { throw Failure.shortOfMemory }
+      if offline { ModelHub.offlineMode = true }
       let models = try await AsrModels.load(from: AsrModels.defaultCacheDirectory(for: version), version: version,
         encoderPrecision: .int8)
       let manager = AsrManager(config: config)
@@ -629,6 +659,9 @@ actor KeyboardParakeet {
       if loading == task {
         loading = nil
         model = nil
+        if offline, !(error is CancellationError), !(error is Failure), !Task.isCancelled {
+          UserDefaults.standard.removeObject(forKey: Self.installedKey(version))
+        }
       }
       throw error
     }

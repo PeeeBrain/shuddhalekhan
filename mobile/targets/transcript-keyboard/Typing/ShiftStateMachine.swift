@@ -101,7 +101,7 @@ nonisolated struct ShiftStateMachine: Equatable, Sendable {
             guard state == .off else { return }
             state = .on
             isAutomatic = true
-        } else {
+        } else if isAutomatic {
             state = .off
             isAutomatic = false
         }

@@ -116,8 +116,12 @@ enum KeyboardSession {
       }
       return state.with(.preparing, requestId: command.id, mode: command.mode)
     case .stop:
-      guard command.id == state.requestId, command.mode == state.mode, state.phase == .recording else { return nil }
-      return state.with(.transcribing, requestId: command.id)
+      guard command.id == state.requestId, command.mode == state.mode else { return nil }
+      switch state.phase {
+      case .preparing: return state.with(.cancelled, requestId: command.id)
+      case .recording: return state.with(.transcribing, requestId: command.id)
+      default: return nil
+      }
     case .cancel:
       guard command.id == state.requestId, command.mode == state.mode, state.isBusy else { return nil }
       return state.with(.cancelled, requestId: command.id)

@@ -20,7 +20,7 @@ struct KeyboardSessionCheck {
     // Commands only drive the request they name, and only inside a live session.
     let preparing = S.transition(live, on: command("a", .start), now: now)!
     precondition(preparing.phase == .preparing && preparing.isBusy)
-    precondition(S.transition(preparing, on: command("a", .stop), now: now) == nil, "no Stop before capture")
+    precondition(S.transition(preparing, on: command("a", .stop), now: now)?.phase == .cancelled, "release before capture discards only that request")
     precondition(S.captureReady(preparing, requestId: "b", now: now) == nil, "stale ready")
     precondition(S.captureReady(preparing, requestId: "a", now: live.sessionEndsAt) == nil, "expired during cue")
     let cancelled = S.transition(preparing, on: command("a", .cancel), now: now)!

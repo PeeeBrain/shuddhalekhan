@@ -6,7 +6,7 @@ import UIKit
 /// strip's Dictation key (trailing) and Agent key (leading) ask the app's active keyboard session to record, then
 /// insert that request's transcript at the cursor (Dictation) or leave it to the app, which hands it to Agent Mode.
 /// See KeyboardSessionProtocol.swift. With no session, Dictation records and transcribes in the keyboard itself
-/// (`KeyboardLocalDictation`, iOS 26) once it has its own model; otherwise a voice key opens the app.
+/// (`KeyboardLocalDictation`, iOS 26) once it has its own model; otherwise start a keyboard session in the app.
 final class KeyboardViewController: UIInputViewController {
   private static let ackTimeout: TimeInterval = 3
   private static let connecting = "Connecting to Shuddhalekhan…"
@@ -15,18 +15,10 @@ final class KeyboardViewController: UIInputViewController {
   /// iOS shows an empty panel until a keyboard's first frame, and goes back to the previous keyboard when one is slow
   /// to draw (Hex's TestFlight build 56), so the text checker and lexicon wait this long after it appears.
   private static let afterFirstFrame: TimeInterval = 0.3
-  /// A voice key tapped with no session opens the app, which starts one (`shuddhalekhan://keyboard-session`).
-  /// The first live session the keyboard finds within `launchWindow` starts that recording, so coming back
-  /// with ◀ dictates without a second tap. Static: iOS may build a new controller for the return.
-  /// The field rides along: coming back to another one doesn't start Dictation there (Agent Mode inserts nothing). Fields UIKit can't name (nil)
-  /// can't be told apart, as before.
-  private static var awaitingSession: (mode: KeyboardSession.Mode, at: Date, document: UUID?)?
   /// A discovery record whose session is gone (the app ended it in the background, where it can't clear the record):
   /// skipped, so Dictate reaches the keyboard's own recording or the app. Known by the session's last state, or by a
   /// refused connection (no listener); a slow or full listener is retried. Opening the app tries it again.
   private static var deadToken: String?
-  private static let launchWindow: TimeInterval = 60
-  private static let sessionLink = URL(string: "shuddhalekhan://keyboard-session")!
   /// The last session's Parakeet language and style, for dictating without one.
   private static let languageKey = "localDictationLanguage"
   private static let styleKey = "localDictationStyle"
@@ -130,7 +122,7 @@ final class KeyboardViewController: UIInputViewController {
     keyboard?.engine.commitHangulComposition()
     keyboard?.hideUndo()
     disconnect()
-    clearNotice()
+    if model.notice != Self.downloadNotice { clearNotice() }
     render()
   }
 
@@ -164,7 +156,7 @@ final class KeyboardViewController: UIInputViewController {
 
   override func selectionDidChange(_ textInput: UITextInput?) {
     super.selectionDidChange(textInput)
-    keyboard?.hideUndoIfMoved()
+    keyboard?.hideUndo()
     keyboard?.engine.commitHangulIfHostMoved()
   }
 
@@ -213,13 +205,6 @@ final class KeyboardViewController: UIInputViewController {
       let wasConnecting = !self.receivedState && self.model.notice == Self.connecting
       self.receivedState = true
       self.receive(state)
-      if let awaiting = Self.awaitingSession, self.session?.isLive(now: KeyboardSession.nowMs()) == true {
-        Self.awaitingSession = nil
-        if Date().timeIntervalSince(awaiting.at) < Self.launchWindow,
-           awaiting.mode == .agent || awaiting.document == self.keyboard?.engine.target.documentIdentifier {
-          return self.start(awaiting.mode)
-        }
-      }
       if wasConnecting, self.model.notice == Self.connecting {
         if self.session?.isLive(now: KeyboardSession.nowMs()) == true {
           self.show("Connected. Tap again to start.")
@@ -315,7 +300,8 @@ final class KeyboardViewController: UIInputViewController {
       if self.session?.isBusy == true { return show("Shuddhalekhan is finishing the last dictation. Try again in a moment.") }
       guard hasFullAccess else { return show(Self.noSession) }
       if mode == .dictate, startLocally() { return }
-      return openApp(mode)
+      if model.notice != Self.downloadNotice { show(Self.noSession) }
+      return
     }
     if mode == .agent, !session.agentReady {
       return show("Set up Agent Mode in Shuddhalekhan to ask the agent from here.")
@@ -338,22 +324,13 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  private func openApp(_ mode: KeyboardSession.Mode) {
-    Self.awaitingSession = (mode, Date(), keyboard?.engine.target.documentIdentifier)
-    Self.deadToken = nil
-    if !ContainingAppOpener.open(Self.sessionLink, from: self) {
-      Self.awaitingSession = nil
-      if model.notice != Self.downloadNotice { show(Self.noSession) }
-    }
-  }
-
   /// Dictates in the keyboard (iOS 26): with its own Parakeet where that fits in the keyboard's memory (downloaded on
   /// the first try), else with Apple's speech recognition, as Hex's keyboard does. False leaves it to the app: before
   /// iOS 26, or in a field UIKit can't name, which can't be told from the next one.
   private func startLocally() -> Bool {
     guard #available(iOS 26.0, *) else { return false }
     guard let document = keyboard?.engine.target.documentIdentifier else {
-      log.notice("Keyboard dictation: unnamed field, opening the app")
+      log.notice("Keyboard dictation: unnamed field, requires a keyboard session")
       return false
     }
     // Until a session says the language, Apple's speech recognition in the iPhone's.
@@ -406,8 +383,8 @@ final class KeyboardViewController: UIInputViewController {
       // A late one (the model loaded slowly) doesn't follow the user to another field.
       guard let self else { return }
       if beforeRecording, self.pendingDocument == self.keyboard?.engine.target.documentIdentifier {
-        self.log.notice("Keyboard dictation failed before recording, opening the app: \(message, privacy: .public)")
-        self.openApp(.dictate)
+        self.log.notice("Keyboard dictation failed before recording, requires a keyboard session: \(message, privacy: .public)")
+        self.show(Self.noSession)
       } else {
         self.show(message)
       }
@@ -429,11 +406,7 @@ final class KeyboardViewController: UIInputViewController {
   private func stop() {
     if localPhase != nil { return local?.stop() ?? () }
     guard let pendingId else { return }
-    switch activePhase {
-    case .recording?: send(.stop, id: pendingId)
-    case .transcribing?: break
-    default: cancel()
-    }
+    send(.stop, id: pendingId)
   }
 
   /// Leaves at once; the app settles the request as cancelled, which this keyboard no longer waits for.
@@ -476,12 +449,11 @@ final class KeyboardViewController: UIInputViewController {
     return session.phase
   }
 
-  /// A two-thumb Dictate's words replace the range it picked first, so spacing reads the result; the strip then
-  /// offers to take the dictation back.
+  /// A two-thumb Dictate replaces its range before spacing is calculated.
   private func insertDictation(_ transcript: String) {
     guard let keyboard else { return }
     keyboard.engine.commitHangulComposition()
-    keyboard.applyPendingSelectionDictation()
+    let replacedRange = keyboard.engine.applyPendingSelectionDictation()
     let proxy = textDocumentProxy
     let document = keyboard.engine.target.documentIdentifier
     let before = proxy.documentContextBeforeInput
@@ -491,7 +463,7 @@ final class KeyboardViewController: UIInputViewController {
       before: replacingSelection ? nil : before, after: replacingSelection ? nil : after)
     proxy.insertText(insertion)
     // Undo only for an insert the host confirms, never over a replaced selection.
-    keyboard.didInsertDictation(undo: replacingSelection ? nil : DictationUndo(text: insertion,
+    keyboard.didInsertDictation(undo: replacingSelection || replacedRange ? nil : DictationUndo(text: insertion,
       document: document, before: before, after: after, resultingDocument: keyboard.engine.target.documentIdentifier,
       resultingBefore: proxy.documentContextBeforeInput, resultingAfter: proxy.documentContextAfterInput))
   }
