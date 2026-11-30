@@ -818,12 +818,13 @@ describe('output script', () => {
     expect(previews[2]).toMatchObject({ committed: 'tu kasa.', tentative: 'tu kasa.mith' });
   });
 
-  it('romanizes IndicConformer transcripts with Marathi spellings', () => {
-    const config: AppConfig = { ...BASE_CONFIG, script: 'roman',
+  it('romanizes IndicConformer transcripts in the model\'s language', () => {
+    const config = (model: AppConfig['managedLocal']['model']): AppConfig => ({ ...BASE_CONFIG, language: 'en', script: 'roman',
       transcription: { ...BASE_CONFIG.transcription, activeProvider: 'managed-local' },
-      managedLocal: { ...BASE_CONFIG.managedLocal, model: 'indicconformer-mr' } };
-    // Marathi writes ज्ञ as "dny"; a wrong language here would spell Hindi's "gy".
-    expect(resolveRecognitionSettings(config).language).toBe('mr');
+      managedLocal: { ...BASE_CONFIG.managedLocal, model } });
+    // Marathi writes ज्ञ as "dny" and Hindi as "gy", so the saved language must not leak in.
+    expect(resolveRecognitionSettings(config('indicconformer-mr')).language).toBe('mr');
+    expect(resolveRecognitionSettings(config('indicconformer-hi')).language).toBe('hi');
   });
 
   it('offers code-mixed text only where Sarvam writes it', () => {

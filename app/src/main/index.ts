@@ -228,7 +228,8 @@ const recordingSession = new RecordingSession({
     const config = getConfig();
     return {
       config: config.dictation,
-      language: config.language,
+      // The language the transcript is in: a local model's fixed language overrides the saved one.
+      language: resolveRecognitionSettings(config).language,
       protectedTerms: config.dictionary,
       formatterApiKey: config.dictation.formatter?.processingConsent
         ? getDictationFormatterApiKey(config.dictation.formatter, credentialVault) : null,

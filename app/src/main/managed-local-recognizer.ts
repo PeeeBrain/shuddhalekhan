@@ -20,7 +20,7 @@ export async function createLocalRecognizer(runtime: LocalRuntime, numThreads: n
     } });
     return (text: string, dictionary: readonly string[]) => formatLocalText(text, value => punctuation.addPunct(value), dictionary);
   };
-  if (runtime.model === 'indicconformer-mr') {
+  if (runtime.model === 'indicconformer-mr' || runtime.model === 'indicconformer-hi') {
     const require = createRequire(join(__dirname, 'local-stt.cjs'));
     const sherpa: typeof import('sherpa-onnx-node') = require('sherpa-onnx-node');
     const recognizer = await sherpa.OfflineRecognizer.createAsync(nemoCtcRecognizerConfig(runtime.modelPath, numThreads));

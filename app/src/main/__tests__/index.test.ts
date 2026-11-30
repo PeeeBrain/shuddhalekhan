@@ -1759,6 +1759,26 @@ describe('main process IPC orchestration', () => {
     expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('tu kasa aahes?');
   });
 
+  it('romanizes local Marathi Corrected Dictation with Marathi spellings when Hindi was saved', async () => {
+    ipcListeners.clear();
+    await import(`../index?test=${Date.now()}-corrected-local-marathi`);
+    applyDictationFormatter.mockResolvedValueOnce({ kind: 'success', text: 'ज्ञान' });
+    getConfig.mockReturnValue({
+      ...baseConfig,
+      language: 'hi',
+      script: 'roman',
+      transcription: { ...baseConfig.transcription, activeProvider: 'managed-local' },
+      managedLocal: { model: 'indicconformer-mr', devices: { parakeet: 'auto', granite: 'auto', 'indicconformer-mr': 'cpu', 'indicconformer-hi': 'cpu' } },
+      dictation: { mode: 'corrected', formatter: { baseUrl: 'http://127.0.0.1:11434/v1', model: 'formatter',
+        apiKeyEnvVar: '', apiKeySource: 'environment', processingConsent: true } },
+    });
+
+    await sessionOptions.onResult({ text: 'ज्ञान', intent: 'dictation', targetSnapshot: defaultTargetSnapshot,
+      dictation: sessionOptions.getDictationContext(), recordingSessionId: 'session-corrected-local-marathi' });
+
+    expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('dnyan');
+  });
+
   it('inserts raw text and shows degraded notice when formatting fails', async () => {
     ipcListeners.clear();
     await import(`../index?test=${Date.now()}-corrected-fallback`);

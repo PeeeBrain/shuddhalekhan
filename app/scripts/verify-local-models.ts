@@ -10,21 +10,26 @@ import { startLocalRuntimeProcess } from '../src/main/managed-local-process';
 import type { LocalRuntime } from '../src/main/managed-local-engine';
 
 // Downloads every pinned upstream part into --root (reused across runs), then transcribes on each model/backend.
+// --audio is English speech; --marathi-audio and --hindi-audio feed IndicConformer, which must answer in Devanagari.
 const { values } = parseArgs({ args: process.argv.slice(2), options: {
-  root: { type: 'string' }, audio: { type: 'string' }, out: { type: 'string' },
+  root: { type: 'string' }, audio: { type: 'string' }, 'marathi-audio': { type: 'string' }, 'hindi-audio': { type: 'string' },
+  out: { type: 'string' },
 } });
-if (!values.root || !values.audio || !values.out) throw new Error('Provide --root --audio --out.');
+if (!values.root || !values.audio || !values['marathi-audio'] || !values['hindi-audio'] || !values.out) {
+  throw new Error('Provide --root --audio --marathi-audio --hindi-audio --out.');
+}
 const root = resolve(values.root);
 const audioPath = resolve(values.audio);
+const speech = { English: ['en', audioPath], Marathi: ['mr', resolve(values['marathi-audio'])], Hindi: ['hi', resolve(values['hindi-audio'])] } as const;
 const outputPath = resolve(values.out);
 const workers: ReturnType<typeof createManagedLocalTranscriber>[] = [];
 
 void app.whenReady().then(async () => {
   const results = [];
   try {
-    const bytes = await readFile(audioPath);
-    const audio = new Uint8Array(bytes);
     for (const model of LOCAL_MODELS) {
+      const [language, path] = speech[model.languages[0] as keyof typeof speech];
+      const audio = new Uint8Array(await readFile(path));
       for (const backend of model.cuda ? ['cpu', 'cuda'] as const : ['cpu'] as const) {
         const paths: string[] = [];
         const formatting = model.languages.includes('English') ? [LOCAL_FORMATTING_MODEL] : [];
@@ -40,12 +45,13 @@ void app.whenReady().then(async () => {
         const runtime: LocalRuntime = { model: model.key, backend, modelPath, formattingPath,
           ...(backend === 'cuda' ? { libraryPaths } : {}) };
         const worker = createManagedLocalTranscriber({ getModelPath: async () => modelPath, runtime,
-          getNumThreads: () => 10, startProcess: () => startLocalRuntimeProcess(runtime) });
+          numThreads: 10, startProcess: () => startLocalRuntimeProcess(runtime) });
         workers.push(worker);
-        const request = { audio, recognition: { language: 'en', task: 'transcribe' as const, dictionary: [], removeFillerWords: false } };
+        const request = { audio, recognition: { language, task: 'transcribe' as const,
+          script: 'native' as const, dictionary: [], removeFillerWords: false } };
         await worker.warmup();
         const text = await worker.transcribe(request);
-        if (!text.trim()) throw new Error(`${model.key}/${backend} returned an empty transcript.`);
+        if (!(language === 'en' ? /[a-z]/i : /[\u0900-\u097F]/u).test(text)) throw new Error(`${model.key}/${backend} returned no ${language} text.`);
         results.push({ model: model.key, backend, text, verified: true });
         await worker.shutdown();
       }

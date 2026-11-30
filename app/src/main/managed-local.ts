@@ -168,9 +168,13 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
 
 const targetSchema = z.object({ model: managedLocalSelectionSchema.shape.model, backend: managedLocalSelectionSchema.shape.devices.shape.parakeet.exclude(['auto']) });
 export function managedLocalTarget(value?: unknown): ManagedLocalTarget {
-  if (value !== undefined) return targetSchema.parse(value);
+  if (value !== undefined) {
+    const target = targetSchema.parse(value);
+    if (target.backend === 'cuda' && !hasGpuBuild(target.model)) throw new Error('This local speech model runs on CPU only.');
+    return target;
+  }
   const settings = selection();
-  return { model: settings.model, backend: settings.devices[settings.model] === 'cuda' && hasGpuBuild(settings.model) ? 'cuda' : 'cpu' };
+  return { model: settings.model, backend: settings.devices[settings.model] === 'cuda' ? 'cuda' : 'cpu' };
 }
 
 /** Startup calls configureManagedLocal before any lookup. */

@@ -118,6 +118,20 @@ const INDIC_MR: ManagedLocalModelManifest = {
   requiredFiles: ['model.int8.onnx', 'tokens.txt'],
 };
 
+/** IndicConformer Hindi (MIT weights), CTC branch as int8 ONNX, from a community sherpa-onnx export. Same token list. */
+const INDIC_HI_REPO = 'https://huggingface.co/parismitaglobalsolutions/indicconformer-sherpa-onnx/resolve/9721eb71eea141fae0982cfcdb9dd2e3d4953c4a';
+const INDIC_HI: ManagedLocalModelManifest = {
+  id: 'indicconformer-hi-int8', version: '9721eb7', name: 'IndicConformer Hindi',
+  languages: ['Hindi'], downloadBytes: 197_663_198, installedBytes: 197_663_198,
+  files: [
+    { name: 'model.int8.onnx', bytes: 197_595_593, sha256: '915c71e04dd7e5378a4057fdebb252b3a587188e4e99db6d7ce0909ad5ad05fa',
+      url: `${INDIC_HI_REPO}/hi/model.int8.onnx` },
+    { name: 'tokens.txt', bytes: 67_605, sha256: 'ee60967630213f31951817ac8b402b92ec18cce80718a24a49b388e56672dfb2',
+      url: `${INDIC_HI_REPO}/tokens.txt` },
+  ],
+  requiredFiles: ['model.int8.onnx', 'tokens.txt'],
+};
+
 export const LOCAL_FORMATTING_MODEL: ManagedLocalModelManifest = {
   id: 'english-punctuation-casing', version: '2024-08-06', name: 'English punctuation and capitalization',
   languages: ['English'], downloadBytes: 30_667_839, installedBytes: 7_639_930,
@@ -143,6 +157,10 @@ export const LOCAL_MODELS = [
   { key: 'indicconformer-mr', name: 'IndicConformer Marathi', languages: ['Marathi'],
     description: 'Marathi speech, written in Devanagari or Roman per Output script.',
     cpu: INDIC_MR,
+  },
+  { key: 'indicconformer-hi', name: 'IndicConformer Hindi', languages: ['Hindi'],
+    description: 'Hindi speech, written in Devanagari or Roman per Output script.',
+    cpu: INDIC_HI,
   },
 ] satisfies Array<{ key: ManagedLocalTarget['model']; name: string; languages: string[]; description: string;
   cpu: ManagedLocalModelManifest; cuda?: ManagedLocalModelManifest[] }>;

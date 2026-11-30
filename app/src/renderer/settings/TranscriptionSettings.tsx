@@ -810,7 +810,7 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
 
       {cpu ? (
         <div className="mt-2 divide-y divide-border/50 border-t border-border/50">
-          {entry?.languages.includes('English') === false ? null : (
+          {entry && !entry.languages.includes('English') ? null : (
             <p className="py-3 text-xs leading-5 text-muted-foreground">
               Setup includes local punctuation and capitalization for CPU and GPU. Existing installs keep working; install any remaining files to enable it.
             </p>

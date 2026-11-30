@@ -56,10 +56,13 @@ describe('Managed Local GPU setup', () => {
 });
 
 describe('Managed Local CPU-only models', () => {
-  it('installs IndicConformer without the English punctuation model and offers no GPU setup', async () => {
+  it('installs IndicConformer without the English punctuation model and refuses a GPU setup', async () => {
     configureManagedLocal({ root, onStateChanged: () => {} });
-    const marathi = getManagedLocalModelManager({ model: 'indicconformer-mr', backend: 'cpu' });
-    expect(marathi.parts.map((part: { manifest: ManagedLocalModelManifest }) => part.manifest.id)).toEqual(['indicconformer-mr-int8']);
-    expect(() => getManagedLocalModelManager({ model: 'indicconformer-mr', backend: 'cuda' })).toThrow();
+    for (const model of ['indicconformer-mr', 'indicconformer-hi']) {
+      const manager = getManagedLocalModelManager({ model, backend: 'cpu' });
+      expect(manager.parts.map((part: { manifest: ManagedLocalModelManifest }) => part.manifest.id)).toEqual([`${model}-int8`]);
+      // Rejected before the warm worker is stopped.
+      await expect(deleteManagedLocalModel({ model, backend: 'cuda' })).rejects.toThrow('CPU only');
+    }
   });
 });

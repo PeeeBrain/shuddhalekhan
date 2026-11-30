@@ -1,6 +1,6 @@
 # Local model inference
 
-Managed Local supports Parakeet unified English 600M, Granite Speech 5 TurboCTC 470M, and AI4Bharat IndicConformer Marathi (CTC branch, INT8 ONNX, CPU only, run through Sherpa-ONNX's NeMo CTC recognizer). Parakeet uses the existing Sherpa-ONNX 2.0.1 API with lean ONNX Runtime sessions. Granite uses transcribe.cpp 0.4.1 through its Node binding, in the same Electron utility-process boundary. Neither inference path invokes Python or Docker.
+Managed Local supports Parakeet unified English 600M, Granite Speech 5 TurboCTC 470M, and AI4Bharat IndicConformer Marathi and Hindi (CTC branch, INT8 ONNX, CPU only, run through Sherpa-ONNX's NeMo CTC recognizer). Parakeet uses the existing Sherpa-ONNX 2.0.1 API with lean ONNX Runtime sessions. Granite uses transcribe.cpp 0.4.1 through its Node binding, in the same Electron utility-process boundary. Neither inference path invokes Python or Docker.
 
 `managedLocal` stores the selected model and a separate `auto`, `cpu`, or `cuda` preference for each model. Missing settings default to Parakeet/Auto. CPU threads remain a separate setting. Only model/device IDs cross IPC; paths and artifact URLs come from the pinned catalog in main.
 
@@ -14,6 +14,7 @@ The engine reserves a recording before worker startup, so deleting model files i
 - Parakeet CUDA: the same checkpoint in full precision, published by the sherpa-onnx author on Hugging Face (about 2.5 GB, and roughly that much VRAM).
 - Granite CPU: pinned English Q4_K_M GGUF. Its CPU native library ships through the npm dependency.
 - Granite CUDA: the same Q4_K_M GGUF plus transcribe.cpp's CUDA build.
+- IndicConformer Marathi and Hindi CPU: INT8 CTC exports and their shared token list, pinned by commit from community Hugging Face repositories. There is no GPU build and no punctuation model.
 
 ## GPU files come from upstream
 
@@ -62,10 +63,11 @@ Run the bundled verifier with Electron and these arguments:
 
 ```
 --root <install-directory>
---audio <16-kHz-PCM16-WAV>
+--audio <English 16-kHz-PCM16-WAV>
+--marathi-audio <Marathi 16-kHz-PCM16-WAV>
 --out <result-json-path>
 ```
 
-The verifier downloads every pinned upstream part into `--root` through the real integrity-checking installer and reuses parts already there. Use a fresh directory to re-verify downloads. It checks complete-WAV transcription through real Electron utility workers for every model/backend. It uses no personal app configuration and sends no keystrokes or clipboard input. CUDA verification requires compatible NVIDIA hardware and drivers. UI component tests cover explicit GPU setup and independent progress; lifecycle tests cover startup fallback, worker crashes, model switching, and persistence validation.
+The verifier downloads every pinned upstream part into `--root` through the real integrity-checking installer and reuses parts already there. Use a fresh directory to re-verify downloads. It checks complete-WAV transcription through real Electron utility workers for every model/backend: English models must return Latin text, IndicConformer Devanagari. It uses no personal app configuration and sends no keystrokes or clipboard input. CUDA verification requires compatible NVIDIA hardware and drivers. UI component tests cover explicit GPU setup and independent progress; lifecycle tests cover startup fallback, worker crashes, model switching, and persistence validation.
 
 Verified on Windows with the RTX 4060 Laptop on 2026-11-01: 219 focused tests passed, app/tooling type checks and targeted lint passed, and both models completed batch and incremental decoding on CPU and CUDA. Native checks covered a short utterance and a longer recording. The longer check also passed through electron-vite output and an ASAR archive with unpacked native dependencies. The ASAR check found and verified the physical FFI library path requirement and Koffi platform-module packaging. Settings was inspected in Electron using isolated app data; before/after images are on PR #233. These are integration checks, not new accuracy or latency benchmarks. A full installer build and another VB-Cable/paste run were not performed for this feature.
