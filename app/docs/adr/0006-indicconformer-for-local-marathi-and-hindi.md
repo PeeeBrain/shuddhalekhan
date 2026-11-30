@@ -2,7 +2,7 @@
 
 ## Decision
 
-Desktop Managed Local transcribes Marathi and Hindi with AI4Bharat's IndicConformer (MIT weights), one model per language. Each uses its CTC branch as an INT8 ONNX file run by the Sherpa-ONNX NeMo CTC recognizer the app already ships. The romanizer in `@shuddhalekhan/shared/romanize` turns their Devanagari into Roman text. There is no LLM in the path.
+Desktop Managed Local and iOS on-device transcription handle Marathi and Hindi with AI4Bharat's IndicConformer (MIT weights), one model per language. Each uses its CTC branch as an INT8 ONNX file: desktop runs it with the Sherpa-ONNX NeMo CTC recognizer it already ships; iOS runs the same files on ONNX Runtime's C API with a Swift port of NeMo's front end, which matches the desktop's accuracy on the same clips. The romanizer in `@shuddhalekhan/shared/romanize` turns their Devanagari into Roman text. There is no LLM in the path.
 
 ## Why
 
@@ -14,5 +14,7 @@ Desktop Managed Local transcribes Marathi and Hindi with AI4Bharat's IndicConfor
 ## Consequences
 
 - CPU only. Add a GPU build if users find it slow.
+- iOS links ONNX Runtime 1.32.0 from Microsoft's NuGet package, pinned by SHA-256 in `mobile/scripts/build-ios.sh`, because its CocoaPods host no longer serves the framework.
+- iOS native Dictation (keyboard sessions, the Dictate shortcut) romanizes with the same TypeScript romanizer, bundled and run in JavaScriptCore. Keyboard Dictation without a session uses Apple's recognizer for these languages and writes Devanagari: the keyboard extension carries neither ONNX Runtime nor the romanizer.
 - English punctuation is neither installed nor run for these models.
 - Each model fixes its recording language, so a Hindi or Marathi choice saved for another provider never changes the spelling.

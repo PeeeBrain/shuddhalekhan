@@ -4,7 +4,7 @@ import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Pressabl
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Host, Picker, Text as SwiftText } from '@expo/ui/swift-ui';
 import { disabled, pickerStyle, tag } from '@expo/ui/swift-ui/modifiers';
-import { isParakeetLanguage, languageLabel } from '../languages';
+import { isOnDeviceLanguage, languageLabel } from '../languages';
 import { recordingLimitSeconds, transcriptionReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
 import type { AgentStep } from '@shuddhalekhan/shared/agent-loop';
@@ -269,13 +269,13 @@ function KeyboardSession({ app, onSetUp }: { app: App; onSetUp: () => void }) {
       </Card>
     );
   }
-  const supported = isParakeetLanguage(app.settings.language);
+  const supported = isOnDeviceLanguage(app.settings.language);
   const ready = supported && app.localModel.kind === 'ready';
   const detail = session.endedReason ? `Last session ended: ${session.endedReason}`
     : app.preparingModel ? 'Preparing speech recognition…'
       : ready ? `Use the Shuddhalekhan keyboard in any app for ${minutes} minutes.`
-        : supported ? 'Needs the on-device Parakeet model.'
-          : `Parakeet doesn't support ${languageLabel(app.settings.language)}.`;
+        : supported ? 'Needs the on-device speech model.'
+          : `On-device transcription doesn't support ${languageLabel(app.settings.language)}.`;
   return (
     <Card>
       <View style={home.sessionRow}>
@@ -306,9 +306,9 @@ function localModelHint(model: App['localModel']): string {
     case 'ready': return '';
     case 'downloading': return `Downloading (${Math.round(model.fraction * 100)}%). You can record once it's ready.`;
     case 'installing': return 'Preparing the model for this iPhone. The first time can take a few minutes.';
-    case 'unavailable': return 'Install the updated app to use on-device Parakeet, or switch to an endpoint.';
+    case 'unavailable': return 'Install the updated app to transcribe on this iPhone, or switch to an endpoint.';
     case 'error': return "The model couldn't be installed. Retry in Settings.";
-    case 'missing': return 'Download Parakeet for your language (about 0.5 GB) to record on this iPhone.';
+    case 'missing': return 'Download the speech model for your language to record on this iPhone.';
   }
 }
 

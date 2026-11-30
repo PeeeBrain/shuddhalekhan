@@ -5,7 +5,7 @@ import { speech, checkedLocalLanguage } from './native-speech';
 import { getDictationPreferences } from './dictation-preferences';
 
 /**
- * Native owns the keyboard session (mic, timer, Parakeet) so it keeps working while this JS is in the
+ * Native owns the keyboard session (mic, timer, on-device model) so it keeps working while this JS is in the
  * background. Agent handoffs are handled directly in the native listener, independently of rendering.
  */
 export function useKeyboardSession(onSession: (event: KeyboardSessionEvent) => Promise<void>) {
@@ -51,7 +51,7 @@ export function useKeyboardSession(onSession: (event: KeyboardSessionEvent) => P
     try {
       const [ready, preferences] = await Promise.all([agentReady(), getDictationPreferences()]);
       setSession(keyboardSessionSchema.parse(await speech.startKeyboardSession(preferences.sessionMinutes, selected, ready)));
-    } catch { throw new Error('Could not start the keyboard session. Check microphone access and that Parakeet is downloaded, then try again.'); }
+    } catch { throw new Error('Could not start the keyboard session. Check microphone access and that the on-device model is downloaded, then try again.'); }
     finally { setStarting(false); }
   };
   return {

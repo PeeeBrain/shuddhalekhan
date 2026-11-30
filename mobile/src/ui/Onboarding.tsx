@@ -3,7 +3,7 @@ import { Alert, Animated, Easing, Linking, ScrollView, StyleSheet, Text, View } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Host, ProgressView } from '@expo/ui/swift-ui';
 import { tint } from '@expo/ui/swift-ui/modifiers';
-import { isParakeetLanguage, normalizeLanguage } from '../languages';
+import { isOnDeviceLanguage, normalizeLanguage } from '../languages';
 import { transcriptionReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
 import { Button, ReducedMotionContext, color, type } from './kit';
@@ -15,7 +15,7 @@ type Step = 'welcome' | 'microphone' | 'model';
 
 /**
  * First run, shown once while the microphone has never been asked for: what the app does, the microphone
- * prompt from an explicit tap, and an offer to download Parakeet when nothing can transcribe yet.
+ * prompt from an explicit tap, and an offer to download the speech model when nothing can transcribe yet.
  * Every step can be skipped; Home and Settings cover anything left undone. `onDone` may name a Settings page to open.
  */
 export function Onboarding({ app, onDone }: { app: App; onDone: (page?: SettingsPage) => void }) {
@@ -25,7 +25,7 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
   const { settings, localModel } = app;
   const configured = settings.transcriptionSource === 'on-device' ? localModel.kind === 'ready' : transcriptionReady(settings);
   // Only offer the download when it is the missing piece; an endpoint user or a model already on its way skips it.
-  const offerModel = !configured && isParakeetLanguage(settings.language) && (localModel.kind === 'missing' || localModel.kind === 'error');
+  const offerModel = !configured && isOnDeviceLanguage(settings.language) && (localModel.kind === 'missing' || localModel.kind === 'error');
   const afterMicrophone = () => (offerModel ? setStep('model') : onDone());
 
   // Granting the prompt moves on by itself; a refusal stays to explain where the switch lives.
@@ -85,10 +85,10 @@ function ModelStep({ app, microphoneOff, onDownload, onDone }: { app: App; micro
   const detail = model.kind === 'downloading' ? `Downloading, ${Math.round(model.fraction * 100)}%. Keep Shuddhalekhan open until it finishes; you can continue now.`
     : model.kind === 'installing' ? 'Preparing the model for this iPhone. The first time can take a few minutes.'
       : model.kind === 'ready' ? (microphoneOff
-        ? 'Parakeet is ready. Turn on Microphone for Shuddhalekhan in iOS Settings to start dictating.'
-        : 'Parakeet is ready. Dictation now works without a network.')
+        ? 'The speech model is ready. Turn on Microphone for Shuddhalekhan in iOS Settings to start dictating.'
+        : 'The speech model is ready. Dictation now works without a network.')
         : model.kind === 'error' ? model.message
-          : 'Parakeet transcribes on this iPhone, so audio never leaves it. The download is about 0.5 GB; use Wi-Fi.';
+          : 'The speech model transcribes on this iPhone, so audio never leaves it. The download is up to 0.5 GB; use Wi-Fi.';
 
   return (
     <Page

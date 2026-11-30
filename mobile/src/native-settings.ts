@@ -37,12 +37,18 @@ const store = createSettingsStore({
 export async function loadSettings(): Promise<MobileSettings> {
   const settings = await store.loadSettings();
   await speech?.initializeDictationPreferences?.(await store.hasSavedSettings());
-  await speech?.setDictationModelLanguage?.(settings.language);
+  await syncNativeDictation(settings);
   return settings;
 }
 
 export async function saveSettings(settings: MobileSettings): Promise<MobileSettings> {
   const saved = await store.saveSettings(settings);
-  await speech?.setDictationModelLanguage?.(saved.language);
+  await syncNativeDictation(saved);
   return saved;
+}
+
+/** Keyboard sessions and Shortcuts dictate without React Native, so native keeps the language and output script. */
+async function syncNativeDictation(settings: MobileSettings) {
+  await speech?.setDictationModelLanguage?.(settings.language);
+  await speech?.setDictationRoman?.(settings.transcriptionScript !== 'native');
 }

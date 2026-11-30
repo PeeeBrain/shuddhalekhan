@@ -83,29 +83,32 @@ let romanizer: Promise<Romanize> | undefined;
  * where Marathi spells it "dny"; any other language, including auto-detect, is treated as Marathi.
  */
 export function loadRomanizer(): Promise<Romanize> {
-  romanizer ??= import('./romanize-words').then(({ ROMANIZED_WORDS }) => {
-    const words = new Map(ROMANIZED_WORDS.split('\n').map(line => {
-      const [word = '', roman = ''] = line.split('\t');
-      return [word, roman];
-    }));
-    return (text, language) => {
-      // The danda alone doesn't count: Bengali and other scripts share it.
-      if (!/[\u0900-\u0963\u0966-\u097F]/u.test(text)) return text;
-      const hindi = /^hi(?:-|$)/iu.test(language);
-      return text
-        // Joiners only pick a glyph form (र्‍य); they carry no sound and would split the word.
-        .replace(/(?<=[\u0900-\u097F])[\u200C\u200D](?=[\u0900-\u097F])/gu, '')
-        // Only a danda after Devanagari ends a Devanagari sentence; Bengali text keeps its own.
-        .replace(/(?<=[\u0900-\u0963\u0966-\u097F]\s*)[\u0964\u0965]/gu, '.')
-        // Only Devanagari is normalized, so other scripts keep their exact code points.
-        .replace(/[\u0900-\u0963\u0970-\u097F]+/gu, raw => {
-          const word = raw.normalize('NFC');
-          return (hindi && word.includes('ज्ञ') ? undefined : words.get(word)) ?? spell(word, hindi);
-        })
-        .replace(/[\u0966-\u096F]/gu, digit => String((digit.codePointAt(0) ?? 0x0966) - 0x0966));
-    };
-  });
+  romanizer ??= import('./romanize-words').then(({ ROMANIZED_WORDS }) => createRomanizer(ROMANIZED_WORDS));
   return romanizer;
+}
+
+/** `loadRomanizer` with the word list already in hand: iOS bundles it with this for native Dictation. */
+export function createRomanizer(list: string): Romanize {
+  const words = new Map(list.split('\n').map(line => {
+    const [word = '', roman = ''] = line.split('\t');
+    return [word, roman];
+  }));
+  return (text, language) => {
+    // The danda alone doesn't count: Bengali and other scripts share it.
+    if (!/[\u0900-\u0963\u0966-\u097F]/u.test(text)) return text;
+    const hindi = /^hi(?:-|$)/iu.test(language);
+    return text
+      // Joiners only pick a glyph form (र्‍य); they carry no sound and would split the word.
+      .replace(/(?<=[\u0900-\u097F])[\u200C\u200D](?=[\u0900-\u097F])/gu, '')
+      // Only a danda after Devanagari ends a Devanagari sentence; Bengali text keeps its own.
+      .replace(/(?<=[\u0900-\u0963\u0966-\u097F]\s*)[\u0964\u0965]/gu, '.')
+      // Only Devanagari is normalized, so other scripts keep their exact code points.
+      .replace(/[\u0900-\u0963\u0970-\u097F]+/gu, raw => {
+        const word = raw.normalize('NFC');
+        return (hindi && word.includes('ज्ञ') ? undefined : words.get(word)) ?? spell(word, hindi);
+      })
+      .replace(/[\u0966-\u096F]/gu, digit => String((digit.codePointAt(0) ?? 0x0966) - 0x0966));
+  };
 }
 
 /** The rule speller alone, for building the word list from data; transcripts go through `loadRomanizer`. */

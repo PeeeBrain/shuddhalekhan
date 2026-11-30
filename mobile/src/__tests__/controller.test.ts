@@ -100,6 +100,22 @@ describe('mobile command lifecycle', () => {
     expect(controller.getSnapshot().transcript).toBe('mumbai-Metro');
   });
 
+  test('on-device Marathi is romanized even when the saved endpoint provider is Sarvam', async () => {
+    const controller = new MobileController({
+      recorder: recorder().port,
+      fetch,
+      loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'on-device', transcriptionProvider: 'sarvam',
+        language: 'mr', transcriptionScript: 'codemix' }),
+      saveSettings: async value => value,
+      transcribeOnDevice: async () => 'तू कसा आहेस',
+    });
+    await controller.initialize();
+    await controller.startRecording('dictation');
+    await controller.stopRecording();
+
+    expect(controller.getSnapshot().transcript).toBe('tu kasa aahes');
+  });
+
   test('a Roman transcript that converts to nothing is reported as no speech, not published', async () => {
     const controller = new MobileController({
       recorder: recorder().port,

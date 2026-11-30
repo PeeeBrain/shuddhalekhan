@@ -28,8 +28,8 @@ final class KeyboardSessionHost {
   static let shared = KeyboardSessionHost(speech: .shared, cues: sharedCues)
   private static let maxUtteranceSeconds: TimeInterval = 120
 
-  private let speech: ParakeetEngine
-  private var configuration: ParakeetConfiguration?
+  private let speech: LocalSpeechEngine
+  private var configuration: LocalSpeechConfiguration?
   var onChange: @MainActor (KeyboardSession.State) -> Void = { _ in }
   private static let tapFrames: AVAudioFrameCount = 4_096
   private let audio = AVAudioEngine()
@@ -60,14 +60,14 @@ final class KeyboardSessionHost {
   private let server = KeyboardSessionServer()
   private let log = Logger(subsystem: "com.shuddhalekhan.mobile", category: "KeyboardBridge")
 
-  private init(speech: ParakeetEngine, cues: RecordingCuePlayer) {
+  private init(speech: LocalSpeechEngine, cues: RecordingCuePlayer) {
     self.speech = speech
     self.cues = cues
     server.onCommand = { [weak self] command in self?.handleCommand(command) }
     server.onFailure = { [weak self] in self?.end(reason: "The keyboard connection stopped. Start a new session.") }
   }
 
-  func start(minutes: Int, configuration: ParakeetConfiguration, agentReady: Bool) async throws {
+  func start(minutes: Int, configuration: LocalSpeechConfiguration, agentReady: Bool) async throws {
     guard (1...30).contains(minutes) else { throw KeyboardSessionError.invalidDuration }
     guard !ownsAudio else { return }
     let lease = try MicrophoneOwnership.shared.claim(.keyboard)
@@ -312,11 +312,12 @@ final class KeyboardSessionHost {
       do {
         let text = try await speech.transcribe(url, configuration: configuration).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !Task.isCancelled else { return }
-        if let preferences, text.utf8.count <= KeyboardSession.maxTextBytes {
-          result = .success(await DictationCleanup.format(text, preferences: preferences, language: configuration.language))
+        let formatted = if let preferences, text.utf8.count <= KeyboardSession.maxTextBytes {
+          await DictationCleanup.format(text, preferences: preferences, language: configuration.language)
         } else {
-          result = .success(text)
+          text
         }
+        result = .success(Romanizer.output(formatted, language: configuration.language))
       } catch { result = .failure(error) }
       await stopSound
       if !Task.isCancelled { self.complete(id, result) }
@@ -356,7 +357,7 @@ final class KeyboardSessionHost {
         } else { settle(done) }
       }
     case .failure:
-      fail(state, message: "Parakeet could not transcribe this recording.")
+      fail(state, message: "The on-device model could not transcribe this recording.")
     }
   }
 

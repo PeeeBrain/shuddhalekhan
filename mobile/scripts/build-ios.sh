@@ -6,7 +6,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-for tool in bun pod xcodebuild swiftc node zip openssl; do
+for tool in bun pod xcodebuild swiftc node zip unzip curl openssl; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "Required build tool not found: $tool" >&2
     exit 1
@@ -31,6 +31,32 @@ speech_ios="$mobile_dir/modules/shuddhalekhan-speech/ios"
 artifact_dir="$mobile_dir/build/ipa"
 ipa_path="$artifact_dir/Shuddhalekhan-unsigned.ipa"
 expected_bundle_id="com.shuddhalekhan.mobile"
+
+build_dir="$(mktemp -d "${TMPDIR:-/tmp}/shuddhalekhan-ios.XXXXXX")"
+trap 'rm -rf -- "$build_dir"' EXIT
+archive_path="$build_dir/Shuddhalekhan.xcarchive"
+
+# Native Dictation romanizes with the app's own TypeScript romanizer, run in JavaScriptCore.
+bun build "$mobile_dir/modules/shuddhalekhan-speech/romanizer.ts" --target browser --format iife --minify \
+  --outfile "$speech_ios/romanizer.js"
+
+# IndicConformer runs on ONNX Runtime's C API. Microsoft's NuGet package carries the iOS xcframework; its CocoaPods
+# host no longer serves it. The framework has no module map, so Swift gets one that exposes the C API.
+ort_package="$build_dir/onnxruntime.nupkg"
+curl -fsSL --retry 3 -o "$ort_package" \
+  https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.32.0/microsoft.ml.onnxruntime.1.32.0.nupkg
+if [[ "$(openssl dgst -sha256 -r "$ort_package" | cut -d' ' -f1)" != a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db ]]; then
+  echo "ONNX Runtime package hash mismatch." >&2
+  exit 1
+fi
+unzip -q -o -j "$ort_package" runtimes/ios/native/onnxruntime.xcframework.zip -d "$build_dir"
+rm -rf "$speech_ios/onnxruntime.xcframework"
+unzip -q "$build_dir/onnxruntime.xcframework.zip" -d "$speech_ios"
+for framework in "$speech_ios"/onnxruntime.xcframework/*/onnxruntime.framework; do
+  mkdir -p "$framework/Modules"
+  printf '%s\n' 'framework module onnxruntime {' '  header "onnxruntime_c_api.h"' '  header "onnxruntime_error_code.h"' \
+    '  header "onnxruntime_ep_c_api.h"' '  export *' '}' > "$framework/Modules/module.modulemap"
+done
 
 cd "$mobile_dir"
 bunx expo prebuild --platform ios --no-install
@@ -57,10 +83,6 @@ scheme="$(xcodebuild -list -json -workspace "$workspace" | node -e '
     process.stdout.write(appScheme);
   });
 ')"
-
-build_dir="$(mktemp -d "${TMPDIR:-/tmp}/shuddhalekhan-ios.XXXXXX")"
-trap 'rm -rf -- "$build_dir"' EXIT
-archive_path="$build_dir/Shuddhalekhan.xcarchive"
 
 swiftc -swift-version 6 -emit-library -emit-module -module-name UIKit \
   "$mobile_dir/native-checks/activity-publication/UIKit.swift" \
@@ -137,9 +159,15 @@ swiftc -swift-version 6 -I "$build_dir" -L "$build_dir" -lNetwork \
 "$build_dir/check-listener-startup"
 swiftc \
   "$mobile_dir/modules/shuddhalekhan-speech/ios/ParakeetConfiguration.swift" \
+  "$speech_ios/LocalSpeech.swift" \
   "$mobile_dir/native-checks/ParakeetConfigurationCheck.swift" \
   -o "$build_dir/check-parakeet-configuration"
 "$build_dir/check-parakeet-configuration"
+swiftc -swift-version 6 \
+  "$speech_ios/IndicConformerFeatures.swift" \
+  "$mobile_dir/native-checks/IndicConformerFeaturesCheck.swift" \
+  -o "$build_dir/check-indicconformer-features"
+"$build_dir/check-indicconformer-features"
 # A throwaway PKCS#8 key, like a Google service-account export; OpenSSL produces the reference RS256 signature.
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$build_dir/google-check.pem" 2>/dev/null
 jwt_input="eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJjaGVja0BleGFtcGxlLmNvbSJ9"

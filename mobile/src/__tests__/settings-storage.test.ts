@@ -106,10 +106,10 @@ describe('settings storage', () => {
     await store.saveSettings(original);
     const raw = JSON.parse(metadataItems.get(metadataKey)!) as { settings: Record<string, unknown> };
     delete raw.settings.transcriptionProvider;
-    raw.settings.language = 'hi';
+    raw.settings.language = 'ja';
     metadataItems.set(metadataKey, JSON.stringify(raw));
     expect(await store.loadSettings()).toEqual({ ...original, transcriptionProvider: 'custom-open-ai-compatible' });
-    expect(metadataItems.get(metadataKey)).toContain('"language":"hi"');
+    expect(metadataItems.get(metadataKey)).toContain('"language":"ja"');
   });
 
   test('persists tool policies, keeps credentials out of metadata and retires old generation secrets after commit', async () => {

@@ -50,6 +50,13 @@ enum DictationSettings {
     UserDefaults.standard.set(try JSONEncoder().encode(value), forKey: key)
   }
 
+  /// Output Script is Roman: native Dictation writes Devanagari in Latin letters (`Romanizer`).
+  static var roman: Bool {
+    get { UserDefaults.standard.bool(forKey: romanKey) }
+    set { UserDefaults.standard.set(newValue, forKey: romanKey) }
+  }
+  private static let romanKey = "shuddhalekhan.dictation.roman"
+
   // Only the non-secret model language is needed when a Shortcut starts without React Native.
   static var language: String? {
     get { UserDefaults.standard.string(forKey: languageKey) }

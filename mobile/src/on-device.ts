@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isParakeetLanguage, languageBase } from './languages';
+import { isOnDeviceLanguage, languageBase } from './languages';
 import { speech, checkedLocalLanguage } from './native-speech';
 
 export type LocalModelState =
@@ -7,19 +7,23 @@ export type LocalModelState =
   | { kind: 'downloading' | 'installing'; fraction: number }
   | { kind: 'error'; message: string };
 
-export function localModelKey(language: string): 'english' | 'multilingual' {
-  return languageBase(language) === 'en' ? 'english' : 'multilingual';
+export type LocalModelKey = 'english' | 'multilingual' | 'marathi' | 'hindi';
+const keys: Record<string, LocalModelKey> = { en: 'english', mr: 'marathi', hi: 'hindi' };
+
+/** Parakeet v2 for English, IndicConformer for Marathi and Hindi, Parakeet v3 for the rest and Auto-detect. */
+export function localModelKey(language: string): LocalModelKey {
+  return keys[languageBase(language)] ?? 'multilingual';
 }
 
 export async function transcribeOnDevice(uri: string, signal: AbortSignal, language: string): Promise<string> {
   signal.throwIfAborted();
-  if (!speech) throw new Error('On-device Parakeet requires the updated native app build.');
+  if (!speech) throw new Error('On-device transcription requires the updated native app build.');
   const selected = checkedLocalLanguage(language);
-  if (await speech.getModelState(selected) !== 'ready') throw new Error('Download Parakeet for the selected language in Settings first.');
+  if (await speech.getModelState(selected) !== 'ready') throw new Error('Download the on-device model for the selected language in Settings first.');
   signal.throwIfAborted();
   let text: string;
   try { text = await speech.transcribe(uri, selected); }
-  catch { throw new Error('Parakeet could not transcribe this recording. Try a shorter recording, or restart the app.'); }
+  catch { throw new Error('The on-device model could not transcribe this recording. Try a shorter recording, or restart the app.'); }
   signal.throwIfAborted();
   return text;
 }
@@ -27,11 +31,12 @@ export async function transcribeOnDevice(uri: string, signal: AbortSignal, langu
 /** preloadLanguage prepares that language's installed model in the background; null skips preparation. */
 export function useOnDeviceModel(preloadLanguage: string | null) {
   const initial: LocalModelState = { kind: speech ? 'checking' : 'unavailable' };
-  const [localModels, setModels] = useState<Record<'english' | 'multilingual', LocalModelState>>({ english: initial, multilingual: initial });
-  const setModel = (key: 'english' | 'multilingual', state: LocalModelState) => setModels(models => ({ ...models, [key]: state }));
+  const [localModels, setModels] = useState<Record<LocalModelKey, LocalModelState>>(
+    { english: initial, multilingual: initial, marathi: initial, hindi: initial });
+  const setModel = (key: LocalModelKey, state: LocalModelState) => setModels(models => ({ ...models, [key]: state }));
   const mounted = useRef(false);
-  const installing = useRef<'english' | 'multilingual' | null>(null);
-  const prepared = useRef<'english' | 'multilingual' | null>(null);
+  const installing = useRef<LocalModelKey | null>(null);
+  const prepared = useRef<LocalModelKey | null>(null);
   const [preparingModel, setPreparingModel] = useState(false);
   useEffect(() => {
     mounted.current = true;
@@ -41,7 +46,7 @@ export function useOnDeviceModel(preloadLanguage: string | null) {
         setModel(installing.current, { kind: progress.phase, fraction: Math.max(0, Math.min(1, progress.fraction)) });
       }
     });
-    for (const language of ['en', '']) {
+    for (const language of ['en', '', 'mr', 'hi']) {
       const key = localModelKey(language);
       void speech?.getModelState(language).then(kind => {
         if (mounted.current && installing.current !== key) setModel(key, { kind });
@@ -56,7 +61,7 @@ export function useOnDeviceModel(preloadLanguage: string | null) {
   const preloadReady = preloadKey !== null && localModels[preloadKey].kind === 'ready';
   useEffect(() => {
     const nativeSpeech = speech;
-    if (preloadLanguage === null || !isParakeetLanguage(preloadLanguage) || !preloadReady || !nativeSpeech || prepared.current === preloadKey) return;
+    if (preloadLanguage === null || !isOnDeviceLanguage(preloadLanguage) || !preloadReady || !nativeSpeech || prepared.current === preloadKey) return;
     prepared.current = preloadKey;
     setPreparingModel(true);
     // Preparation shares native's existing load task; it never downloads or opens the microphone.
@@ -78,7 +83,7 @@ export function useOnDeviceModel(preloadLanguage: string | null) {
       await speech.installModel(selected);
       if (mounted.current) setModel(key, { kind: 'ready' });
     } catch {
-      if (mounted.current) setModel(key, { kind: 'error', message: 'Parakeet could not be downloaded or loaded. Check your connection and free storage, then retry.' });
+      if (mounted.current) setModel(key, { kind: 'error', message: 'The model could not be downloaded or loaded. Check your connection and free storage, then retry.' });
     } finally { installing.current = null; }
   };
   return { localModels, installLocalModel, preparingModel };

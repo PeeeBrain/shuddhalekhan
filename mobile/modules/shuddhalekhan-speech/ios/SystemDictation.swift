@@ -10,7 +10,7 @@ private enum SystemDictationError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .microphoneDenied: "Open Shuddhalekhan to grant microphone access."
-    case .modelUnavailable: "Open Shuddhalekhan and install the selected on-device Parakeet model."
+    case .modelUnavailable: "Open Shuddhalekhan and install the on-device model for your language."
     case .activityUnavailable: "Enable Live Activities for Shuddhalekhan or use Dictate in the app."
     case .captureUnavailable: "iOS could not start the microphone here. Open Shuddhalekhan and use Dictate."
     case .empty: "No speech was recognized."
@@ -26,7 +26,7 @@ final class SystemDictation {
     let id: String
     let lease: MicrophoneOwnership.Lease
     let file: URL
-    let configuration: ParakeetConfiguration
+    let configuration: LocalSpeechConfiguration
     let preferences: DictationPreferences
     let activityID: String
     var phase: SystemDictationAttributes.Phase = .preparing
@@ -88,7 +88,7 @@ final class SystemDictation {
       return SystemDictationError.activityUnavailable.localizedDescription
     }
     guard let language = DictationSettings.language,
-          let configuration = try? ParakeetConfiguration(language: language) else {
+          let configuration = try? LocalSpeechConfiguration(language: language) else {
       return SystemDictationError.modelUnavailable.localizedDescription
     }
     guard let lease = try? MicrophoneOwnership.shared.claim(.system) else {
@@ -116,7 +116,7 @@ final class SystemDictation {
       preferences: DictationSettings.preferences, activityID: activityID)
     observe(id: id, activityID: activityID)
     do {
-      do { try await ParakeetEngine.shared.prepare(configuration: configuration) }
+      do { try await LocalSpeechEngine.shared.prepare(configuration: configuration) }
       catch { throw SystemDictationError.modelUnavailable }
       guard job?.id == id else { return "Dictation cancelled." }
       try Task.checkCancellation()
@@ -170,11 +170,12 @@ final class SystemDictation {
     // The task owns the file until inference returns, including when a cancelled decoder unwinds later.
     let inference = Task {
       defer { recordings.remove(job.file) }
-      let raw = try await ParakeetEngine.shared.transcribe(job.file, configuration: job.configuration)
+      let raw = try await LocalSpeechEngine.shared.transcribe(job.file, configuration: job.configuration)
         .trimmingCharacters(in: .whitespacesAndNewlines)
       try Task.checkCancellation()
       guard !raw.isEmpty else { throw SystemDictationError.empty }
-      return await DictationCleanup.format(raw, preferences: job.preferences, language: job.configuration.language)
+      let text = await DictationCleanup.format(raw, preferences: job.preferences, language: job.configuration.language)
+      return Romanizer.output(text, language: job.configuration.language)
     }
     self.inference = inference
     await publish(job.activityID, phase: .transcribing)
@@ -200,7 +201,7 @@ final class SystemDictation {
     } catch {
       guard self.job?.id == job.id else { return "Dictation cancelled." }
       await settle(id: job.id, phase: .failed)
-      return (error as? SystemDictationError)?.localizedDescription ?? "Could not transcribe with on-device Parakeet."
+      return (error as? SystemDictationError)?.localizedDescription ?? "Could not transcribe with the on-device model."
     }
   }
 
@@ -308,7 +309,7 @@ public enum SystemDictationActions {
     }
     do {
       try await keyboard.start(minutes: DictationSettings.preferences.sessionMinutes,
-        configuration: ParakeetConfiguration(language: language), agentReady: false)
+        configuration: LocalSpeechConfiguration(language: language), agentReady: false)
       return keyboard.state.sessionEndsAt != 0 ? "Keyboard session started." : "Keyboard session is still preparing."
     } catch {
       return error.localizedDescription

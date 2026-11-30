@@ -166,7 +166,7 @@ export class MobileController {
       let transcript: string;
       const onDevice = operation.localOnly || this.state.settings.transcriptionSource === 'on-device';
       if (onDevice) {
-        if (!this.ports.transcribeOnDevice) throw new Error('On-device Parakeet is unavailable in this build.');
+        if (!this.ports.transcribeOnDevice) throw new Error('On-device transcription is unavailable in this build.');
         transcript = validateTranscript((await this.ports.transcribeOnDevice(active.signal, this.state.settings.language)).trim(), true);
       } else {
         transcript = await transcribe({ audio, settings: this.state.settings, fetch: this.ports.fetch, signal: active.signal, signGoogleJwt: this.ports.signGoogleJwt });
@@ -176,8 +176,7 @@ export class MobileController {
         const { preferences, language } = operation.dictation;
         transcript = validateTranscript(await this.ports.formatDictation(transcript, preferences, language), true);
       }
-      // Parakeet recognizes neither Hindi nor Marathi, so only endpoint text needs a script.
-      if (!onDevice) transcript = validateTranscript(await inOutputScript(transcript, this.state.settings));
+      transcript = validateTranscript(await inOutputScript(transcript, this.state.settings, onDevice));
       // Recognition can start immediately. Keep the recording route until the Stop cue finishes.
       if (stopCue) await stopCue;
       active.signal.throwIfAborted();

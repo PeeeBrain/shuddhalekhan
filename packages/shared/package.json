@@ -15,7 +15,8 @@
     "./providers": "./src/providers.ts",
     "./recording-cue": "./src/recording-cue.ts",
     "./sarvam": "./src/sarvam.ts",
-    "./romanize": "./src/romanize.ts"
+    "./romanize": "./src/romanize.ts",
+    "./romanize-words": "./src/romanize-words.ts"
   },
   "scripts": {
     "lint": "oxlint . --max-warnings 0",

@@ -4,7 +4,7 @@ import { isValidHttpFieldName } from '@shuddhalekhan/shared/validation';
 import { z } from 'zod';
 import { getSarvamSettingsErrors, sarvamConfigSchema } from '@shuddhalekhan/shared/sarvam';
 import { TRANSCRIPT_SCRIPTS } from '@shuddhalekhan/shared/romanize';
-import { isParakeetLanguage, languageBase, normalizeLanguage } from './languages';
+import { isOnDeviceLanguage, languageBase, normalizeLanguage } from './languages';
 import { transcriptionEndpoint } from './providers';
 import { MOBILE_TRANSCRIPTION_PROVIDERS, transcriptionPresets } from './provider-presets';
 import { dictionaryTerms, validateEndpoint } from './validation';
@@ -59,7 +59,7 @@ export const mobileSettingsSchema = z.object({
   const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   let endpoint = '';
   if (settings.transcriptionSource === 'on-device') {
-    if (!isParakeetLanguage(settings.language)) issue('language', 'Parakeet does not support this language. Choose a supported language or use an endpoint.');
+    if (!isOnDeviceLanguage(settings.language)) issue('language', 'On-device transcription does not support this language. Choose a supported language or use an endpoint.');
   } else {
     const provider = settings.transcriptionProvider;
     if (provider === 'azure-speech' && !settings.transcriptionEndpoint && !/^[a-z0-9-]+$/i.test(settings.azureRegion)) issue('azureRegion', 'Enter your Azure Speech resource endpoint or region.');
