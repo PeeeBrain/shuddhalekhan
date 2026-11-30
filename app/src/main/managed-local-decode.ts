@@ -13,8 +13,13 @@ type Wave = Parameters<OfflineStream['acceptWaveform']>[0];
 export async function decodeManagedLocal(recognizer: LocalRecognizer, wave: Wave, dictionary: readonly string[] = []): Promise<string> {
   if (!recognizer.segmented) return decodeWithRetry(recognizer, wave, dictionary);
   const texts: string[] = [];
+  const pad = Math.round(wave.sampleRate / 2);
   for (const [start, end] of segments(wave)) {
-    texts.push((await decodeOnce(recognizer, { samples: wave.samples.subarray(start, end), sampleRate: wave.sampleRate }, dictionary)).trim());
+    // A piece that starts or ends mid-sentence decodes as garbage; half a second of silence at each cut fixes it.
+    const lead = start > 0 ? pad : 0;
+    const samples = new Float32Array(lead + end - start + (end < wave.samples.length ? pad : 0));
+    samples.set(wave.samples.subarray(start, end), lead);
+    texts.push((await decodeOnce(recognizer, { samples, sampleRate: wave.sampleRate }, dictionary)).trim());
   }
   return texts.filter(Boolean).join(' ');
 }

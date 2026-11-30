@@ -37,10 +37,15 @@ final class IndicConformer {
     api.ReleaseEnv(environment)
   }
 
-  /// 16 kHz mono samples to Devanagari text, a piece at a time.
+  /// 16 kHz mono samples to Devanagari text, a piece at a time. Stops between pieces when its task is cancelled.
   func transcribe(_ samples: [Float]) throws -> String {
-    try IndicConformerFeatures.segments(samples).map { try transcribe(piece: Array(samples[$0])) }
-      .filter { !$0.isEmpty }.joined(separator: " ")
+    // A piece that starts or ends mid-sentence decodes as garbage; half a second of silence at each cut fixes it.
+    let silence = [Float](repeating: 0, count: 8_000)
+    return try IndicConformerFeatures.segments(samples).map { range in
+      try Task.checkCancellation()
+      return try transcribe(piece: (range.lowerBound > 0 ? silence : []) + samples[range]
+        + (range.upperBound < samples.count ? silence : []))
+    }.filter { !$0.isEmpty }.joined(separator: " ")
   }
 
   private func transcribe(piece samples: [Float]) throws -> String {
@@ -65,8 +70,13 @@ final class IndicConformer {
         try check(api.CreateTensorWithDataAsOrtValue(memory, lengthBytes.baseAddress, lengthBytes.count, [1], 1,
           ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &lengthValue))
         let inputs: [OpaquePointer?] = [featureValue, lengthValue]
+        var runOptions: OpaquePointer?
+        try check(api.CreateRunOptions(&runOptions))
+        defer { api.ReleaseRunOptions(runOptions) }
+        // Hand the arena's scratch memory back after each piece: a long recording otherwise keeps ~400 MB more.
+        try check(api.AddRunConfigEntry(runOptions, "memory.enable_memory_arena_shrinkage", "cpu:0"))
         try withCStrings(inputNames + [outputName]) { names in
-          try check(api.Run(session, nil, names, inputs, 2, Array(names[2...]), 1, &output))
+          try check(api.Run(session, runOptions, names, inputs, 2, Array(names[2...]), 1, &output))
         }
       }
     }

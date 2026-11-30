@@ -15,5 +15,5 @@ Pod::Spec.new do |s|
   s.vendored_frameworks = 'onnxruntime.xcframework'
   s.resources = ['romanizer.js', 'ONNXRuntime-LICENSE.txt', 'ONNXRuntime-ThirdPartyNotices.txt']
   s.frameworks = 'CoreML', 'JavaScriptCore'
-  s.libraries = 'c++'
+  s.libraries = 'c++', 'z'
 end

@@ -56,7 +56,7 @@ describe('local recognition recovery', () => {
     expect(waves[1].samples.length).toBe(3360);
   });
 
-  it('decodes a long IndicConformer recording in pieces cut at its pauses, never retrying a blank piece', async () => {
+  it('decodes a long IndicConformer recording in pieces cut at its pauses, padding each cut with silence and never retrying a blank piece', async () => {
     const { recognizer, waves } = recognizerBoundary(['पहिला', '', 'तिसरा']);
     const samples = new Float32Array(70 * 16_000).fill(0.1);
     for (const pause of [25 * 16_000, 52 * 16_000]) samples.fill(0, pause, pause + 3200);
@@ -64,7 +64,12 @@ describe('local recognition recovery', () => {
 
     expect(text).toBe('पहिला तिसरा');
     expect(waves).toHaveLength(3);
-    const lengths = waves.map(wave => wave.samples.length);
+    const pad = 8000;
+    const lengths = waves.map(({ samples: piece }, i) => {
+      if (i > 0) expect(piece.subarray(0, pad).every(sample => sample === 0)).toBe(true);
+      if (i < 2) expect(piece.subarray(-pad).every(sample => sample === 0)).toBe(true);
+      return piece.length - (i > 0 ? pad : 0) - (i < 2 ? pad : 0);
+    });
     expect(lengths.reduce((sum, length) => sum + length, 0)).toBe(samples.length);
     expect(lengths[0]).toBeGreaterThan(25 * 16_000);
     expect(lengths[0]).toBeLessThan(25 * 16_000 + 3200);
