@@ -103,6 +103,21 @@ const GRANITE_Q4: ManagedLocalModelManifest = {
   requiredFiles: ['model.gguf'],
 };
 
+/**
+ * AI4Bharat IndicConformer Marathi (MIT), CTC branch as int8 ONNX. A community export whose weights match the official
+ * checkpoint; pinned by commit and checksum since AI4Bharat publishes only the .nemo file.
+ */
+const INDIC_MR_REPO = 'https://huggingface.co/yashwantraoraut/indic-conformer-marathi-onnx/resolve/306254f26534b6d52640b8b435e43b47f5eed60a';
+const INDIC_MR: ManagedLocalModelManifest = {
+  id: 'indicconformer-mr-int8', version: '306254f', name: 'IndicConformer Marathi',
+  languages: ['Marathi'], downloadBytes: 196_972_232, installedBytes: 196_972_232,
+  files: [
+    { name: 'model.int8.onnx', bytes: 196_904_627, sha256: '6510c2eb39092ee2f2a10c689e381034d468d10da1888953cbf92c8a2a1fd711' },
+    { name: 'tokens.txt', bytes: 67_605, sha256: 'ee60967630213f31951817ac8b402b92ec18cce80718a24a49b388e56672dfb2' },
+  ].map(file => ({ ...file, url: `${INDIC_MR_REPO}/${file.name}` })),
+  requiredFiles: ['model.int8.onnx', 'tokens.txt'],
+};
+
 export const LOCAL_FORMATTING_MODEL: ManagedLocalModelManifest = {
   id: 'english-punctuation-casing', version: '2024-08-06', name: 'English punctuation and capitalization',
   languages: ['English'], downloadBytes: 30_667_839, installedBytes: 7_639_930,
@@ -124,8 +139,13 @@ export const LOCAL_MODELS = [
     cpu: GRANITE_Q4,
     cuda: [GRANITE_Q4, TRANSCRIBE_CUDA, CUBLAS, CUDART],
   },
+  // ponytail: CPU only, ~0.2 s per 10 s of speech on a laptop CPU; add a GPU build if that proves slow.
+  { key: 'indicconformer-mr', name: 'IndicConformer Marathi', languages: ['Marathi'],
+    description: 'Marathi speech, written in Devanagari or Roman per Output script.',
+    cpu: INDIC_MR,
+  },
 ] satisfies Array<{ key: ManagedLocalTarget['model']; name: string; languages: string[]; description: string;
-  cpu: ManagedLocalModelManifest; cuda: ManagedLocalModelManifest[] }>;
+  cpu: ManagedLocalModelManifest; cuda?: ManagedLocalModelManifest[] }>;
 
 /** Parakeet CPU files shipped before the unified English model; same file names, runtime, and transducer config. */
 const LEGACY_PARAKEET_CPU: ManagedLocalLegacyModel = {

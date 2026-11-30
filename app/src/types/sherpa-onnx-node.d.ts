@@ -6,16 +6,15 @@ declare module 'sherpa-onnx-node' {
     maxActivePaths?: number;
     hotwordsScore?: number;
     featConfig: { sampleRate: number; featureDim: number };
-    modelConfig: {
-      transducer: { encoder: string; decoder: string; joiner: string };
-      tokens: string;
-      numThreads: number;
-      provider: string;
-      modelType: 'nemo_transducer';
-      debug: boolean;
-      modelingUnit?: 'bpe';
-      bpeVocab?: string;
-    };
+    modelConfig: { tokens: string; numThreads: number; provider: string; debug: boolean } & (
+      | {
+        transducer: { encoder: string; decoder: string; joiner: string };
+        modelType: 'nemo_transducer';
+        modelingUnit?: 'bpe';
+        bpeVocab?: string;
+      }
+      | { nemoCtc: { model: string } }
+    );
   }
 
   export interface OfflineStream {

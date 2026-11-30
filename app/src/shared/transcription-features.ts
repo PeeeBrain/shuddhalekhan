@@ -13,9 +13,10 @@ type FeatureConfig = Pick<AppConfig, 'transcription' | 'managedLocal' | 'task' |
 export function resolveTranscriptionFeatures(config: FeatureConfig, localLanguages?: readonly string[]) {
   const provider = config.transcription.activeProvider;
   const providers = config.transcription.providers;
-  const language: { kind: 'fixed'; value: 'en' | 'auto' } | { kind: 'select'; codes: readonly string[] | null } =
+  const language: { kind: 'fixed'; value: 'en' | 'mr' | 'auto' } | { kind: 'select'; codes: readonly string[] | null } =
     provider === 'managed-local'
-      ? { kind: 'fixed', value: localLanguages && localLanguages.length > 1 ? 'auto' : 'en' }
+      ? { kind: 'fixed', value: config.managedLocal.model === 'indicconformer-mr' ? 'mr'
+        : localLanguages && localLanguages.length > 1 ? 'auto' : 'en' }
       : { kind: 'select', codes: provider === 'sarvam' ? SARVAM_LANGUAGES.map(item => item.value) : null };
   let translation = false;
   let automaticLanguageDetection = language.kind !== 'fixed' || language.value === 'auto';

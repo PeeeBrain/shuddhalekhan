@@ -1,7 +1,7 @@
 import { join } from 'path';
 import { createRequire } from 'module';
 import type { LocalRecognizer } from './managed-local-decode';
-import { managedLocalRecognizerConfig } from './managed-local-model';
+import { managedLocalRecognizerConfig, nemoCtcRecognizerConfig } from './managed-local-model';
 import type { LocalRuntime } from './managed-local-engine';
 import { localVocabularySchema } from './managed-local-vocabulary';
 import { writeFileSync } from 'fs';
@@ -20,6 +20,13 @@ export async function createLocalRecognizer(runtime: LocalRuntime, numThreads: n
     } });
     return (text: string, dictionary: readonly string[]) => formatLocalText(text, value => punctuation.addPunct(value), dictionary);
   };
+  if (runtime.model === 'indicconformer-mr') {
+    const require = createRequire(join(__dirname, 'local-stt.cjs'));
+    const sherpa: typeof import('sherpa-onnx-node') = require('sherpa-onnx-node');
+    const recognizer = await sherpa.OfflineRecognizer.createAsync(nemoCtcRecognizerConfig(runtime.modelPath, numThreads));
+    // No English punctuation model: it would mangle Devanagari.
+    return { createStream: () => recognizer.createStream(), decodeAsync: stream => recognizer.decodeAsync(stream) };
+  }
   if (runtime.model === 'parakeet') {
     // Import only after the worker's DLL search path has been set, never in Electron main.
     const require = createRequire(join(__dirname, 'local-stt.cjs'));

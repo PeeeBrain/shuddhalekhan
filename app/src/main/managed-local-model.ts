@@ -84,6 +84,22 @@ export function managedLocalRecognizerConfig(modelPath: string, numThreads: numb
   };
 }
 
+/** IndicConformer's CTC branch: sherpa-onnx's NeMo CTC support, no decoder code of ours. */
+export function nemoCtcRecognizerConfig(modelPath: string, numThreads: number): OfflineRecognizerConfig {
+  const sessionOptions = join(modelPath, 'ort-session.cfg');
+  writeFileSync(sessionOptions, ORT_SESSION_OPTIONS);
+  return {
+    featConfig: { sampleRate: 16_000, featureDim: 80 },
+    modelConfig: {
+      nemoCtc: { model: join(modelPath, 'model.int8.onnx') },
+      tokens: join(modelPath, 'tokens.txt'),
+      numThreads,
+      provider: `cpu:${sessionOptions}`,
+      debug: false,
+    },
+  };
+}
+
 type FetchArtifact = (url: string, init: RequestInit) => Promise<Response>;
 type ExtractArchive = (archivePath: string, stagingPath: string, include?: string[]) => Promise<void>;
 

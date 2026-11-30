@@ -1,6 +1,6 @@
 # Local model inference
 
-Managed Local supports Parakeet unified English 600M and Granite Speech 5 TurboCTC 470M. Parakeet uses the existing Sherpa-ONNX 2.0.1 API with lean ONNX Runtime sessions. Granite uses transcribe.cpp 0.4.1 through its Node binding, in the same Electron utility-process boundary. Neither inference path invokes Python or Docker.
+Managed Local supports Parakeet unified English 600M, Granite Speech 5 TurboCTC 470M, and AI4Bharat IndicConformer Marathi (CTC branch, INT8 ONNX, CPU only, run through Sherpa-ONNX's NeMo CTC recognizer). Parakeet uses the existing Sherpa-ONNX 2.0.1 API with lean ONNX Runtime sessions. Granite uses transcribe.cpp 0.4.1 through its Node binding, in the same Electron utility-process boundary. Neither inference path invokes Python or Docker.
 
 `managedLocal` stores the selected model and a separate `auto`, `cpu`, or `cuda` preference for each model. Missing settings default to Parakeet/Auto. CPU threads remain a separate setting. Only model/device IDs cross IPC; paths and artifact URLs come from the pinned catalog in main.
 

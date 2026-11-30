@@ -538,7 +538,7 @@ export function TranscriptionSettings({
             value={languageLabel(languageSupport.value)}
             description={languageSupport.value === 'auto'
               ? `The installed model detects its supported languages automatically: ${localSnapshot?.model.languages.join(', ')}.`
-              : `${engineLabel} transcribes English only.`}
+              : `${engineLabel} transcribes ${languageLabel(languageSupport.value)} only.`}
           />
         ) : (
           <SelectRow
@@ -810,9 +810,11 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
 
       {cpu ? (
         <div className="mt-2 divide-y divide-border/50 border-t border-border/50">
-          <p className="py-3 text-xs leading-5 text-muted-foreground">
-            Setup includes local punctuation and capitalization for CPU and GPU. Existing installs keep working; install any remaining files to enable it.
-          </p>
+          {entry?.languages.includes('English') === false ? null : (
+            <p className="py-3 text-xs leading-5 text-muted-foreground">
+              Setup includes local punctuation and capitalization for CPU and GPU. Existing installs keep working; install any remaining files to enable it.
+            </p>
+          )}
           <ArtifactRow
             title={entry ? 'CPU files' : 'Model files'}
             artifact={cpu}

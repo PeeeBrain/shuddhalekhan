@@ -47,7 +47,8 @@ We need to be on the same page with terminology. When communicating, use this la
 - **app data** means Electron's application data directory: `electron-store` config (`shuddhalekhan-config`) and the sidecar-owned `agent-audit.sqlite`.
 - **keyboard session** means the bounded microphone session the iOS app starts so its keyboard extension can dictate into another app.
 - **output script** means how Devanagari transcripts are written: native, Roman (casual Latin spelling such as "tu kasa aahes"), or code-mixed (Sarvam only). It applies to Dictation and Agent Mode.
-- **Parakeet** means the on-device speech model: Sherpa ONNX on desktop Managed Local, Core ML on iOS.
+- **Parakeet** means the on-device English speech model: Sherpa ONNX on desktop Managed Local, Core ML on iOS.
+- **IndicConformer** means AI4Bharat's Marathi speech model, a desktop Managed Local choice run by Sherpa ONNX on CPU.
 
 ## Hit every surface
 

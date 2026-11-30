@@ -313,9 +313,10 @@ describe('config store', () => {
 
   it('keeps processor preferences for both local models and rejects invalid IPC selections without replacing them', async () => {
     const { getConfig, setConfig } = await import(`../config?test=${Date.now()}-local-devices`);
-    expect(getConfig().managedLocal).toEqual({ model: 'parakeet', devices: { parakeet: 'auto', granite: 'auto' } });
-    const selected = { model: 'granite', devices: { parakeet: 'cpu', granite: 'cuda' } } as const;
-    setConfig('managedLocal', selected);
+    expect(getConfig().managedLocal).toEqual({ model: 'parakeet', devices: { parakeet: 'auto', granite: 'auto', 'indicconformer-mr': 'cpu' } });
+    // A selection saved before IndicConformer existed keeps its model and processors.
+    setConfig('managedLocal', { model: 'granite', devices: { parakeet: 'cpu', granite: 'cuda' } });
+    const selected = { model: 'granite', devices: { parakeet: 'cpu', granite: 'cuda', 'indicconformer-mr': 'cpu' } } as const;
     expect(getConfig().managedLocal).toEqual(selected);
     for (const value of [{ ...selected, model: '../outside' }, { ...selected, devices: { granite: 'cuda' } }, null]) {
       expect(() => Reflect.apply(setConfig, null, ['managedLocal', value])).toThrow('supported local model');

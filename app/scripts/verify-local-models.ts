@@ -25,16 +25,17 @@ void app.whenReady().then(async () => {
     const bytes = await readFile(audioPath);
     const audio = new Uint8Array(bytes);
     for (const model of LOCAL_MODELS) {
-      for (const backend of ['cpu', 'cuda'] as const) {
+      for (const backend of model.cuda ? ['cpu', 'cuda'] as const : ['cpu'] as const) {
         const paths: string[] = [];
-        for (const manifest of [...(backend === 'cpu' ? [model.cpu] : model.cuda), LOCAL_FORMATTING_MODEL]) {
+        const formatting = model.languages.includes('English') ? [LOCAL_FORMATTING_MODEL] : [];
+        for (const manifest of [...(backend === 'cpu' ? [model.cpu] : model.cuda ?? []), ...formatting]) {
           const manager = createManagedLocalModelManager({ root, manifest });
           if ((await manager.getState()).kind !== 'ready') await manager.install();
           const state = await manager.getState();
           if (state.kind !== 'ready') throw new Error(`${manifest.id} did not become ready.`);
           paths.push(state.path);
         }
-        const formattingPath = paths.pop();
+        const formattingPath = formatting.length ? paths.pop() : undefined;
         const [modelPath, ...libraryPaths] = paths;
         const runtime: LocalRuntime = { model: model.key, backend, modelPath, formattingPath,
           ...(backend === 'cuda' ? { libraryPaths } : {}) };
