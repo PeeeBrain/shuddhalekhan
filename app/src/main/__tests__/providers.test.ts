@@ -767,14 +767,16 @@ describe('output script', () => {
   it('writes Devanagari in casual Latin spelling and leaves other text alone', async () => {
     const romanize = await loadRomanizer();
     expect(romanize('तू कसा आहेस?', 'mr')).toBe('tu kasa aahes?');
-    expect(romanize('उद्या ३ वाजता meeting आहे।', 'auto')).toBe('udya 3 vajata meeting ahe.');
+    expect(romanize('उद्या ३ वाजता meeting आहे।', 'auto')).toBe('udya 3 vajta meeting ahe.');
     expect(romanize('क्षमा ज्ञान ज़रूर', 'mr')).toBe('kshama dnyan zarur');
     // Hindi spells ज्ञ its own way, even written with a joiner.
-    expect(romanize('ज्ञान नहीं', 'hi')).toBe('gyan naheen');
+    expect(romanize('ज्ञान नहीं', 'hi')).toBe('gyan nahin');
     expect(romanize('ज्\u200Dञान', 'hi')).toBe('gyan');
-    expect(romanize('नहीं', 'mr')).toBe('naheen');
+    expect(romanize('नहीं', 'mr')).toBe('nahin');
     expect(romanize('Call PhonePe at 5', 'mr')).toBe('Call PhonePe at 5');
     expect(romanize('कऱ्हाडला', 'mr')).toBe('karhadla');
+    // A lone annotator's typo doesn't beat the rule speller in a tie.
+    expect(romanize('मराठीकरण नी', 'mr')).toBe('marathikaran ni');
     // A CJK compatibility ideograph that NFC would rewrite stays exactly as written.
     expect(romanize('\uF900 मुंबई', 'mr')).toBe('\uF900 mumbai');
     // No Devanagari survives, or Corrected Dictation would stop protecting Roman dictionary spellings.

@@ -42,9 +42,12 @@ for (const [pair, times] of aligned) {
   if (times > 1) count(word!, roman!, times);
 }
 
+// A tie goes to the rule speller's spelling: lone annotations include typos (मराठीकरण → "arathikaran").
 const exceptions = [...counts].flatMap(([word, spellings]) => {
-  const [best] = [...spellings].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]!;
-  return best !== spellDevanagariWord(word) ? [`${word}\t${best}`] : [];
+  const ruled = spellDevanagariWord(word);
+  const [best] = [...spellings].sort((a, b) => b[1] - a[1] || Number(b[0] === ruled) - Number(a[0] === ruled)
+    || a[0].localeCompare(b[0]))[0]!;
+  return best !== ruled ? [`${word}\t${best}`] : [];
 }).sort();
 writeFileSync(resolve(import.meta.dir, '../../packages/shared/src/romanize-words.ts'), `/*! @license CC-BY-SA-4.0
  * Derived from the Dakshina dataset by Google (https://github.com/google-research-datasets/dakshina),
