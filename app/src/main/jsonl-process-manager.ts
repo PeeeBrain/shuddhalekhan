@@ -50,6 +50,11 @@ export class JsonlProcessManager<TReceive, TSend> {
     child.stderr.on('data', (chunk) => {
       console.error(`[jsonl-process] ${String(chunk).trimEnd()}`);
     });
+    // A failed spawn (ENOENT, EACCES) has no pid, so onSpawn's job assignment tears it down.
+    // Without a listener, the error event would crash Electron main.
+    child.on('error', (error) => {
+      console.error('[jsonl-process] process error:', error);
+    });
     child.on('exit', (code, signal) => {
       stdoutLines.close();
       if (this.child === child) {

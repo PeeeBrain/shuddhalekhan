@@ -106,4 +106,10 @@ describe('JsonlProcessManager', () => {
     expect(() => stdoutLines.emit('line', '{"type":"pong"}')).toThrow(failure);
     expect(malformed).not.toHaveBeenCalled();
   });
+
+  it('survives a process that fails to spawn', async () => {
+    const { JsonlProcessManager } = await import('../jsonl-process-manager');
+    new JsonlProcessManager({ onMessage: vi.fn() }).start({ command: 'missing.exe', args: [] });
+    expect(() => child.emit('error', Object.assign(new Error('spawn missing.exe ENOENT'), { code: 'ENOENT' }))).not.toThrow();
+  });
 });
