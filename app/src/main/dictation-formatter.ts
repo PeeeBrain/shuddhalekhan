@@ -88,8 +88,9 @@ function hasWrongLanguageShift(rawText: string, correctedText: string, language:
     return true;
   }
 
-  // Latin dictation, including Roman Hindi or Marathi from the output script, must not come back in Devanagari.
-  if (rawDevanagari === 0 && rawLatin >= 4 && correctedDevanagari >= 4) {
+  // Latin dictation, including Roman Hindi or Marathi from the output script, must not come back in Devanagari,
+  // not even one word ("ho" → "हो").
+  if (rawDevanagari === 0 && correctedDevanagari > 0) {
     return true;
   }
 

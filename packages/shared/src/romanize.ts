@@ -93,6 +93,8 @@ export function loadRomanizer(): Promise<Romanize> {
       if (!/[\u0900-\u097F]/u.test(text)) return text;
       const hindi = /^hi(?:-|$)/iu.test(language);
       return text.normalize('NFC')
+        // Joiners only pick a glyph form (र्‍य); they carry no sound and would split the word.
+        .replace(/(?<=[\u0900-\u097F])[\u200C\u200D](?=[\u0900-\u097F])/gu, '')
         .replace(/[\u0900-\u0963\u0970-\u097F]+/gu, word => (hindi && word.includes('ज्ञ') ? undefined : words.get(word)) ?? spell(word, hindi))
         .replace(/[\u0966-\u096F]/gu, digit => String((digit.codePointAt(0) ?? 0x0966) - 0x0966))
         .replace(/\u0965|\u0964/gu, '.');

@@ -64,7 +64,7 @@ export const FORMATTER_CORPUS: DictationFormatterCorpusFixture[] = [
     language: 'mr',
     raw: 'udya meeting ahe actually parva meeting ahe',
     acceptableOutputs: ['Parva meeting ahe.'],
-    rejectedOutputs: ['', expanded, 'परवा मीटिंग आहे.'],
+    rejectedOutputs: ['', expanded, 'परवा मीटिंग आहे.', 'Parva meeting हो.'],
   },
   {
     id: 'mixed-english-hindi',

@@ -769,8 +769,9 @@ describe('output script', () => {
     expect(romanize('तू कसा आहेस?', 'mr')).toBe('tu kasa aahes?');
     expect(romanize('उद्या ३ वाजता meeting आहे।', 'auto')).toBe('udya 3 vajata meeting ahe.');
     expect(romanize('क्षमा ज्ञान ज़रूर', 'mr')).toBe('kshama dnyan zarur');
-    // Hindi spells by its own conventions and never takes a Marathi word-list spelling.
+    // Hindi spells ज्ञ its own way, even written with a joiner.
     expect(romanize('ज्ञान नहीं', 'hi')).toBe('gyan naheen');
+    expect(romanize('ज्\u200Dञान', 'hi')).toBe('gyan');
     expect(romanize('नहीं', 'mr')).toBe('naheen');
     expect(romanize('Call PhonePe at 5', 'mr')).toBe('Call PhonePe at 5');
   });
@@ -800,10 +801,13 @@ describe('output script', () => {
     emit?.({ sequence: 1, committed: '', tentative: 'तू' });
     // "मी" alone is spelled "me"; romanizing the whole tentative text would break the committed prefix.
     emit?.({ sequence: 2, committed: 'तू कसा मी', tentative: 'तू कसा मीठ' });
+    // A finished sentence before the split word stays committed.
+    emit?.({ sequence: 3, committed: 'तू कसा।मी', tentative: 'तू कसा।मीठ' });
     expect(await session?.finish()).toBe('tu kasa aahes');
-    expect(previews.map(({ sequence }) => sequence)).toEqual([1, 2]);
+    expect(previews.map(({ sequence }) => sequence)).toEqual([1, 2, 3]);
     for (const { committed, tentative } of previews) expect(tentative.startsWith(committed)).toBe(true);
     expect(previews[1]).toMatchObject({ committed: 'tu kasa ', tentative: 'tu kasa mith' });
+    expect(previews[2]).toMatchObject({ committed: 'tu kasa.', tentative: 'tu kasa.mith' });
   });
 
   it('offers code-mixed text only where Sarvam writes it', () => {

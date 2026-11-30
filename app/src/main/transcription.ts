@@ -86,14 +86,19 @@ export function withRomanization(transcriber: Transcriber): Transcriber {
     startStreaming: startStreaming && (request => {
       if (request.recognition.script === 'native') return startStreaming(request);
       const romanizer = loadRomanizer();
+      romanizer.catch(() => {}); // A failed load surfaces from finish(), even if the stream ends before a snapshot.
       const session = startStreaming({ ...request, onSnapshot: snapshot => {
         void romanizer.then(romanize => {
           const tentative = romanize(snapshot.tentative, request.recognition.language);
           let committed = romanize(snapshot.committed, request.recognition.language);
           // A word split across the boundary is spelled whole, so it stays tentative until it is finished.
-          if (snapshot.tentative.startsWith(snapshot.committed) && !tentative.startsWith(committed)) committed = committed.slice(0, committed.lastIndexOf(' ') + 1);
+          if (snapshot.tentative.startsWith(snapshot.committed) && !tentative.startsWith(committed)) {
+            let shared = 0;
+            while (committed[shared] === tentative[shared]) shared++;
+            committed = committed.slice(0, shared).replace(/[\p{L}\p{M}]+$/u, '');
+          }
           request.onSnapshot({ ...snapshot, committed, tentative });
-        }).catch(() => {}); // A failed load surfaces from finish().
+        }).catch(() => {});
       } });
       return {
         send: pcm => session.send(pcm),
