@@ -11,9 +11,10 @@ import type { LocalRuntime } from '../src/main/managed-local-engine';
 
 // Downloads every pinned upstream part into --root (reused across runs), then transcribes on each model/backend.
 // --audio is English speech; --marathi-audio and --hindi-audio feed IndicConformer, which must answer in Devanagari.
+// --cpu-only skips the CUDA backends on machines without a working NVIDIA setup.
 const { values } = parseArgs({ args: process.argv.slice(2), options: {
   root: { type: 'string' }, audio: { type: 'string' }, 'marathi-audio': { type: 'string' }, 'hindi-audio': { type: 'string' },
-  out: { type: 'string' },
+  out: { type: 'string' }, 'cpu-only': { type: 'boolean' },
 } });
 if (!values.root || !values.audio || !values['marathi-audio'] || !values['hindi-audio'] || !values.out) {
   throw new Error('Provide --root --audio --marathi-audio --hindi-audio --out.');
@@ -30,7 +31,7 @@ void app.whenReady().then(async () => {
     for (const model of LOCAL_MODELS) {
       const [language, path] = speech[model.languages[0] as keyof typeof speech];
       const audio = new Uint8Array(await readFile(path));
-      for (const backend of model.cuda ? ['cpu', 'cuda'] as const : ['cpu'] as const) {
+      for (const backend of model.cuda && !values['cpu-only'] ? ['cpu', 'cuda'] as const : ['cpu'] as const) {
         const paths: string[] = [];
         const formatting = model.languages.includes('English') ? [LOCAL_FORMATTING_MODEL] : [];
         for (const manifest of [...(backend === 'cpu' ? [model.cpu] : model.cuda ?? []), ...formatting]) {
@@ -45,7 +46,7 @@ void app.whenReady().then(async () => {
         const runtime: LocalRuntime = { model: model.key, backend, modelPath, formattingPath,
           ...(backend === 'cuda' ? { libraryPaths } : {}) };
         const worker = createManagedLocalTranscriber({ getModelPath: async () => modelPath, runtime,
-          numThreads: 10, startProcess: () => startLocalRuntimeProcess(runtime) });
+          startProcess: () => startLocalRuntimeProcess(runtime) });
         workers.push(worker);
         const request = { audio, recognition: { language, task: 'transcribe' as const,
           script: 'native' as const, dictionary: [], removeFillerWords: false } };
