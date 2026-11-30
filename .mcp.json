@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "agent-sim": {
+      "type": "stdio",
+      "command": "agent-sim",
+      "args": [
+        "mcp"
+      ],
+      "env": {}
+    }
+  }
+}

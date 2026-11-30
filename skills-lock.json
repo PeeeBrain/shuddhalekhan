@@ -1,6 +1,13 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
+    "agent-sim": {
+      "source": "Developing-Gamer/agent-sim",
+      "commit": "9d07a1c3a8f620b8a95370c216a59bc9c0421ab8",
+      "sourceType": "github",
+      "skillPath": "skills/agent-sim/SKILL.md",
+      "computedHash": "9343481a6e7e63e52128742e19fb12818d1857a833fa8e81b4b6cb8f136600f4"
+    },
     "animate-expo": {
       "source": "emilkowalski/skills",
       "sourceType": "github",

@@ -1,6 +1,6 @@
 ---
 name: verify-shuddhalekhan
-description: Launch the Shuddhalekhan desktop (Electron) dev app on Linux or Windows with the maintainer's real settings, and drive its Settings and runtime windows over Chrome DevTools Protocol to prove a change works the way a user sees it. Use when asked to verify, smoke-test, or screenshot a desktop UI/config/Agent Mode/MCP/Dictation change in the real app, not just in Bun tests.
+description: Launch the Shuddhalekhan desktop (Electron) dev app on Linux or Windows with the maintainer's real settings, and drive its Settings and runtime windows over Chrome DevTools Protocol to prove a change works the way a user sees it. Also covers installing an iOS build (release or CI IPA) in the agent-sim iOS simulator on Linux. Use when asked to verify, smoke-test, or screenshot a desktop or iOS UI/config/Agent Mode/MCP/Dictation change in the real app, not just in Bun tests.
 ---
 
 # Verify Shuddhalekhan (desktop: Linux and Windows)
@@ -99,6 +99,28 @@ bun $S stop
 Linux: `stop` sends SIGTERM to the process group `launch` created, so the app's normal quit cleanup runs, and escalates to SIGKILL after 10s. Windows: it runs `taskkill /T /F` on the process tree under the `bun` it spawned. That skips the app's quit cleanup, which is fine because SQLite's WAL survives it. On both, it then waits until no Shuddhalekhan Electron helper is left. That's safe because `launch` refused to start beside another instance. It never kills by name.
 
 `stop` then lists each real-config path that changed, or prints `real config unchanged`. It ignores MCP `discoveredAt`/`discoveredTools`, because the app rewrites those itself whenever a server connects. It then deletes `run/`, including a fresh config. It keeps `evidence/` and the launch-time config copy. Run it after every failed attempt too. Clear stale evidence yourself with `rm -r .cache/verify-shuddhalekhan/evidence` before a new proof.
+
+## iOS builds in the simulator (Linux)
+
+agent-sim runs the real iOS runtime on this Linux machine (see the `agent-sim` skill for its commands; the project's `.mcp.json` also exposes it as an MCP server). It runs the same unsigned IPA the maintainer sideloads, so it is the first gate for iOS changes. It does not replace the phone checks in [mobile verification](../../../mobile/README.md#verification). Run `agent-sim doctor` first; if agent-sim isn't installed, say so and stop.
+
+1. **Get the build into `.cache/`.** A release: `gh release download vX.Y.Z -p Shuddhalekhan-unsigned.ipa`. A branch or PR: `gh run download <run-id>` from the **Mobile iOS** workflow (artifact `Shuddhalekhan-unsigned-ipa`). A run whose IPA job was skipped has no artifact. Use the newest run that has one, and say which commit it was built from.
+2. **Boot with the microphone:** `X86SIM_AUDIO=1 agent-sim up`. The phone records the host's default PipeWire source. Without the variable, every recording is silence ("No speech was recognized"). It also plays the phone's sound on the host speakers.
+3. **Show the maintainer:** `systemd-run --user --unit=agent-sim-viewer --collect agent-sim serve --listen 0.0.0.0:7979`. The URL, with its token, is in `journalctl --user -u agent-sim-viewer`; open it in the preview pane. Run it as a unit: a viewer started from your shell dies when the maintainer interrupts a command.
+4. **Install, grant, launch:** `agent-sim install <ipa>`, then `agent-sim privacy grant microphone com.shuddhalekhan.mobile` (the simulator never shows the microphone prompt and records it as denied), then `agent-sim launch com.shuddhalekhan.mobile`. Installing over an older build keeps its settings.
+
+Drive with `snapshot`, `tap`, and `type`. SwiftUI text fields and menus ignore `tap @ref`, so tap their coordinates and then `type`. `snapshot` does not see the keyboard extension; take a screenshot. Real speech needs the maintainer at the host's microphone: tell them before you start recording, and wait for them rather than racing them. An endpoint on the host (Whisper, a provider, an MCP server) is reached at the host's LAN IP, and HTTP has to be allowed in the app's settings.
+
+| Verifiable here | Needs the iPhone |
+|---|---|
+| Onboarding, Home, every Settings page | Keyboard Dictation and Agent keys with a session: the simulator suspends the backgrounded app, so its loopback listener never answers the keyboard |
+| In-app Dictation with real speech (Parakeet on this iPhone, or a Whisper endpoint) | The keyboard's no-session fallback: the simulator reports no free memory, so Parakeet is skipped; Apple's speech assets are missing; and the web view's `getUserMedia` gets no audio |
+| Agent Mode runs, MCP discovery, tool approvals | Live Activity and the lock screen |
+| The keyboard extension: it registers, Full Access, typing | Speed: everything runs through an arm64 translator |
+
+**Logs.** For the app: `agent-sim launch com.shuddhalekhan.mobile --logs`, then `agent-sim logs com.shuddhalekhan.mobile`. The keyboard extension is launched by iOS, so it needs logging for every process. Boot with `X86SIM_OSLOG=all X86SIM_OSLOG_DIR=/Volumes/SystemRoot$HOME/.local/share/x86sim/var/device-a64-p/data/var/log` added and read `oslog.transcript-keyboard.*.log` in that directory. This slows the phone, so reboot without it, and delete those files, when you're done.
+
+**Cleanup.** `systemctl --user stop agent-sim-viewer`, then `agent-sim down` (unless the maintainer is still using the phone). Keep IPAs and screenshots in `.cache/`, and never commit them.
 
 ## Feature map
 
