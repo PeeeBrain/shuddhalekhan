@@ -65,9 +65,14 @@ export function useOnDeviceModel(preloadLanguage: string | null) {
     prepared.current = preloadKey;
     setPreparingModel(true);
     // Preparation shares native's existing load task; it never downloads or opens the microphone.
-    void Promise.resolve().then(() => nativeSpeech.prepareModel(checkedLocalLanguage(preloadLanguage))).catch(() => {
-      // A session or transcription retries preparation and reports failure when explicitly requested.
+    const language = checkedLocalLanguage(preloadLanguage);
+    void Promise.resolve().then(() => nativeSpeech.prepareModel(language)).catch(() => {
+      // A session or transcription retries preparation and reports failure when explicitly requested. Native removes
+      // an IndicConformer install it cannot load, so check again: Settings then offers the download.
       prepared.current = null;
+      void nativeSpeech.getModelState(language).then(kind => {
+        if (mounted.current && installing.current !== preloadKey) setModel(preloadKey, { kind });
+      }).catch(() => undefined);
     }).finally(() => {
       if (mounted.current) setPreparingModel(false);
     });

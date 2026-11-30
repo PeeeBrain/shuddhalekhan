@@ -3,7 +3,7 @@ import type { OfflineRecognizer, OfflineStream } from 'sherpa-onnx-node';
 export type LocalRecognizer = Pick<OfflineRecognizer, 'decodeAsync'> & {
   createStream(dictionary?: readonly string[]): OfflineStream;
   format?(text: string, dictionary: readonly string[]): string;
-  /** Decode at most 30 s at a time; IndicConformer's encoder memory grows with the square of the input. */
+  /** Decode at most 30 s at a time, without Parakeet's blank retry; IndicConformer's encoder memory grows with the square of the input. */
   segmented?: boolean;
 };
 
@@ -14,14 +14,20 @@ export async function decodeManagedLocal(recognizer: LocalRecognizer, wave: Wave
   if (!recognizer.segmented) return decodeWithRetry(recognizer, wave, dictionary);
   const texts: string[] = [];
   for (const [start, end] of segments(wave)) {
-    texts.push((await decodeWithRetry(recognizer, { samples: wave.samples.subarray(start, end), sampleRate: wave.sampleRate }, dictionary)).trim());
+    texts.push((await decodeOnce(recognizer, { samples: wave.samples.subarray(start, end), sampleRate: wave.sampleRate }, dictionary)).trim());
   }
   return texts.filter(Boolean).join(' ');
 }
 
+async function decodeOnce(recognizer: LocalRecognizer, wave: Wave, dictionary: readonly string[]): Promise<string> {
+  const stream = dictionary.length ? recognizer.createStream(dictionary) : recognizer.createStream();
+  stream.acceptWaveform(wave);
+  return (await recognizer.decodeAsync(stream)).text;
+}
+
 /** Pieces of at most 30 s, each cut in the quietest 100 ms of its last 10 s. Mirrors iOS IndicConformerFeatures. */
 function segments({ samples, sampleRate }: Wave): Array<[number, number]> {
-  const longest = 30 * sampleRate, search = 10 * sampleRate, window = sampleRate / 10, hop = sampleRate / 100;
+  const longest = 30 * sampleRate, search = 10 * sampleRate, window = Math.round(sampleRate / 10), hop = Math.round(sampleRate / 100);
   const ranges: Array<[number, number]> = [];
   let start = 0;
   while (samples.length - start > longest) {
@@ -31,20 +37,15 @@ function segments({ samples, sampleRate }: Wave): Array<[number, number]> {
       for (let i = candidate; i < candidate + window; i++) energy += samples[i] * samples[i];
       if (energy < quietest) [cut, quietest] = [candidate, energy];
     }
-    ranges.push([start, cut + window / 2]);
-    start = cut + window / 2;
+    ranges.push([start, cut + (window >> 1)]);
+    start = cut + (window >> 1);
   }
   ranges.push([start, samples.length]);
   return ranges;
 }
 
 async function decodeWithRetry(recognizer: LocalRecognizer, wave: Wave, dictionary: readonly string[]): Promise<string> {
-  const decode = async (input: typeof wave) => {
-    const stream = dictionary.length ? recognizer.createStream(dictionary) : recognizer.createStream();
-    stream.acceptWaveform(input);
-    return (await recognizer.decodeAsync(stream)).text;
-  };
-  const text = await decode(wave);
+  const text = await decodeOnce(recognizer, wave, dictionary);
   if (text.trim()) return text;
 
   let peak = 0;
@@ -57,5 +58,5 @@ async function decodeWithRetry(recognizer: LocalRecognizer, wave: Wave, dictiona
   const samples = new Float32Array(wave.samples.length + padding * 2);
   const gain = Math.min(8, 0.9 / peak);
   for (let i = 0; i < wave.samples.length; i++) samples[padding + i] = wave.samples[i] * gain;
-  return decode({ samples, sampleRate: wave.sampleRate });
+  return decodeOnce(recognizer, { samples, sampleRate: wave.sampleRate }, dictionary);
 }
