@@ -100,6 +100,21 @@ describe('mobile command lifecycle', () => {
     expect(controller.getSnapshot().transcript).toBe('mumbai-Metro');
   });
 
+  test('a Roman transcript that converts to nothing is reported as no speech, not published', async () => {
+    const controller = new MobileController({
+      recorder: recorder().port,
+      fetch: Object.assign(async () => Response.json({ text: '॰' }), { preconnect: fetch.preconnect }),
+      loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'endpoint', transcriptionProvider: 'openai',
+        transcriptionKey: 'transcription-secret', language: 'mr', transcriptionScript: 'roman' }),
+      saveSettings: async value => value,
+    });
+    await controller.initialize();
+    await controller.startRecording('dictation');
+    await controller.stopRecording();
+
+    expect(controller.getSnapshot()).toMatchObject({ transcript: '', error: expect.stringContaining('No speech was recognized') });
+  });
+
   test('a capture failure sounds after cleanup, while a cancelled start stays quiet', async () => {
     const permission = Promise.withResolvers<boolean>();
     const native = recorder(permission.promise);
