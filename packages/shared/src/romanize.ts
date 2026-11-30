@@ -96,9 +96,10 @@ export function loadRomanizer(): Promise<Romanize> {
       return text.normalize('NFC')
         // Joiners only pick a glyph form (र्‍य); they carry no sound and would split the word.
         .replace(/(?<=[\u0900-\u097F])[\u200C\u200D](?=[\u0900-\u097F])/gu, '')
+        // Only a danda after Devanagari ends a Devanagari sentence; Bengali text keeps its own.
+        .replace(/(?<=[\u0900-\u0963\u0966-\u097F]\s*)[\u0964\u0965]/gu, '.')
         .replace(/[\u0900-\u0963\u0970-\u097F]+/gu, word => (hindi && word.includes('ज्ञ') ? undefined : words.get(word)) ?? spell(word, hindi))
-        .replace(/[\u0966-\u096F]/gu, digit => String((digit.codePointAt(0) ?? 0x0966) - 0x0966))
-        .replace(/\u0965|\u0964/gu, '.');
+        .replace(/[\u0966-\u096F]/gu, digit => String((digit.codePointAt(0) ?? 0x0966) - 0x0966));
     };
   });
   return romanizer;

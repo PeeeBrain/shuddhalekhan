@@ -89,6 +89,18 @@ describe('applyDictationFormatter', () => {
     expect(outcome).toEqual({ kind: 'success', text: 'buy eggs' });
   });
 
+  it('protects the Roman spelling of a Devanagari dictionary term in a Roman transcript', async () => {
+    let sentTerms: unknown;
+    globalThis.fetch = async (_url, options) => {
+      sentTerms = JSON.parse(String(options?.body)).messages.at(-1).content;
+      return jsonResponse('me sataryala jain');
+    };
+    const rawText = 'me karhadla jain';
+    expect(await applyDictationFormatter({ profile, rawText, language: 'mr', protectedTerms: ['कऱ्हाडला'], apiKey: null }))
+      .toEqual({ kind: 'fallback', rawText, reason: 'invalid-output' });
+    expect(sentTerms).toContain('karhadla');
+  });
+
   it('falls back to raw text on timeout, auth failure, oversized input, and invalid output', async () => {
     const raw = 'complete raw transcript';
     const oversized = 'a'.repeat(FORMATTER_MAX_INPUT_CODE_UNITS + 1);

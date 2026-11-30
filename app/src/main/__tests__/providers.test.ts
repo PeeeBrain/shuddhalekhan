@@ -775,7 +775,7 @@ describe('output script', () => {
     expect(romanize('नहीं', 'mr')).toBe('naheen');
     expect(romanize('Call PhonePe at 5', 'mr')).toBe('Call PhonePe at 5');
     expect(romanize('कऱ्हाडला', 'mr')).toBe('karhadla');
-    expect(romanize('আমি বাড়ি যাব।', 'auto')).toBe('আমি বাড়ি যাব।');
+    expect(romanize('আমি বাড়ি যাব। तू कसा आहेस।', 'auto')).toBe('আমি বাড়ি যাব। tu kasa aahes.');
   });
 
   it('romanizes a non-Sarvam batch transcript only when the recording asks for Roman', async () => {
