@@ -175,7 +175,7 @@ final class SystemDictation {
       try Task.checkCancellation()
       guard !raw.isEmpty else { throw SystemDictationError.empty }
       let text = await DictationCleanup.format(raw, preferences: job.preferences, language: job.configuration.language)
-      return Romanizer.output(text, language: job.configuration.language)
+      return Romanizer.output(text, language: job.configuration.language).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     self.inference = inference
     await publish(job.activityID, phase: .transcribing)

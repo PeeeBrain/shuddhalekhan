@@ -6,8 +6,9 @@ import JavaScriptCore
 @MainActor
 enum Romanizer {
   static func output(_ text: String, language: String) -> String {
-    guard DictationSettings.roman, let romanize else { return text }
-    return romanize.call(withArguments: [text, language])?.toString() ?? text
+    // A JavaScript exception returns undefined, never a string.
+    guard DictationSettings.roman, let result = romanize?.call(withArguments: [text, language]), result.isString else { return text }
+    return result.toString()
   }
 
   private static let romanize: JSValue? = {

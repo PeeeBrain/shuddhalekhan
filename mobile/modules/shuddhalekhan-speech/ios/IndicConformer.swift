@@ -81,8 +81,10 @@ final class IndicConformer {
     guard shape[2] == Int64(tokens.count) else { throw IndicConformerError("The model and its tokens don't match.") }
     var data: UnsafeMutableRawPointer?
     try check(api.GetTensorMutableData(output, &data))
+    // A recording too short for one encoder frame has no data.
+    guard shape[1] > 0, let data else { return "" }
     let count = Int(shape[1] * shape[2])
-    let probabilities = UnsafeBufferPointer(start: data!.assumingMemoryBound(to: Float.self), count: count)
+    let probabilities = UnsafeBufferPointer(start: data.assumingMemoryBound(to: Float.self), count: count)
     return IndicConformerFeatures.decode(logProbabilities: probabilities, frames: Int(shape[1]), tokens: tokens)
   }
 }

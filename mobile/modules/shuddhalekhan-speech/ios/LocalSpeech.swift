@@ -114,15 +114,20 @@ struct IndicConformerModel: Sendable, Equatable {
     }
   }
 
-  /// Reports a download's received bytes as they arrive.
+  /// Reports a download's received bytes every megabyte, so the bridge sees a few hundred events, not thousands.
   private final class DownloadObserver: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let progress: @Sendable (Int64) -> Void
     private var observation: NSKeyValueObservation?
+    private var reported: Int64 = 0  // Written only by KVO, which a task's progress sends one at a time.
 
     init(_ progress: @escaping @Sendable (Int64) -> Void) { self.progress = progress }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-      observation = task.progress.observe(\.completedUnitCount) { [progress] value, _ in progress(value.completedUnitCount) }
+      observation = task.progress.observe(\.completedUnitCount) { [weak self] value, _ in
+        guard let self, value.completedUnitCount - self.reported >= 1 << 20 else { return }
+        self.reported = value.completedUnitCount
+        self.progress(value.completedUnitCount)
+      }
     }
   }
 }
