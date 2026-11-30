@@ -51,7 +51,8 @@ import {
 import { getAuditRuns, getAuditRunDetail, closeDb } from './audit-db';
 import { deliveryOf, openDictationHistory, transcriptionModel, type DictationHistory } from './dictation-history';
 import type { AgentApprovalChoice, AppConfig, AudioDevice, DictationDelivery, InjectResult, McpStatusSnapshot, McpToolPolicyKey, UpdateStatus } from '../types/ipc';
-import type { RecordingResult } from './recording-session';
+import type { DictationDeliveryContext, RecordingResult } from './recording-session';
+import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
 import { createRuntimeReadinessBarrier } from './runtime-readiness';
 import { RuntimeShell } from './runtime-shell';
 import { createRuntimeShellPresenter } from './agent-presentation';
@@ -231,12 +232,14 @@ const recordingSession = new RecordingSession({
       protectedTerms: config.dictionary,
       formatterApiKey: config.dictation.formatter?.processingConsent
         ? getDictationFormatterApiKey(config.dictation.formatter, credentialVault) : null,
+      romanize: romanizesAfterFormatting(config),
     };
   },
   getRecognitionSettings: (intent) => {
     const config = getConfig();
-    return resolveRecognitionSettings(intent === 'agent'
+    const recognition = resolveRecognitionSettings(intent === 'agent'
       ? { ...config, dictation: { ...config.dictation, mode: 'batch' } } : config);
+    return intent === 'dictation' && romanizesAfterFormatting(config) ? { ...recognition, script: 'native' } : recognition;
   },
   getTranscriber: () => getTranscriber(getConfig(), credentialVault),
   captureTarget: () => waylandDelivery?.capture() ?? captureForegroundTarget(),
@@ -258,12 +261,26 @@ const recordingSession = new RecordingSession({
 });
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
+/**
+ * Corrected Dictation formats the Devanagari transcript and romanizes the result, so the formatter's script and
+ * dictionary checks see the words as spoken; its streaming previews stay in Devanagari. Sarvam romanizes on its
+ * server, so its Roman text is formatted as it arrives.
+ */
+function romanizesAfterFormatting(config: AppConfig): boolean {
+  return config.dictation.mode === 'corrected' && config.dictation.formatter?.processingConsent === true
+    && config.transcription.activeProvider !== 'sarvam' && resolveRecognitionSettings(config).script === 'roman';
+}
+
+async function inOutputScript(text: string, delivery: DictationDeliveryContext | null): Promise<string> {
+  return delivery?.romanize ? (await loadRomanizer())(text, delivery.language) : text;
+}
+
 async function routeRecordingResult(result: RecordingResult | null): Promise<void> {
   if (!result?.text || result.signal.aborted) return;
 
   if (result.outcome.kind === 'failed') {
     if (result.intent === 'dictation') {
-      setLastTranscript(result.text, result.targetSnapshot);
+      setLastTranscript(await inOutputScript(result.text, result.dictation), result.targetSnapshot);
       settleLastTranscript('failed');
       runtimeShell.showFailure(result.recordingSessionId,
         'Transcription could not complete. Last Transcript contains the text recognized so far.',
@@ -309,9 +326,11 @@ async function routeRecordingResult(result: RecordingResult | null): Promise<voi
     }
   }
 
+  const rawText = await inOutputScript(result.text, delivery);
+  text = await inOutputScript(text, delivery);
   if (result.signal.aborted) return;
 
-  setLastTranscript(text, result.targetSnapshot, result.text);
+  setLastTranscript(text, result.targetSnapshot, rawText);
 
   const outcome = await deliverTranscript(text, result.targetSnapshot, result.signal, 'recording');
   if (!outcome) return;

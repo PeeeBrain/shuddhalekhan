@@ -313,6 +313,7 @@ describe('main process IPC orchestration', () => {
     removeFillerWords: true,
     language: 'auto',
     task: 'transcribe',
+    script: 'native',
     dictionary: [],
     pasteStrategy: { default: 'ctrl-v', overrides: {} },
     setupChecklistDismissed: true,
@@ -862,7 +863,7 @@ describe('main process IPC orchestration', () => {
       await sessionOptions.onResult({
         text: 'kde words', intent: 'dictation', recordingSessionId: 'kde', targetSnapshot,
         signal: new AbortController().signal, outcome: { kind: 'completed' },
-        dictation: { config: { mode: 'batch', formatter: null }, language: 'auto', protectedTerms: [], formatterApiKey: null },
+        dictation: { config: { mode: 'batch', formatter: null }, language: 'auto', protectedTerms: [], formatterApiKey: null, romanize: false },
       });
 
       expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('kde words');
@@ -926,7 +927,7 @@ describe('main process IPC orchestration', () => {
       dictation: {
         config: { mode: 'corrected', formatter: { baseUrl: 'http://localhost:11434/v1',
           model: 'original-model', apiKeyEnvVar: '', apiKeySource: 'environment', processingConsent: true } },
-        language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret',
+        language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret', romanize: false,
       },
     });
     await formatting;
@@ -1696,6 +1697,40 @@ describe('main process IPC orchestration', () => {
     expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('buy eggs');
     expect(notificationShow).not.toHaveBeenCalled();
     expect(runtimeShellFinish).toHaveBeenCalled();
+  });
+
+  it('formats Roman Corrected Dictation in Devanagari, then inserts it in Roman', async () => {
+    ipcListeners.clear();
+    await import(`../index?test=${Date.now()}-corrected-roman`);
+    applyDictationFormatter.mockResolvedValueOnce({ kind: 'success', text: 'तू कसा आहेस?' });
+    getConfig.mockReturnValue({
+      ...baseConfig,
+      language: 'mr',
+      script: 'roman',
+      dictation: {
+        mode: 'corrected',
+        formatter: {
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          model: 'formatter',
+          apiKeyEnvVar: '',
+          apiKeySource: 'environment',
+          processingConsent: true,
+        },
+      },
+    });
+    // The formatter's script and dictionary checks only work on the words as spoken.
+    expect(sessionOptions.getRecognitionSettings('dictation').script).toBe('native');
+    expect(sessionOptions.getRecognitionSettings('agent').script).toBe('roman');
+
+    await sessionOptions.onResult({
+      text: 'अं तू कसा आहेस',
+      intent: 'dictation',
+      targetSnapshot: defaultTargetSnapshot,
+      recordingSessionId: 'session-corrected-roman',
+    });
+
+    expect(applyDictationFormatter).toHaveBeenCalledWith(expect.objectContaining({ rawText: 'अं तू कसा आहेस' }));
+    expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('tu kasa aahes?');
   });
 
   it('inserts raw text and shows degraded notice when formatting fails', async () => {

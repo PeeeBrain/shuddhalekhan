@@ -40,6 +40,8 @@ export interface DictationDeliveryContext {
   language: string;
   protectedTerms: string[];
   formatterApiKey: string | null;
+  /** Corrected Dictation transcribes Devanagari and romanizes after formatting. */
+  romanize: boolean;
 }
 
 export interface RecordingResult {

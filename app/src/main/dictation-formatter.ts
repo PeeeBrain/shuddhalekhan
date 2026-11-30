@@ -1,5 +1,4 @@
 import { hasControlCharacters } from '@shuddhalekhan/shared/validation';
-import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
 import type { DictationFormatterProfile } from '../types/ipc';
 import { classifyFormatterEndpoint } from '../shared/dictation-runtime';
 
@@ -195,19 +194,11 @@ export async function applyDictationFormatter(
   request: DictationFormatterRequest,
   fetchImpl: FetchLike = fetch,
 ): Promise<DictationFormatterOutcome> {
-  const { profile, rawText, language, apiKey } = request;
-  let { protectedTerms } = request;
+  const { profile, rawText, language, protectedTerms, apiKey } = request;
   const deadlineMs = request.deadlineMs ?? FORMATTER_DEADLINE_MS;
 
   if (rawText.length > FORMATTER_MAX_INPUT_CODE_UNITS) {
     return { kind: 'fallback', rawText, reason: 'oversized-input' };
-  }
-
-  // A Roman transcript can't contain a Devanagari term, so the term's Roman spelling is protected instead.
-  const devanagari = /\p{Script=Devanagari}/u;
-  if (!devanagari.test(rawText) && protectedTerms.some(term => devanagari.test(term))) {
-    const romanize = await loadRomanizer();
-    protectedTerms = protectedTerms.map(term => romanize(term, language));
   }
 
   const controller = new AbortController();

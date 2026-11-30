@@ -68,7 +68,7 @@ describe('RecordingSession', () => {
       getShortcutBinding: intent => DEFAULT_SHORTCUTS[intent].binding,
       getSelectedDeviceId: () => null,
       getRecognitionSettings: () => ({ language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false }),
-      getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'auto', protectedTerms: [], formatterApiKey: null }),
+      getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'auto', protectedTerms: [], formatterApiKey: null, romanize: false }),
       getReadinessError: () => null,
       getTranscriber: () => options.transcriber ?? createTranscriber(({ audio }) => transcribe(audio)),
       captureTarget,
@@ -180,7 +180,7 @@ describe('RecordingSession', () => {
         baseUrl: 'http://localhost:11434/v1', model: 'original', apiKeyEnvVar: '',
         apiKeySource: 'environment' as const, processingConsent: true,
       } },
-      language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret',
+      language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret', romanize: false,
     };
     const onResult = vi.fn();
     session = createSession({
@@ -199,7 +199,7 @@ describe('RecordingSession', () => {
     const result = await ending;
     expect(result?.dictation).toMatchObject({
       config: { formatter: { model: 'original', processingConsent: true } },
-      language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret',
+      language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret', romanize: false,
     });
   });
 
@@ -602,7 +602,7 @@ describe('RecordingSession', () => {
       getSelectedDeviceId: () => null, getRecordingActivationMode: () => 'toggle',
       getShortcutBinding: intent => DEFAULT_SHORTCUTS[intent].binding,
       getRecognitionSettings: () => ({ language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false }),
-      getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'en', protectedTerms: [], formatterApiKey: null }),
+      getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'en', protectedTerms: [], formatterApiKey: null, romanize: false }),
       getReadinessError: () => null, getTranscriber: () => createTranscriber(transcribe),
       captureTarget: () => null, isAgentModeEnabled: () => false, onResult() {}, onError() {},
     });
