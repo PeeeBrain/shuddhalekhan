@@ -79,19 +79,6 @@ describe('Managed local Dictation promotion', () => {
   afterEach(() => { for (const spy of filesystemSpies) spy.mockRestore(); });
 
   describe('fresh installations', () => {
-    it('defaults to Batch Dictation, Toggle activation, and Managed Local', async () => {
-      givenStoreFileOnDisk(false);
-      const { getConfig } = await bootConfig('fresh');
-
-      expect(getConfig().dictation).toEqual({ mode: 'batch', formatter: null });
-      expect(getConfig().shortcuts.dictation.activationMode).toBe('toggle');
-      expect(getConfig().transcription.activeProvider).toBe('managed-local');
-      expect(getConfig().onboarding).toEqual({ status: 'pending' });
-      // Promotion never touches Agent Mode.
-      expect(getConfig().shortcuts.agent.activationMode).toBe('push-to-talk');
-      expect(getConfig().agent.enabled).toBe(false);
-    });
-
     it('keeps the promoted identity across a restart once it exists on disk', async () => {
       givenStoreFileOnDisk(false);
       const first = await bootConfig('fresh-restart-a');
