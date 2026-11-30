@@ -7,8 +7,8 @@ import { installElectronMock, resetElectronMock } from '../../test/electron-mock
  * Promotion fixtures for Managed Local becoming the out-of-the-box default.
  * Proves the distinction between genuinely new installations (promoted
  * Batch/Toggle/Managed Local identity), every class of pre-existing store
- * (never silently re-modeed), factory resets, and saved-mode integrity
- * across startup cycles.
+ * (never silently re-modeed), and saved-mode integrity across startup
+ * cycles. Single-boot fresh-install defaults live in config.test.ts.
  */
 
 const vi = { fn: mock, mock: mock.module };
