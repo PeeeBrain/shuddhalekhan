@@ -5,7 +5,8 @@ import { validSecretHeader, type MobileSettings } from './settings';
 import { dictionaryTerms, googleServiceAccountSchema } from './validation';
 import { languageBase, languageLocale, normalizeLanguage } from './languages';
 import { transcriptionEndpoint, recordingLimits } from './providers';
-import { sarvamLanguageCode } from '@shuddhalekhan/shared/sarvam';
+import { sarvamLanguageCode, sarvamRequestMode } from '@shuddhalekhan/shared/sarvam';
+import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
 
 type SignGoogleJwt = (privateKey: string, input: string) => Promise<string>;
 
@@ -55,7 +56,7 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
     const form = new FormData();
     form.append('file', audio, 'recording.wav');
     form.append('model', settings.transcriptionModel);
-    form.append('mode', settings.sarvamMode);
+    form.append('mode', sarvamRequestMode({ mode: settings.sarvamMode, task: 'transcribe', script: settings.transcriptionScript }));
     if (code) form.append('language_code', code);
     if (settings.transcriptionModel === 'saaras:v4' && terms.length) form.append('keyterms', JSON.stringify(terms));
     const data = await send(form, { 'api-subscription-key': requireKey() });
@@ -80,6 +81,8 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
     const data = await send(form, headers);
     text = parseResponse(z.object({ text: z.string().max(200_000) }), data).text;
   }
+  // Sarvam writes the chosen script itself; everyone else's Devanagari is romanized here.
+  if (provider !== 'sarvam' && settings.transcriptionScript !== 'native') text = (await loadRomanizer())(text);
   return validateTranscript(text);
 }
 

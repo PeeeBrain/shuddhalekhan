@@ -2,6 +2,7 @@ import { providerCredentialKind } from '../shared/transcription-credential';
 import { isValidHttpFieldName } from '@shuddhalekhan/shared/validation';
 import { validateAzureSpeechSettings, validateGoogleCloudSpeechSettings, validateNvidiaSpeechNimSettings, validateWhisperLiveKitSettings, validateLocalWhisperSettings } from '../shared/transcription-validation';
 import { getSarvamSettingsErrors } from '@shuddhalekhan/shared/sarvam';
+import { loadRomanizer, type TranscriptScript } from '@shuddhalekhan/shared/romanize';
 import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
@@ -30,6 +31,7 @@ export interface TranscriptionCapabilities {
 export interface RecognitionSettings {
   language: string;
   task: 'transcribe' | 'translate';
+  script: TranscriptScript;
   dictionary: string[];
   removeFillerWords: boolean;
 }
@@ -64,6 +66,40 @@ export interface Transcriber {
   readonly transportCapabilities?: import('../types/ipc').TranscriptionTransportCapabilities;
   transcribe(request: TranscriptionRequest): Promise<string>;
   startStreaming?(request: StreamingTranscriptionRequest): StreamingTranscriptionSession;
+}
+
+/**
+ * Writes the provider's Devanagari in Latin script when the recording asks for it. Sarvam romanizes itself.
+ * Snapshots keep their order and their committed prefix, which the streaming ledger requires.
+ */
+export function withRomanization(transcriber: Transcriber): Transcriber {
+  const { startStreaming } = transcriber;
+  return {
+    id: transcriber.id,
+    capabilities: transcriber.capabilities,
+    transportCapabilities: transcriber.transportCapabilities,
+    async transcribe(request) {
+      if (request.recognition.script !== 'roman') return transcriber.transcribe(request);
+      const [romanize, text] = await Promise.all([loadRomanizer(), transcriber.transcribe(request)]);
+      return romanize(text);
+    },
+    startStreaming: startStreaming && (request => {
+      if (request.recognition.script !== 'roman') return startStreaming(request);
+      const romanizer = loadRomanizer();
+      const session = startStreaming({ ...request, onSnapshot: snapshot => {
+        void romanizer.then(romanize => {
+          const committed = romanize(snapshot.committed);
+          request.onSnapshot({ ...snapshot, committed,
+            tentative: committed + romanize(snapshot.tentative.slice(snapshot.committed.length)) });
+        });
+      } });
+      return {
+        send: pcm => session.send(pcm),
+        finish: async () => (await romanizer)(await session.finish()),
+        cancel: () => session.cancel(),
+      };
+    }),
+  };
 }
 
 export type TranscriptionFailureCategory =

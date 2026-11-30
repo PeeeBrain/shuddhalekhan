@@ -3,7 +3,7 @@ import type { TranscriptionRequest } from '../transcription';
 import { createSarvamTranscriber } from '../sarvam';
 import { DEFAULT_SARVAM_CONFIG, getSarvamSettingsErrors } from '@shuddhalekhan/shared/sarvam';
 
-const recognition = { language: 'hi', task: 'transcribe', dictionary: ['PhonePe'], removeFillerWords: false } as const;
+const recognition = { language: 'hi', task: 'transcribe', script: 'native', dictionary: ['PhonePe'], removeFillerWords: false } as const;
 const request = (): TranscriptionRequest => ({ audio: new Uint8Array([1, 2, 3]), recognition: { ...recognition, dictionary: [...recognition.dictionary] } });
 
 describe('Sarvam transcription', () => {
@@ -12,8 +12,9 @@ describe('Sarvam transcription', () => {
 
   it('uploads WAV with subscription authentication, BCP-47 language, model, mode, and JSON keyterms', async () => {
     fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ transcript: '  नमस्ते PhonePe  ' }));
-    const transcriber = createSarvamTranscriber({ ...DEFAULT_SARVAM_CONFIG, mode: 'codemix' }, 'secret');
-    expect(await transcriber.transcribe(request())).toBe('नमस्ते PhonePe');
+    const transcriber = createSarvamTranscriber(DEFAULT_SARVAM_CONFIG, 'secret');
+    const input = request();
+    expect(await transcriber.transcribe({ ...input, recognition: { ...input.recognition, script: 'codemix' } })).toBe('नमस्ते PhonePe');
     expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://api.sarvam.ai/speech-to-text');
     const init = fetchSpy.mock.calls[0]?.[1];
     expect(init?.headers).toEqual({ 'api-subscription-key': 'secret' });
@@ -40,10 +41,15 @@ describe('Sarvam transcription', () => {
     if (!(body instanceof FormData)) throw new Error('Expected multipart upload');
     expect(body.has('language_code')).toBe(false);
     expect(body.has('keyterms')).toBe(false);
-    await transcriber.transcribe({ ...input, recognition: { ...input.recognition, task: 'translate' } });
-    const translationBody = fetchSpy.mock.calls[1]?.[1]?.body;
-    if (!(translationBody instanceof FormData)) throw new Error('Expected multipart upload');
-    expect(translationBody.get('mode')).toBe('translate');
+    // Translation replaces the output script, which in turn replaces the saved mode.
+    await transcriber.transcribe({ ...input, recognition: { ...input.recognition, task: 'translate', script: 'roman' } });
+    await transcriber.transcribe({ ...input, recognition: { ...input.recognition, script: 'roman' } });
+    const modes = fetchSpy.mock.calls.slice(1).map((call: Parameters<typeof fetch>) => {
+      const body = call[1]?.body;
+      if (!(body instanceof FormData)) throw new Error('Expected multipart upload');
+      return body.get('mode');
+    });
+    expect(modes).toEqual(['translate', 'translit']);
   });
 
   it('rejects missing credentials and invalid language or excessive keyterms before uploading', async () => {

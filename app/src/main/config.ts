@@ -3,6 +3,7 @@ import { AGENT_CUSTOM_INSTRUCTIONS_LIMIT } from '@shuddhalekhan/shared/agent-pro
 import { DEFAULT_TOOL_POLICY, makeMcpToolPolicyKey, toolApprovalPolicySchema } from '@shuddhalekhan/shared/mcp';
 import { TRANSCRIPTION_PROVIDER_IDS } from '@shuddhalekhan/shared/providers';
 import { DEFAULT_SARVAM_CONFIG, sarvamConfigSchema } from '@shuddhalekhan/shared/sarvam';
+import { TRANSCRIPT_SCRIPTS } from '@shuddhalekhan/shared/romanize';
 import Store from 'electron-store';
 import { app } from 'electron';
 import { join } from 'path';
@@ -78,6 +79,7 @@ const store = new Store<StoreConfig>({
     removeFillerWords: true,
     language: 'auto',
     task: 'transcribe',
+    script: 'native',
     dictionary: [],
     pasteStrategy: {
       default: 'ctrl-v',
@@ -147,6 +149,19 @@ function maybeMigrateLegacyConfig(): void {
 }
 
 maybeMigrateLegacyConfig();
+
+// Sarvam's translit and codemix modes became the provider-agnostic output script. Runs before the provider
+// normalization below, which would reset a mode it no longer recognizes.
+function maybeMigrateSarvamScript(): void {
+  const transcription = store.get('transcription');
+  const mode: unknown = transcription?.providers?.sarvam?.mode;
+  if (mode !== 'translit' && mode !== 'codemix') return;
+  if (transcription.activeProvider === 'sarvam') store.set('script', mode === 'translit' ? 'roman' : 'codemix');
+  const { providers } = transcription;
+  store.set('transcription', { ...transcription, providers: { ...providers, sarvam: { ...providers.sarvam, mode: 'transcribe' } } });
+}
+
+maybeMigrateSarvamScript();
 
 function maybeMigrateTranscriptionConfig(): void {
   if (store.get('transcriptionMigrated')) return;
@@ -304,6 +319,7 @@ export function getConfig(): AppConfig {
     removeFillerWords: store.get('removeFillerWords'),
     language: store.get('language') ?? 'auto',
     task: store.get('task') ?? 'transcribe',
+    script: TRANSCRIPT_SCRIPTS.find(script => script === store.get('script')) ?? 'native',
     dictionary: store.get('dictionary') ?? [],
     pasteStrategy: store.get('pasteStrategy') ?? { default: 'ctrl-v', overrides: {} },
     waylandBestEffortInsertion: store.get('waylandBestEffortInsertion') === true,
@@ -351,7 +367,7 @@ export function patchTranscriptionConfig(value: unknown): AppConfig {
   // electron-store's object overload commits the validated transition in one write.
   store.set({
     transcription: next.transcription, managedLocal: next.managedLocal,
-    language: next.language, task: next.task, dictionary: next.dictionary,
+    language: next.language, task: next.task, script: next.script, dictionary: next.dictionary,
     removeFillerWords: next.removeFillerWords, dictation: next.dictation, shortcuts: next.shortcuts,
   });
   return getConfig();

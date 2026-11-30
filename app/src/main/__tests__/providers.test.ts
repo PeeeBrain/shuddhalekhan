@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import {
   buildOpenAiEndpoint,
   validateProviderReadiness,
+  withRomanization,
+  type RecognitionSettings,
+  type StreamingTranscriptSnapshot,
+  type StreamingTranscriptionRequest,
 } from '../transcription';
+import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
 import {
   validateAzureSpeechSettings,
   validateCustomOpenAiSettings,
@@ -11,7 +16,7 @@ import {
 } from '../../shared/transcription-validation';
 import type { AppConfig } from '../../types/ipc';
 import { installElectronMock, resetElectronMock } from '../../test/electron-mock';
-import { getTranscriptionDictionaryError, resolveRecognitionSettings } from '../../shared/transcription-features';
+import { getTranscriptionDictionaryError, normalizeTranscriptionTransition, resolveRecognitionSettings, resolveTranscriptionFeatures } from '../../shared/transcription-features';
 
 const vi = { fn: mock };
 
@@ -45,7 +50,7 @@ const BASE_CONFIG: AppConfig = {
   selectedDeviceId: null,
   removeFillerWords: true,
   language: 'auto',
-  task: 'transcribe',
+  task: 'transcribe', script: 'native',
   dictionary: [],
   pasteStrategy: { default: 'ctrl-v', overrides: {} },
   recordingSounds: true,
@@ -154,7 +159,7 @@ describe('OpenAI transcriber provider', () => {
 
     const result = await transcriber.transcribe({
       audio: new Uint8Array([1, 2, 3]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     });
 
     expect(result).toBe('transcribed from openai');
@@ -177,7 +182,7 @@ describe('OpenAI transcriber provider', () => {
 
     await expect(transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({
       category: 'authentication',
       message: expect.stringContaining('API key'),
@@ -198,7 +203,7 @@ describe('OpenAI transcriber provider', () => {
 
     const error = await transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     }).catch((e) => e);
 
     expect(error).toMatchObject({ category: 'authentication', status: 401 });
@@ -218,7 +223,7 @@ describe('OpenAI transcriber provider', () => {
 
     await transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     });
 
     const body = fetchMock.mock.calls[0]?.[1]?.body as FormData;
@@ -233,7 +238,7 @@ describe('OpenAI transcriber provider', () => {
       providers: { ...BASE_CONFIG.transcription.providers, openai: { ...BASE_CONFIG.transcription.providers.openai,
         model: 'gpt-4o-transcribe-diarize' } } } };
     const transcriber = getTranscriber(config, createVault({ 'openai-api-key': 'test' }));
-    const recognition = { language: 'en', task: 'transcribe' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: false };
+    const recognition = { language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: false };
     await transcriber.transcribe({ audio: new Uint8Array([1]), recognition });
     const body = fetchMock.mock.calls[0]?.[1]?.body as FormData;
     expect(body.get('prompt')).toBeNull();
@@ -255,7 +260,7 @@ describe('OpenAI transcriber provider', () => {
 
     await transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'mr', task: 'translate', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'mr', task: 'translate', script: 'native', dictionary: [], removeFillerWords: false },
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -296,7 +301,7 @@ describe('Custom OpenAI transcriber provider', () => {
 
     const result = await transcriber.transcribe({
       audio: new Uint8Array([1, 2, 3]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     });
 
     expect(result).toBe('custom transcription');
@@ -335,7 +340,7 @@ describe('Custom OpenAI transcriber provider', () => {
 
     await transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -369,7 +374,7 @@ describe('Custom OpenAI transcriber provider', () => {
 
     await transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -397,7 +402,7 @@ describe('Custom OpenAI transcriber provider', () => {
 
     await expect(transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({ category: 'authentication' });
   });
 
@@ -418,7 +423,7 @@ describe('Custom OpenAI transcriber provider', () => {
 
     await expect(transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({ category: 'endpoint' });
   });
 });
@@ -460,7 +465,7 @@ describe('Microsoft Azure Speech provider', () => {
       audio: new Uint8Array([1, 2, 3]),
       recognition: {
         language: 'hi',
-        task: 'transcribe',
+        task: 'transcribe', script: 'native',
         dictionary: ['Shuddhalekhan', 'Contoso'],
         removeFillerWords: false,
       },
@@ -496,7 +501,7 @@ describe('Microsoft Azure Speech provider', () => {
 
     await transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     });
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
@@ -513,7 +518,7 @@ describe('Microsoft Azure Speech provider', () => {
 
     await expect(transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'en', task: 'translate', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'en', task: 'translate', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({ category: 'model', message: expect.stringContaining('not supported') });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -524,7 +529,7 @@ describe('Microsoft Azure Speech provider', () => {
     const transcriber = getTranscriber(azureConfig(), createVault({ 'azure-speech-key': 'key' }));
     const request = {
       audio: new Uint8Array([1]),
-      recognition: { language: 'en', task: 'transcribe' as const, dictionary: [], removeFillerWords: false },
+      recognition: { language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: [], removeFillerWords: false },
     };
 
     for (const [status, category] of [[401, 'authentication'], [429, 'rate-limit'], [404, 'endpoint']] as const) {
@@ -566,7 +571,7 @@ describe('getTranscriber pins one recording to its starting settings', () => {
     globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ text: 'ok' }) }) as Response) as unknown as typeof fetch;
   });
   afterEach(() => { globalThis.fetch = realFetch; });
-  const recognition = { language: 'auto', task: 'transcribe' as const, dictionary: [], removeFillerWords: false };
+  const recognition = { language: 'auto', task: 'transcribe' as const, script: 'native' as const, dictionary: [], removeFillerWords: false };
 
   it('keeps the credential resolved at start when the saved key changes mid-recording', async () => {
     const { getTranscriber } = await import('../providers');
@@ -753,5 +758,62 @@ describe('provider capabilities', () => {
       configWithDictionary,
       createVault({ 'whisper-live-kit-bearer': 'secret' }),
     )).toEqual([]);
+  });
+});
+
+describe('output script', () => {
+  const recognition: RecognitionSettings = { language: 'mr', task: 'transcribe', script: 'roman', dictionary: [], removeFillerWords: false };
+
+  it('writes Devanagari in casual Latin spelling and leaves other text alone', async () => {
+    const romanize = await loadRomanizer();
+    expect(romanize('तू कसा आहेस?')).toBe('tu kasa aahes?');
+    expect(romanize('उद्या ३ वाजता meeting आहे।')).toBe('udya 3 vajta meeting ahe.');
+    expect(romanize('क्षमा ज्ञान ज़रूर')).toBe('kshama dnyan zarur');
+    expect(romanize('Call PhonePe at 5')).toBe('Call PhonePe at 5');
+  });
+
+  it('romanizes a non-Sarvam batch transcript only when the recording asks for Roman', async () => {
+    globalThis.fetch = vi.fn(async () => Response.json({ text: 'तू कसा आहेस' })) as unknown as typeof fetch;
+    const { getTranscriber } = await import('../providers');
+    const transcriber = getTranscriber(BASE_CONFIG, createVault({ 'openai-api-key': 'sk-test' }));
+    const audio = new Uint8Array([1]);
+    expect(await transcriber.transcribe({ audio, recognition })).toBe('tu kasa aahes');
+    expect(await transcriber.transcribe({ audio, recognition: { ...recognition, script: 'native' } })).toBe('तू कसा आहेस');
+  });
+
+  it('keeps streaming previews ordered and their committed text a prefix, even mid-word', async () => {
+    let emit: ((snapshot: StreamingTranscriptSnapshot) => void) | undefined;
+    const previews: StreamingTranscriptSnapshot[] = [];
+    const streaming = withRomanization({
+      id: 'whisper-live-kit',
+      capabilities: { maxDurationSeconds: null },
+      transcribe: async () => '',
+      startStreaming(request: StreamingTranscriptionRequest) {
+        emit = request.onSnapshot;
+        return { send: async () => {}, finish: async () => 'तू कसा आहेस', cancel() {} };
+      },
+    });
+    const session = streaming.startStreaming?.({ recognition, onSnapshot: snapshot => previews.push(snapshot) });
+    emit?.({ sequence: 1, committed: '', tentative: 'तू' });
+    // "मी" alone is spelled "me"; romanizing the whole tentative text would break the committed prefix.
+    emit?.({ sequence: 2, committed: 'तू कसा मी', tentative: 'तू कसा मीठ' });
+    expect(await session?.finish()).toBe('tu kasa aahes');
+    expect(previews.map(({ sequence }) => sequence)).toEqual([1, 2]);
+    for (const { committed, tentative } of previews) expect(tentative.startsWith(committed)).toBe(true);
+    expect(previews[1]?.committed).toBe('tu kasa me');
+  });
+
+  it('offers code-mixed text only where Sarvam writes it', () => {
+    const sarvam: AppConfig = { ...BASE_CONFIG, script: 'codemix',
+      transcription: { ...BASE_CONFIG.transcription, activeProvider: 'sarvam' } };
+    expect(resolveRecognitionSettings(sarvam).script).toBe('codemix');
+    const switched = normalizeTranscriptionTransition(sarvam, { transcription: BASE_CONFIG.transcription });
+    expect(switched.script).toBe('roman');
+    expect(resolveRecognitionSettings({ ...BASE_CONFIG, script: 'codemix' }).script).toBe('roman');
+    // Sarvam transliterates instead of running verbatim, so filler cleanup applies again.
+    const verbatim: AppConfig = { ...sarvam, script: 'roman', transcription: { ...sarvam.transcription,
+      providers: { ...sarvam.transcription.providers, sarvam: { model: 'saaras:v4', mode: 'verbatim' } } } };
+    expect(resolveTranscriptionFeatures(verbatim).cleanup).toBe(true);
+    expect(resolveTranscriptionFeatures({ ...verbatim, script: 'native' }).cleanup).toBe(false);
   });
 });

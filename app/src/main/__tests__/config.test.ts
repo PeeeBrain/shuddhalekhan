@@ -365,10 +365,25 @@ describe('config store', () => {
     const { getConfig, setConfig } = await import(`../config?test=${Date.now()}-sarvam-retention`);
     const transcription = getConfig().transcription;
     expect(transcription.providers.sarvam).toEqual({ model: 'saaras:v4', mode: 'transcribe' });
-    setConfig('transcription', { ...transcription, activeProvider: 'sarvam', providers: { ...transcription.providers, sarvam: { model: 'saaras:v3', mode: 'codemix' } } });
+    setConfig('transcription', { ...transcription, activeProvider: 'sarvam', providers: { ...transcription.providers, sarvam: { model: 'saaras:v3', mode: 'verbatim' } } });
     setConfig('whisperUrl', 'http://localhost:9000/inference');
     expect(getConfig().transcription.activeProvider).toBe('sarvam');
-    expect(getConfig().transcription.providers.sarvam).toEqual({ model: 'saaras:v3', mode: 'codemix' });
+    expect(getConfig().transcription.providers.sarvam).toEqual({ model: 'saaras:v3', mode: 'verbatim' });
+  });
+
+  it('moves a saved Sarvam translit or codemix mode to the output script without losing the Sarvam model', async () => {
+    givenExistingStoreFile();
+    storeData.set('transcription', { activeProvider: 'sarvam', providers: { sarvam: { model: 'saaras:v3', mode: 'translit' } } });
+    const active = (await import(`../config?test=${Date.now()}-sarvam-script`)).getConfig();
+    expect(active.script).toBe('roman');
+    expect(active.transcription.providers.sarvam).toEqual({ model: 'saaras:v3', mode: 'transcribe' });
+
+    // An inactive Sarvam mode never changed other providers' output, so it must not start now.
+    storeData.clear();
+    storeData.set('transcription', { activeProvider: 'openai', providers: { sarvam: { model: 'saaras:v3', mode: 'codemix' } } });
+    const inactive = (await import(`../config?test=${Date.now()}-sarvam-script-inactive`)).getConfig();
+    expect(inactive.script).toBe('native');
+    expect(inactive.transcription.providers.sarvam).toEqual({ model: 'saaras:v3', mode: 'transcribe' });
   });
 
   it('retains inactive Microsoft Azure Speech configuration', async () => {

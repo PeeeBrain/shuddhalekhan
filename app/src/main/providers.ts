@@ -9,6 +9,7 @@ import {
   isValidHttpFieldName,
   type Transcriber,
   TranscriptionFailure,
+  withRomanization,
 } from './transcription';
 import { createLocalWhisperCppTranscriber } from './whisper';
 import { createAzureSpeechTranscriber } from './azure-speech';
@@ -24,11 +25,12 @@ type CredentialReader = { read: (id: string) => string | null };
  * Resolves provider settings and saved credentials now, so a recording keeps
  * the provider it began with even if Settings change before it finishes.
  */
-export function getTranscriber(
-  config: AppConfig,
-  vault: CredentialReader,
-): Transcriber {
-  config = structuredClone(config);
+export function getTranscriber(config: AppConfig, vault: CredentialReader): Transcriber {
+  const transcriber = createTranscriber(structuredClone(config), vault);
+  return transcriber.id === 'sarvam' ? transcriber : withRomanization(transcriber);
+}
+
+function createTranscriber(config: AppConfig, vault: CredentialReader): Transcriber {
   const provider = config.transcription.activeProvider;
 
   if (provider === 'managed-local') return managedLocalTranscriber.forRecording();

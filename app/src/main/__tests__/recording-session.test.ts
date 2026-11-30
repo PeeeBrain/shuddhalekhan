@@ -67,7 +67,7 @@ describe('RecordingSession', () => {
       getRecordingActivationMode,
       getShortcutBinding: intent => DEFAULT_SHORTCUTS[intent].binding,
       getSelectedDeviceId: () => null,
-      getRecognitionSettings: () => ({ language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false }),
+      getRecognitionSettings: () => ({ language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false }),
       getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'auto', protectedTerms: [], formatterApiKey: null }),
       getReadinessError: () => null,
       getTranscriber: () => options.transcriber ?? createTranscriber(({ audio }) => transcribe(audio)),
@@ -130,7 +130,7 @@ describe('RecordingSession', () => {
     try {
       session = createSession({
         transcriber: createSarvamTranscriber({ model: 'saaras:v4', mode: 'verbatim' }, 'key'),
-        getRecognitionSettings: () => ({ language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: true }),
+        getRecognitionSettings: () => ({ language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: true }),
       });
       session.begin();
       const result = await session.complete(new Uint8Array(64));
@@ -267,7 +267,7 @@ describe('RecordingSession', () => {
         },
       },
       captureTarget: () => null, getRecordingActivationMode: () => 'push-to-talk',
-      getRecognitionSettings: () => ({ language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: true }),
+      getRecognitionSettings: () => ({ language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: true }),
       keyboardHook: { start: keyboardStart, stop: keyboardStop }, isAgentModeEnabled, onResult,
     });
     expect(session.begin(intent, 'preview')).toBe(true);
@@ -330,7 +330,7 @@ describe('RecordingSession', () => {
       },
       transcribe: vi.fn(async () => 'provider text'),
     };
-    const recognition = { language: 'mr', task: 'translate' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: true };
+    const recognition = { language: 'mr', task: 'translate' as const, script: 'native' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: true };
     session = createSession({
       runtimeShell: audioStream,
       transcriber: providerTranscriber,
@@ -352,7 +352,7 @@ describe('RecordingSession', () => {
       audio: expect.any(Uint8Array),
       recognition: {
         language: 'mr',
-        task: 'translate',
+        task: 'translate', script: 'native',
         dictionary: ['Shuddhalekhan'],
         removeFillerWords: true,
       },
@@ -601,7 +601,7 @@ describe('RecordingSession', () => {
       keyboardHook: { start: vi.fn(), stop: vi.fn(), recordingEndedExternally: vi.fn() },
       getSelectedDeviceId: () => null, getRecordingActivationMode: () => 'toggle',
       getShortcutBinding: intent => DEFAULT_SHORTCUTS[intent].binding,
-      getRecognitionSettings: () => ({ language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: false }),
+      getRecognitionSettings: () => ({ language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false }),
       getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'en', protectedTerms: [], formatterApiKey: null }),
       getReadinessError: () => null, getTranscriber: () => createTranscriber(transcribe),
       captureTarget: () => null, isAgentModeEnabled: () => false, onResult() {}, onError() {},

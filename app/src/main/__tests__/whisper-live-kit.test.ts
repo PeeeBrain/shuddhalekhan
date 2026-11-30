@@ -82,7 +82,7 @@ describe('WhisperLiveKit endpoint contract', () => {
       audio: new Uint8Array([1, 2, 3]),
       recognition: {
         language: 'auto',
-        task: 'transcribe',
+        task: 'transcribe', script: 'native',
         dictionary: [],
         removeFillerWords: false,
       },
@@ -112,14 +112,14 @@ describe('WhisperLiveKit endpoint contract', () => {
     expect(transcriber.capabilities.maxDurationSeconds).toBeNull();
     await expect(transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'en', task: 'translate', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'en', task: 'translate', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({
       category: 'model',
       message: 'WhisperLiveKit batch transcription does not support translation.',
     });
     await expect(transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'en', task: 'transcribe', dictionary: ['Shuddhalekhan'], removeFillerWords: false },
+      recognition: { language: 'en', task: 'transcribe', script: 'native', dictionary: ['Shuddhalekhan'], removeFillerWords: false },
     })).resolves.toBe('Shuddhalekhan');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
@@ -135,7 +135,7 @@ describe('WhisperLiveKit endpoint contract', () => {
     );
     const request = {
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe' as const, dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe' as const, script: 'native' as const, dictionary: [], removeFillerWords: false },
     };
 
     await expect(transcriber.transcribe(request)).rejects.toMatchObject({
@@ -173,7 +173,7 @@ describe('WhisperLiveKit endpoint contract', () => {
     const controller = new AbortController();
     const pending = transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
       signal: controller.signal,
     });
     controller.abort();
@@ -194,7 +194,7 @@ describe('WhisperLiveKit endpoint contract', () => {
 
     await expect(transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({
       category: 'network',
       message: 'WhisperLiveKit transcription timed out. Try again.',
@@ -206,7 +206,7 @@ describe('WhisperLiveKit endpoint contract', () => {
     const socket = new FakeSocket();
     const session = createWhisperLiveKitStreamingSession(
       { baseUrl: 'http://127.0.0.1:8000', auth: 'none' }, null,
-      { recognition: { language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: false }, onSnapshot() {} },
+      { recognition: { language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false }, onSnapshot() {} },
       { webSocketFactory: () => socket as unknown as NodeWebSocket },
     );
     const finishing = session.finish();
@@ -237,7 +237,7 @@ describe('WhisperLiveKit endpoint contract', () => {
       {
         recognition: {
           language: 'en',
-          task: 'transcribe',
+          task: 'transcribe', script: 'native',
           dictionary: [],
           removeFillerWords: false,
         },
@@ -305,7 +305,7 @@ describe('WhisperLiveKit endpoint contract', () => {
       { baseUrl: 'http://127.0.0.1:8000', auth: 'none' },
       null,
       {
-        recognition: { language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: true },
+        recognition: { language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: true },
         onSnapshot: () => {},
       },
       { webSocketFactory: () => socket as unknown as NodeWebSocket, handshakeTimeoutMs: 100, stalledAudioTimeoutMs: 100, flushTimeoutMs: 100 },
@@ -336,7 +336,7 @@ describe('WhisperLiveKit endpoint contract', () => {
       {
         recognition: {
           language: 'en',
-          task: 'transcribe',
+          task: 'transcribe', script: 'native',
           dictionary: [],
           removeFillerWords: false,
         },
@@ -380,7 +380,7 @@ describe('WhisperLiveKit endpoint contract', () => {
       null,
       {
         recognition: {
-          language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false,
+          language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false,
         },
         onSnapshot: () => undefined,
       },
@@ -401,7 +401,7 @@ describe('WhisperLiveKit endpoint contract', () => {
       null,
       {
         recognition: {
-          language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false,
+          language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false,
         },
         onSnapshot: () => undefined,
       },

@@ -33,7 +33,7 @@ class Process extends EventEmitter {
 }
 
 const request = { audio: new Uint8Array([1, 2]), recognition: {
-  language: 'auto', task: 'transcribe' as const, dictionary: [], removeFillerWords: false,
+  language: 'auto', task: 'transcribe' as const, script: 'native' as const, dictionary: [], removeFillerWords: false,
 } };
 
 const failuresPath = join(tmpdir(), `shuddhalekhan-gpu-failures-${process.pid}.json`);

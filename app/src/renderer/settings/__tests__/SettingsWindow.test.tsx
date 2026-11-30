@@ -55,7 +55,7 @@ function baseConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     selectedDeviceId: AUDIO_DEVICES_PLACEHOLDER,
     removeFillerWords: true,
     language: 'auto',
-    task: 'transcribe',
+    task: 'transcribe', script: 'native',
     dictionary: [],
     pasteStrategy: { default: 'ctrl-v', overrides: {} },
     recordingSounds: true,
@@ -1203,8 +1203,25 @@ describe('Settings section reachability', () => {
     });
   }
 
+  it('offers code-mixed output only with Sarvam and says so when a provider switch turns it into Roman', async () => {
+    const { settingsIpc } = renderSettings({ config: sarvamConfig() });
+    await waitForLoaded();
+    fireEvent.click(screen.getByRole('combobox', { name: 'Output script' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Code-mixed' }));
+    await waitFor(() => expect(settingsIpc.patchTranscriptionConfig).toHaveBeenCalledWith({ script: 'codemix' }));
+    // The script replaces Sarvam's own mode, so the mode picker would only lie.
+    expect(screen.queryByRole('combobox', { name: 'Output mode' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Provider' }));
+    fireEvent.click(await screen.findByRole('option', { name: /^OpenAI/ }));
+    expect(await screen.findByText(/Output script is now Roman because .+ doesn't write code-mixed text\./)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Output script' })).toHaveTextContent('Roman (Latin letters)');
+    fireEvent.click(screen.getByRole('combobox', { name: 'Output script' }));
+    expect(screen.queryByRole('option', { name: 'Code-mixed' })).toBeNull();
+  });
+
   it('replaces the Sarvam output mode for translation and flags unsupported languages without overwriting them', async () => {
-    const { settingsIpc } = renderSettings({ config: sarvamConfig({ task: 'translate', language: 'fr' }) });
+    const { settingsIpc } = renderSettings({ config: sarvamConfig({ task: 'translate', script: 'native', language: 'fr' }) });
     await waitForLoaded();
 
     expect(screen.queryByRole('combobox', { name: 'Output mode' })).toBeNull();

@@ -1,12 +1,24 @@
 import { z } from 'zod';
+import type { TranscriptScript } from './romanize';
 
 export const SARVAM_MODELS = ['saaras:v4', 'saaras:v3'] as const;
-export const SARVAM_MODES = ['transcribe', 'verbatim', 'translit', 'codemix'] as const;
+export const SARVAM_MODES = ['transcribe', 'verbatim'] as const;
 export const sarvamConfigSchema = z.object({
   model: z.enum(SARVAM_MODELS),
   mode: z.enum(SARVAM_MODES),
 });
 export const DEFAULT_SARVAM_CONFIG = sarvamConfigSchema.parse({ model: 'saaras:v4', mode: 'transcribe' });
+
+/** Sarvam writes Latin and code-mixed scripts itself, and translation replaces both. */
+export function sarvamRequestMode({ mode, task, script }: {
+  mode: z.infer<typeof sarvamConfigSchema>['mode'];
+  task: 'transcribe' | 'translate';
+  script: TranscriptScript;
+}): 'transcribe' | 'verbatim' | 'translit' | 'codemix' | 'translate' {
+  if (task === 'translate') return 'translate';
+  if (script === 'roman') return 'translit';
+  return script === 'codemix' ? 'codemix' : mode;
+}
 
 export const SARVAM_LANGUAGES = [
   { value: 'auto', label: 'Auto-detect' },

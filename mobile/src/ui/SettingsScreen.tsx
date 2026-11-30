@@ -316,9 +316,8 @@ function RecordingSounds({ unavailable }: { unavailable: boolean }) {
 
 const localLanguages = [{ value: '', label: 'Auto-detect' }, ...parakeetLanguages];
 const remoteLanguages = [{ value: '', label: 'Auto-detect' }, ...speechLanguages];
-const sarvamModes: Record<(typeof SARVAM_MODES)[number], string> = {
-  transcribe: 'Transcribe', verbatim: 'Verbatim', translit: 'Transliterate', codemix: 'Code-mixed',
-};
+const sarvamModes: Record<(typeof SARVAM_MODES)[number], string> = { transcribe: 'Transcribe', verbatim: 'Verbatim' };
+const scripts = [{ value: 'native', label: 'Native script' }, { value: 'roman', label: 'Roman' }, { value: 'codemix', label: 'Code-mixed' }];
 const transcriptionAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'header', label: 'Custom header' }];
 const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'api-key', label: 'api-key header' }];
 const reasoning = ['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'].map(value => ({ value, label: value === 'default' ? 'Provider default' : value }));
@@ -350,8 +349,10 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
         {provider === 'sarvam' ? (
           <>
             <Choice label="Model" value={draft.transcriptionModel} options={SARVAM_MODELS.map(value => ({ value, label: value }))} onChange={v => set('transcriptionModel', v)} />
-            <Choice label="Mode" value={draft.sarvamMode} options={SARVAM_MODES.map(value => ({ value, label: sarvamModes[value] }))}
-              onChange={v => set('sarvamMode', v as MobileSettings['sarvamMode'])} />
+            {draft.transcriptionScript === 'native' ? (
+              <Choice label="Mode" value={draft.sarvamMode} options={SARVAM_MODES.map(value => ({ value, label: sarvamModes[value] }))}
+                onChange={v => set('sarvamMode', v as MobileSettings['sarvamMode'])} />
+            ) : null}
           </>
         ) : provider !== 'azure-speech' && provider !== 'local-whisper-cpp' ? (
           <Field label="Model" value={draft.transcriptionModel} onChange={v => set('transcriptionModel', v)} placeholder={preset?.model || 'Optional'} />
@@ -365,8 +366,10 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
           <Field label="Service account JSON" value={draft.googleServiceAccount} onChange={v => set('googleServiceAccount', v)} multiline />
         </Section>
       ) : null}
-      <Section footer={<Text>Regional variants help Azure, Google, and NVIDIA. Others receive the base language.</Text>}>
+      <Section footer={<Text>Regional variants help Azure, Google, and NVIDIA. Others receive the base language. Roman writes Hindi and Marathi in Latin letters, such as “tu kasa aahes”, for Dictation and Agent Mode.</Text>}>
         <Choice label="Language" long value={draft.language} options={provider === 'google-cloud-speech-v2' ? speechLanguages : remoteLanguages} onChange={v => set('language', v)} />
+        <Choice label="Output Script" value={draft.transcriptionScript} options={provider === 'sarvam' ? scripts : scripts.slice(0, 2)}
+          onChange={v => set('transcriptionScript', v as MobileSettings['transcriptionScript'])} />
         {provider === 'nvidia-speech-nim' ? (
           <>
             <Toggle label="Automatic Language" isOn={draft.nimAutoLanguage} onIsOnChange={v => set('nimAutoLanguage', v)} />

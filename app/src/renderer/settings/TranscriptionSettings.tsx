@@ -60,7 +60,9 @@ import {
   SARVAM_MODELS,
   SARVAM_MODES,
   sarvamLanguageCode,
+  sarvamRequestMode,
 } from '@shuddhalekhan/shared/sarvam';
+import type { TranscriptScript } from '@shuddhalekhan/shared/romanize';
 import { getTranscriptionDictionaryError, resolveTranscriptionFeatures } from '../../shared/transcription-features';
 
 type TestState = 'idle' | 'checking' | 'success' | 'failed';
@@ -86,6 +88,7 @@ const FIELD_ID_CUSTOM_MODEL = 'custom-model';
 const FIELD_ID_WHISPER_LIVE_KIT_BASE_URL = 'whisper-live-kit-base-url';
 const FIELD_ID_NVIDIA_HEADER_NAME = 'nvidia-header-name';
 const FIELD_ID_TASK = 'task';
+const FIELD_ID_SCRIPT = 'script';
 const FIELD_ID_LANGUAGE = 'language';
 const FIELD_ID_FILER = 'filler-words';
 const FIELD_ID_DICTIONARY = 'dictionary';
@@ -221,8 +224,12 @@ const SARVAM_MODEL_LABELS: Record<SarvamConfig['model'], string> = {
 const SARVAM_MODE_COPY: Record<SarvamConfig['mode'], { label: string; description: string }> = {
   transcribe: { label: 'Transcribe', description: 'Text in the spoken language\'s native script, with punctuation and numbers formatted.' },
   verbatim: { label: 'Verbatim', description: 'Word-for-word text with filler words and spoken numbers kept as said.' },
-  translit: { label: 'Transliterate', description: 'Romanized text: the spoken language written in Latin script.' },
-  codemix: { label: 'Code-mixed', description: 'English words in Latin script, Indian-language words in their native script.' },
+};
+
+const SCRIPT_LABELS: Record<TranscriptScript, string> = {
+  native: 'Native script',
+  roman: 'Roman (Latin letters)',
+  codemix: 'Code-mixed',
 };
 
 const AUTH_OPTIONS: Array<{ value: string; label: string }> = [
@@ -272,6 +279,7 @@ export function TranscriptionSettings({
   const cleanupErrorId = useId();
   const modeErrorId = useId();
   const taskErrorId = useId();
+  const scriptErrorId = useId();
   const languageErrorId = useId();
 
   useEffect(() => {
@@ -293,7 +301,8 @@ export function TranscriptionSettings({
   const correctedError = getDictationConfigError({ mode: 'corrected', formatter });
 
   const sarvam = config.transcription.providers.sarvam;
-  const sarvamVerbatim = provider === 'sarvam' && sarvam.mode === 'verbatim' && config.task === 'transcribe';
+  const sarvamVerbatim = provider === 'sarvam'
+    && sarvamRequestMode({ mode: sarvam.mode, task: config.task, script: config.script }) === 'verbatim';
   const { language: languageSupport } = features;
   const languageOptions = languageSupport.kind === 'fixed'
     ? []
@@ -507,6 +516,22 @@ export function TranscriptionSettings({
             onChange={(value) => void transition({ task: value as AppConfig['task'] }, FIELD_ID_TASK)}
           />
         ) : null}
+        {config.task === 'transcribe' ? (
+          <SelectRow
+            label="Output script"
+            value={config.script}
+            options={features.scripts.map((script) => ({ value: script, label: SCRIPT_LABELS[script] }))}
+            description={config.script === 'codemix'
+              ? 'English words in Latin letters, Indian-language words in their native script. Applies to Dictation and Agent Mode.'
+              : config.script === 'roman'
+                ? `Hindi and Marathi in everyday Latin spelling, such as "tu kasa aahes". ${provider === 'sarvam'
+                  ? 'Sarvam writes it.' : 'Shuddhalekhan converts the text on this device.'} Applies to Dictation and Agent Mode.`
+                : 'Text in the spoken language\'s own script, such as Devanagari for Hindi and Marathi.'}
+            errorId={scriptErrorId}
+            error={fieldErrors[FIELD_ID_SCRIPT]}
+            onChange={(value) => void transition({ script: value as TranscriptScript }, FIELD_ID_SCRIPT)}
+          />
+        ) : null}
         {languageSupport.kind === 'fixed' ? (
           <ReadOnlyRow
             label="Spoken language"
@@ -582,6 +607,7 @@ function describeNormalization(requested: AppConfig, saved: AppConfig): string |
   const engine = providerLabel(saved.transcription.activeProvider);
   const notes: string[] = [];
   if (requested.task !== saved.task) notes.push(`Task is now Transcribe because ${engine} doesn't translate.`);
+  if (requested.script !== saved.script) notes.push(`Output script is now Roman because ${engine} doesn't write code-mixed text.`);
   if (requested.language !== saved.language) {
     notes.push(`Spoken language is now ${languageLabel(saved.language)} because ${engine} doesn't support ${languageLabel(requested.language)}.`);
   }
@@ -1226,7 +1252,7 @@ function SarvamSection({ config, persistence, settingsIpc, transition }: Props &
         error={fieldErrors['sarvam-model']}
         onChange={(value) => save({ ...sarvam, model: value as SarvamConfig['model'] }, 'sarvam-model')}
       />
-      {config.task === 'transcribe' ? (
+      {config.task === 'transcribe' && config.script === 'native' ? (
         <SelectRow
           label="Output mode"
           value={sarvam.mode}
@@ -1238,7 +1264,9 @@ function SarvamSection({ config, persistence, settingsIpc, transition }: Props &
         />
       ) : (
         <p role="note" className="border-b border-border/50 py-3.5 last:border-b-0 text-xs text-muted-foreground">
-          Task is set to translate, so Sarvam returns English text. Set Task to transcribe to choose an output mode.
+          {config.task === 'translate'
+            ? 'Task is set to translate, so Sarvam returns English text. Set Task to transcribe to choose an output mode.'
+            : `Sarvam writes ${config.script === 'roman' ? 'Roman' : 'code-mixed'} text for the Output script. Set it to Native script to choose an output mode.`}
         </p>
       )}
       <div className="border-b border-border/50 py-3.5 last:border-b-0">

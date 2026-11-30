@@ -66,7 +66,7 @@ describe('managed local runtime supervision', () => {
       replacement.emit('message', { kind: 'ready' });
       await startup;
       expect(await transcriber.transcribe({ audio: new Uint8Array([1]), recognition: {
-        language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: false,
+        language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false,
       } })).toBe('hello world');
     } finally { await transcriber.shutdown(); }
   });
@@ -82,7 +82,7 @@ describe('managed local runtime supervision', () => {
     });
     const transcriber = createManagedLocalTranscriber({ getModelPath: async () => 'model', startProcess });
     const request = { audio: new Uint8Array([1]), recognition: {
-      language: 'en', task: 'transcribe' as const, dictionary: [], removeFillerWords: false,
+      language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: [], removeFillerWords: false,
     } };
     const decoding = transcriber.transcribe(request).catch(() => undefined);
     while (!children[0]?.sent.some(message => (message as { kind?: string }).kind === 'transcribe')) {
@@ -103,7 +103,7 @@ describe('managed local runtime supervision', () => {
     const transcriber = createManagedLocalTranscriber({ getModelPath: async () => 'model', startProcess });
     await transcriber.warmup();
     const decode = transcriber.transcribe({ audio: new Uint8Array([1]), recognition: {
-      language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: false,
+      language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false,
     } });
     // Runs after the decode passed its queue check, before the readiness retry.
     queueMicrotask(() => void transcriber.shutdown());
@@ -163,11 +163,11 @@ describe('managed local runtime supervision', () => {
 
     await expect(transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toThrow('timed out');
     expect(await transcriber.transcribe({
       audio: new Uint8Array([2]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).toBe('hello world');
     expect(children).toHaveLength(2);
     await transcriber.shutdown();
@@ -182,7 +182,7 @@ describe('managed local runtime supervision', () => {
 
     const text = await transcriber.transcribe({
       audio: new Uint8Array([1, 2, 3]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     });
 
     expect(text).toBe('hello world');
@@ -195,7 +195,7 @@ describe('managed local runtime supervision', () => {
   it('pins vocabulary before async startup and transports it to the native worker', async () => {
     const child = new FakeUtilityProcess();
     const transcriber = createManagedLocalTranscriber({ getModelPath: async () => 'model', startProcess: () => child });
-    const recognition = { language: 'en', task: 'transcribe' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: false };
+    const recognition = { language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: false };
     try {
       const result = transcriber.transcribe({ audio: new Uint8Array([1]), recognition });
       recognition.dictionary[0] = 'Changed after recording';
@@ -209,7 +209,7 @@ describe('managed local runtime supervision', () => {
     const child = new FakeUtilityProcess();
     child.respondToTranscription = false;
     const transcriber = createManagedLocalTranscriber({ getModelPath: async () => 'model', startProcess: () => child });
-    const recognition = { language: 'en', task: 'transcribe' as const, dictionary: [], removeFillerWords: false };
+    const recognition = { language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: [], removeFillerWords: false };
     const transcribes = () => child.sent.filter((message): message is { requestId: string } =>
       !!message && typeof message === 'object' && 'kind' in message && message.kind === 'transcribe');
     try {
@@ -247,7 +247,7 @@ describe('managed local runtime supervision', () => {
 
     const first = transcriber.transcribe({
       audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     });
     while (!children[0]?.sent.some((message) => (
       message && typeof message === 'object' && 'kind' in message && message.kind === 'transcribe'
@@ -257,7 +257,7 @@ describe('managed local runtime supervision', () => {
 
     expect(await transcriber.transcribe({
       audio: new Uint8Array([2]),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).toBe('hello world');
     expect(children).toHaveLength(2);
   });
