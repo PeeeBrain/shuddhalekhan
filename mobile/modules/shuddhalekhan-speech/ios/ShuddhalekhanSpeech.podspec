@@ -11,9 +11,9 @@ Pod::Spec.new do |s|
   s.swift_version = '6.0'
   s.dependency 'ExpoModulesCore'
   s.dependency 'FluidAudio'
-  # scripts/build-ios.sh fetches ONNX Runtime's C framework (for IndicConformer) and bundles romanizer.js first.
+  # scripts/build-ios.sh fetches ONNX Runtime's C framework (for IndicConformer) and its notices, and bundles romanizer.js.
   s.vendored_frameworks = 'onnxruntime.xcframework'
-  s.resources = 'romanizer.js'
+  s.resources = ['romanizer.js', 'ONNXRuntime-LICENSE.txt', 'ONNXRuntime-ThirdPartyNotices.txt']
   s.frameworks = 'CoreML', 'JavaScriptCore'
   s.libraries = 'c++'
 end

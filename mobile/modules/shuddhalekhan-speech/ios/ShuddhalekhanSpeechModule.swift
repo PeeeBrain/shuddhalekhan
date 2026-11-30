@@ -33,13 +33,13 @@ actor LocalSpeechEngine {
   private let work = SpeechWorkQueue()
 
   func install(configuration: LocalSpeechConfiguration, progress: @escaping Progress) async throws {
-    try await work.run {
-      if case .indicConformer(let model) = configuration {
-        try await model.install { progress("downloading", $0) }
-        progress("installing", 1)
-      }
-      try await self.load(configuration, downloadIfMissing: true, progress: progress)
+    if case .indicConformer(let model) = configuration {
+      // Off the work queue: a keyboard session keeps transcribing with its loaded model meanwhile. JS runs one install
+      // at a time.
+      try await model.install { progress("downloading", $0) }
+      progress("installing", 1)
     }
+    try await work.run { try await self.load(configuration, downloadIfMissing: true, progress: progress) }
   }
 
   func prepare(configuration: LocalSpeechConfiguration) async throws {
@@ -92,7 +92,11 @@ actor LocalSpeechEngine {
       loaded = .parakeet(manager, parakeet.model)
     case .indicConformer(let model):
       guard model.isInstalled else { throw SpeechError.modelMissing }
-      loaded = .indicConformer(try IndicConformer(directory: model.directory), model)
+      do { loaded = .indicConformer(try IndicConformer(directory: model.directory), model) } catch {
+        // Unreadable files: report the model missing so Settings offers the download again.
+        try? FileManager.default.removeItem(at: model.directory)
+        throw error
+      }
     }
     let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1_000
     log.notice("SpeechPerf model stage=ready elapsed_ms=\(elapsed, privacy: .public)")

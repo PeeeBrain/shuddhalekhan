@@ -28,6 +28,17 @@ struct IndicConformerFeaturesCheck {
     }
     precondition(text == "तू कसासा", text)
     precondition(IndicConformerFeatures.tokens("▁तू 0\n<blk> 1\n") == ["▁तू", "<blk>"])
+
+    // A 70 s recording splits in its pauses at 25 s and 52 s; a short one stays whole.
+    var speech = [Float](repeating: 0.1, count: 70 * 16_000)
+    for pause in [25 * 16_000, 52 * 16_000] { speech.replaceSubrange(pause..<pause + 3_200, with: repeatElement(0, count: 3_200)) }
+    let pieces = IndicConformerFeatures.segments(speech)
+    precondition(pieces.count == 3 && pieces.last?.upperBound == speech.count, "\(pieces)")
+    precondition(zip(pieces, pieces.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound }, "\(pieces)")
+    for (piece, pause) in zip(pieces, [25 * 16_000, 52 * 16_000]) {
+      precondition((pause..<pause + 3_200).contains(piece.upperBound), "cut at \(piece.upperBound)")
+    }
+    precondition(IndicConformerFeatures.segments(samples) == [0..<samples.count])
     print("IndicConformer feature checks passed.")
   }
 }

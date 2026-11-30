@@ -25,7 +25,7 @@ export async function createLocalRecognizer(runtime: LocalRuntime, numThreads: n
     const sherpa: typeof import('sherpa-onnx-node') = require('sherpa-onnx-node');
     const recognizer = await sherpa.OfflineRecognizer.createAsync(nemoCtcRecognizerConfig(runtime.modelPath, numThreads));
     // No English punctuation model: it would mangle Devanagari.
-    return { createStream: () => recognizer.createStream(), decodeAsync: stream => recognizer.decodeAsync(stream) };
+    return { createStream: () => recognizer.createStream(), decodeAsync: stream => recognizer.decodeAsync(stream), segmented: true };
   }
   if (runtime.model === 'parakeet') {
     // Import only after the worker's DLL search path has been set, never in Electron main.

@@ -59,12 +59,14 @@ struct IndicConformerModel: Sendable, Equatable {
   /// Named after its pinned hash, so a new pin installs beside the old files instead of trusting them.
   var directory: URL { Self.root.appendingPathComponent("\(language)-\(model.sha256.prefix(12))", isDirectory: true) }
 
-  var isInstalled: Bool { FileManager.default.fileExists(atPath: directory.appendingPathComponent("model.int8.onnx").path) }
+  var isInstalled: Bool {
+    ["model.int8.onnx", "tokens.txt"].allSatisfy { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
+  }
 
   /// Downloads both files into a staging folder, checks their hashes, then moves the folder into place and removes
-  /// this language's older installs. `progress` gets the fraction of bytes downloaded.
+  /// this language's older installs. Always downloads, so Retry repairs an install that fails to load. `progress`
+  /// gets the fraction of bytes downloaded.
   func install(progress: @escaping @Sendable (Double) -> Void) async throws {
-    guard !isInstalled else { return }
     let manager = FileManager.default
     // A download the app was closed during leaves its staging folder; installs run one at a time.
     for entry in (try? manager.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil)) ?? []

@@ -47,6 +47,26 @@ enum IndicConformerFeatures {
     return (values, frames)
   }
 
+  /// Pieces of at most 30 s, each cut in the quietest 100 ms of its last 10 s. The encoder's memory grows with the
+  /// square of the input and fails outright past a few minutes; the model was trained on short utterances anyway.
+  static func segments(_ samples: [Float]) -> [Range<Int>] {
+    let longest = 30 * 16_000, search = 10 * 16_000, window = 1_600
+    var ranges: [Range<Int>] = []
+    var start = 0
+    while samples.count - start > longest {
+      var cut = start + longest - window
+      var quietest = Float.infinity
+      for candidate in stride(from: start + longest - search, through: start + longest - window, by: hop) {
+        let energy = samples[candidate..<candidate + window].reduce(0) { $0 + $1 * $1 }
+        if energy < quietest { (cut, quietest) = (candidate, energy) }
+      }
+      ranges.append(start..<cut + window / 2)
+      start = cut + window / 2
+    }
+    ranges.append(start..<samples.count)
+    return ranges
+  }
+
   /// Greedy CTC: the best token per frame, repeats merged, the blank (the last token) dropped, ▁ read as a space.
   static func decode(logProbabilities: UnsafeBufferPointer<Float>, frames: Int, tokens: [String]) -> String {
     let blank = tokens.count - 1

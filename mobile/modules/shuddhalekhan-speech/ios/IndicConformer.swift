@@ -37,8 +37,13 @@ final class IndicConformer {
     api.ReleaseEnv(environment)
   }
 
-  /// 16 kHz mono samples to Devanagari text.
+  /// 16 kHz mono samples to Devanagari text, a piece at a time.
   func transcribe(_ samples: [Float]) throws -> String {
+    try IndicConformerFeatures.segments(samples).map { try transcribe(piece: Array(samples[$0])) }
+      .filter { !$0.isEmpty }.joined(separator: " ")
+  }
+
+  private func transcribe(piece samples: [Float]) throws -> String {
     var (features, frames) = IndicConformerFeatures.logMel(samples)
     var length = [Int64(frames)]
     var memory: OpaquePointer?

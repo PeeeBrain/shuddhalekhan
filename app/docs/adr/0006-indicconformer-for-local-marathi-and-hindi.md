@@ -14,6 +14,7 @@ Desktop Managed Local and iOS on-device transcription handle Marathi and Hindi w
 ## Consequences
 
 - CPU only. Add a GPU build if users find it slow.
+- Recordings decode at most 30 s at a time, cut at the quietest 100 ms of each piece's last 10 s: the encoder's memory grows with the square of the input, and a 5-minute input fails outright.
 - iOS links ONNX Runtime 1.32.0 from Microsoft's NuGet package, pinned by SHA-256 in `mobile/scripts/build-ios.sh`, because its CocoaPods host no longer serves the framework.
 - iOS native Dictation (keyboard sessions, the Dictate shortcut) romanizes with the same TypeScript romanizer, bundled and run in JavaScriptCore. Keyboard Dictation without a session uses Apple's recognizer for these languages and writes Devanagari: the keyboard extension carries neither ONNX Runtime nor the romanizer.
 - English punctuation is neither installed nor run for these models.
