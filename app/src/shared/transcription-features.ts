@@ -14,6 +14,11 @@ const INDIC_LANGUAGES: Partial<Record<ManagedLocalSelection['model'], 'mr' | 'hi
   'indicconformer-mr': 'mr', 'indicconformer-hi': 'hi',
 };
 
+/** The language a single-language local model always writes, or the saved language for everything else. */
+export function transcriptLanguage(config: Pick<AppConfig, 'transcription' | 'managedLocal' | 'language'>): string {
+  return (config.transcription.activeProvider === 'managed-local' && INDIC_LANGUAGES[config.managedLocal.model]) || config.language;
+}
+
 export function resolveTranscriptionFeatures(config: FeatureConfig, localLanguages?: readonly string[]) {
   const provider = config.transcription.activeProvider;
   const providers = config.transcription.providers;

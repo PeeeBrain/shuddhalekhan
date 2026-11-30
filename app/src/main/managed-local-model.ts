@@ -271,7 +271,8 @@ export function createManagedLocalModelManager({
     async delete(): Promise<void> {
       if (activeInstall) throw new Error('Wait for the model installation to finish before deleting it.');
       await rm(installPath, { recursive: true, force: true });
-      await rm(partialPath, { force: true });
+      // A multi-file part keeps one partial file per download.
+      await Promise.all(downloads.map(file => rm(file.path, { force: true })));
       await rm(stagingPath, { recursive: true, force: true });
       publish({ kind: 'missing', modelId: manifest.id });
     },

@@ -16,7 +16,7 @@ import {
 } from '../../shared/transcription-validation';
 import type { AppConfig } from '../../types/ipc';
 import { installElectronMock, resetElectronMock } from '../../test/electron-mock';
-import { getTranscriptionDictionaryError, normalizeTranscriptionTransition, resolveRecognitionSettings, resolveTranscriptionFeatures } from '../../shared/transcription-features';
+import { getTranscriptionDictionaryError, normalizeTranscriptionTransition, resolveRecognitionSettings, resolveTranscriptionFeatures, transcriptLanguage } from '../../shared/transcription-features';
 
 const vi = { fn: mock };
 
@@ -825,6 +825,9 @@ describe('output script', () => {
     // Marathi writes ज्ञ as "dny" and Hindi as "gy", so the saved language must not leak in.
     expect(resolveRecognitionSettings(config('indicconformer-mr')).language).toBe('mr');
     expect(resolveRecognitionSettings(config('indicconformer-hi')).language).toBe('hi');
+    // Other local models keep the saved language as the formatter's hint: a legacy multilingual install may write it.
+    expect(transcriptLanguage({ ...config('parakeet'), language: 'fr' })).toBe('fr');
+    expect(transcriptLanguage({ ...config('indicconformer-mr'), language: 'hi' })).toBe('mr');
   });
 
   it('offers code-mixed text only where Sarvam writes it', () => {

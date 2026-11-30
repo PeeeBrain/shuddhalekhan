@@ -65,6 +65,7 @@ Run the bundled verifier with Electron and these arguments:
 --root <install-directory>
 --audio <English 16-kHz-PCM16-WAV>
 --marathi-audio <Marathi 16-kHz-PCM16-WAV>
+--hindi-audio <Hindi 16-kHz-PCM16-WAV>
 --out <result-json-path>
 ```
 

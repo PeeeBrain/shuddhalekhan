@@ -37,7 +37,7 @@ import {
   validateProviderReadiness,
 } from './transcription';
 import { getTranscriber, checkTranscriptionServer, checkTranscriptionReadiness, releaseUnusedTranscriber } from './providers';
-import { resolveRecognitionSettings } from '../shared/transcription-features';
+import { resolveRecognitionSettings, transcriptLanguage } from '../shared/transcription-features';
 import { createSidecarEventRouter } from './sidecar-event-router';
 import { McpStatusStore } from './mcp-status-store';
 import { makeMcpToolPolicyKey } from '@shuddhalekhan/shared/mcp';
@@ -228,8 +228,7 @@ const recordingSession = new RecordingSession({
     const config = getConfig();
     return {
       config: config.dictation,
-      // The language the transcript is in: a local model's fixed language overrides the saved one.
-      language: resolveRecognitionSettings(config).language,
+      language: transcriptLanguage(config),
       protectedTerms: config.dictionary,
       formatterApiKey: config.dictation.formatter?.processingConsent
         ? getDictationFormatterApiKey(config.dictation.formatter, credentialVault) : null,

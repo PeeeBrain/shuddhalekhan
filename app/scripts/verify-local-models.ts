@@ -51,7 +51,7 @@ void app.whenReady().then(async () => {
           script: 'native' as const, dictionary: [], removeFillerWords: false } };
         await worker.warmup();
         const text = await worker.transcribe(request);
-        if (!(language === 'en' ? /[a-z]/i : /[\u0900-\u097F]/u).test(text)) throw new Error(`${model.key}/${backend} returned no ${language} text.`);
+        if (!(language === 'en' ? /[a-z]/i : /(?=\p{L})\p{Script=Devanagari}/u).test(text)) throw new Error(`${model.key}/${backend} returned no ${language} text.`);
         results.push({ model: model.key, backend, text, verified: true });
         await worker.shutdown();
       }
