@@ -520,7 +520,7 @@ describe('main process IPC orchestration', () => {
     expect(simulatePaste).not.toHaveBeenCalled();
   });
 
-  it('starts a run with Computer Use off when it was turned off during a pending token refresh', async () => {
+  it('starts a run with the settings saved during a pending token refresh', async () => {
     const provider = { ...baseConfig.agent.provider, kind: 'chatgpt', model: 'gpt-plan' };
     const agent = { ...baseConfig.agent, enabled: true, provider };
     getConfig.mockReturnValue({ ...baseConfig, agent: { ...agent, computerUse: { enabled: true, toolPolicies: {} } } });
@@ -536,10 +536,11 @@ describe('main process IPC orchestration', () => {
     const dispatched = new Promise<void>(resolve => { agentStartRun.mockImplementationOnce(() => resolve()); });
     void sessionOptions.onResult({ text: 'Use my desktop.', intent: 'agent', targetSnapshot: defaultTargetSnapshot });
     await started;
-    getConfig.mockReturnValue({ ...baseConfig, agent: { ...agent, computerUse: { enabled: false, toolPolicies: {} } } });
+    const mcpServers = [{ id: 'mcp-x', name: 'X', transport: 'http', url: 'https://x.test/mcp', enabled: true, discoveredTools: [], toolPolicies: { 'mcp-x:send': 'disabled' } }];
+    getConfig.mockReturnValue({ ...baseConfig, agent: { ...agent, mcpServers, computerUse: { enabled: false, toolPolicies: {} } } });
     finishRefresh(Response.json({ access_token: 'new-token', refresh_token: 'new-refresh', expires_in: 3600, scope: 'chatgpt.tokens.use.direct' }));
     await dispatched;
-    expect(agentStartRun.mock.calls[0]?.[2]).toMatchObject({ agent: { computerUse: { enabled: false } } });
+    expect(agentStartRun.mock.calls[0]?.[2]).toMatchObject({ agent: { mcpServers, provider, computerUse: { enabled: false } } });
   });
 
   it('restarts the sidecar and still removes Computer Use when the helper does not confirm it stopped', async () => {

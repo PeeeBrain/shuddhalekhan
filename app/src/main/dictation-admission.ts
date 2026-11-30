@@ -67,9 +67,9 @@ function longestRun(levels: number[], threshold: number): number {
  * 10th-percentile window). Key clicks are too short to count. A clip with no
  * signal at all (all zeros or a constant offset) is a device problem, not an
  * empty utterance, so it is not discarded: recognition's no-speech error tells
- * the user to check the microphone. Trailing quiet audio, such as a release
- * tail, only lowers the noise floor and so never turns speech into silence.
- * The first `skipSamples` (pre-roll, cue head) are not judged, but if they hold
+ * the user to check the microphone. Appended audio can flip a borderline
+ * verdict either way: a release tail can raise the relative threshold above
+ * speech only a few dB over the floor, or dilute a loud final partial window. The first `skipSamples` (pre-roll, cue head) are not judged, but if they hold
  * signal the device works, so a flat remainder is discarded: recognition would
  * hear only the skipped audio.
  */

@@ -588,8 +588,9 @@ async function startAgentRun(text: string, config: AppConfig): Promise<void> {
   agentSidecar.startRun(
     agentRunId,
     text,
-    // Computer Use may have been turned off while the token refreshed; never resend the older opt-in.
-    { ...config, agent: { ...config.agent, computerUse: latest.agent.computerUse } },
+    // Settings saved while the token refreshed (a tighter tool policy, Computer Use off) already reached
+    // the sidecar; resending the older config would undo them. Only the provider stays the key's own.
+    { ...latest, agent: { ...latest.agent, provider: config.agent.provider } },
     apiKey,
     agentContext.createRunContext(),
     continueFrom,

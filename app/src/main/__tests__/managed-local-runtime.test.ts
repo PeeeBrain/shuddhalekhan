@@ -71,6 +71,46 @@ describe('managed local runtime supervision', () => {
     } finally { await transcriber.shutdown(); }
   });
 
+  it('starts no worker for a decode still queued when it was shut down', async () => {
+    const children: FakeUtilityProcess[] = [];
+    const startProcess = mock(() => {
+      const child = new FakeUtilityProcess();
+      // The first decode stays in the native worker until shutdown kills it.
+      child.respondToTranscription = children.length > 0;
+      children.push(child);
+      return child;
+    });
+    const transcriber = createManagedLocalTranscriber({ getModelPath: async () => 'model', startProcess });
+    const request = { audio: new Uint8Array([1]), recognition: {
+      language: 'en', task: 'transcribe' as const, dictionary: [], removeFillerWords: false,
+    } };
+    const decoding = transcriber.transcribe(request).catch(() => undefined);
+    while (!children[0]?.sent.some(message => (message as { kind?: string }).kind === 'transcribe')) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    const queued = transcriber.transcribe(request);
+    await transcriber.shutdown();
+    await decoding;
+    await expect(queued).rejects.toThrow('stopped');
+    expect(children).toHaveLength(1);
+    // Work that arrives after the shutdown starts the worker again.
+    expect(await transcriber.transcribe(request)).toBe('hello world');
+    await transcriber.shutdown();
+  });
+
+  it('starts no worker when shutdown lands while a queued decode checks readiness', async () => {
+    const startProcess = mock(() => new FakeUtilityProcess());
+    const transcriber = createManagedLocalTranscriber({ getModelPath: async () => 'model', startProcess });
+    await transcriber.warmup();
+    const decode = transcriber.transcribe({ audio: new Uint8Array([1]), recognition: {
+      language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: false,
+    } });
+    // Runs after the decode passed its queue check, before the readiness retry.
+    queueMicrotask(() => void transcriber.shutdown());
+    await expect(decode).rejects.toThrow('stopped');
+    expect(startProcess).toHaveBeenCalledTimes(1);
+  });
+
   it('shares one startup across concurrent callers', async () => {
     const child = new FakeUtilityProcess();
     let resolveModelPath!: (path: string) => void;
