@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { TranscriptionConfig } from '../types/ipc';
-import { getSarvamSettingsErrors, sarvamLanguageCode } from '@shuddhalekhan/shared/sarvam';
+import { getSarvamSettingsErrors, sarvamLanguageCode, sarvamRequestMode } from '@shuddhalekhan/shared/sarvam';
 import { cleanFillerWords, failureForHttpStatus, TranscriptionFailure, type Transcriber } from './transcription';
 
 const responseSchema = z.object({ transcript: z.string() });
@@ -19,7 +19,7 @@ export function createSarvamTranscriber(
       const errors = getSarvamSettingsErrors(config, recognition.language, recognition.dictionary);
       if (errors.length) throw new TranscriptionFailure('model', errors.join(' '));
 
-      const mode = recognition.task === 'translate' ? 'translate' : config.mode;
+      const mode = sarvamRequestMode({ mode: config.mode, task: recognition.task, script: recognition.script });
       const form = new FormData();
       form.append('file', new Blob([audio], { type: 'audio/wav' }), 'audio.wav');
       form.append('model', config.model);

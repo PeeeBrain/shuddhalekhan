@@ -5,7 +5,7 @@ import { runAgent, type ToolApproval } from './agent';
 import { parseAgentActivityLink, type AgentActivityPort, type AgentActivityUpdate } from './agent-activity';
 import type { Fetch } from './network';
 import { defaultSettings, settingsError, type MobileSettings } from './settings';
-import { transcribe, validateTranscript } from './transcription';
+import { inOutputScript, transcribe, validateTranscript } from './transcription';
 import type { ChatGptAuth } from './chatgpt';
 import type { KeyboardSessionEvent } from './keyboard-session';
 import { recordingLimitSeconds } from './providers';
@@ -164,7 +164,8 @@ export class MobileController {
       active.signal.throwIfAborted();
       if (operation.captureFailure) throw operation.captureFailure;
       let transcript: string;
-      if (operation.localOnly || this.state.settings.transcriptionSource === 'on-device') {
+      const onDevice = operation.localOnly || this.state.settings.transcriptionSource === 'on-device';
+      if (onDevice) {
         if (!this.ports.transcribeOnDevice) throw new Error('On-device Parakeet is unavailable in this build.');
         transcript = validateTranscript((await this.ports.transcribeOnDevice(active.signal, this.state.settings.language)).trim(), true);
       } else {
@@ -174,6 +175,16 @@ export class MobileController {
         active.signal.throwIfAborted();
         const { preferences, language } = operation.dictation;
         transcript = validateTranscript(await this.ports.formatDictation(transcript, preferences, language), true);
+      }
+      const native = transcript;
+      if (!onDevice) transcript = validateTranscript(await inOutputScript(transcript, this.state.settings));
+      const vocabulary = operation.dictation?.preferences.vocabularyEnabled ? operation.dictation : undefined;
+      if (vocabulary && transcript !== native && this.ports.formatDictation) {
+        // Vocabulary again on the Roman text, so "Google" also matches गूगल written as "google". Legacy style and no
+        // cleanup leave everything else as formatted.
+        active.signal.throwIfAborted();
+        const preferences = { ...vocabulary.preferences, style: 'legacy' as const, cleanupEnabled: false };
+        transcript = validateTranscript(await this.ports.formatDictation(transcript, preferences, vocabulary.language), true);
       }
       // Recognition can start immediately. Keep the recording route until the Stop cue finishes.
       if (stopCue) await stopCue;

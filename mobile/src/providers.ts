@@ -10,7 +10,9 @@ export function selectTranscriptionProvider(settings: MobileSettings, provider: 
   const preset = transcriptionPresets[provider];
   return { ...settings, transcriptionProvider: provider, transcriptionEndpoint: preset.endpoint, transcriptionModel: preset.model,
     ...clearedSecrets('transcription'),
-    transcriptionAuth: provider === 'openai' || provider === 'custom-open-ai-compatible' ? 'bearer' : 'none' };
+    transcriptionAuth: provider === 'openai' || provider === 'custom-open-ai-compatible' ? 'bearer' : 'none',
+    // Only Sarvam writes code-mixed text; Shuddhalekhan romanizes other providers' Devanagari.
+    transcriptionScript: settings.transcriptionScript === 'codemix' ? 'roman' : settings.transcriptionScript };
 }
 
 export function selectAgentProvider(settings: MobileSettings, provider: AgentProviderKind): MobileSettings {

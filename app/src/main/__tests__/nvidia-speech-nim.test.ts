@@ -33,7 +33,7 @@ function config(auth: 'none' | 'bearer' | 'header' = 'none'): AppConfig {
         whisperLiveKit: { baseUrl: 'http://localhost:8000', auth: 'none' },
       },
     },
-    selectedDeviceId: null, removeFillerWords: false, language: 'en', task: 'transcribe', dictionary: [],
+    selectedDeviceId: null, removeFillerWords: false, language: 'en', task: 'transcribe', script: 'native', dictionary: [],
     pasteStrategy: { default: 'ctrl-v', overrides: {} }, recordingSounds: true, warmMicrophone: false, dictationHistoryDays: 30, setupChecklistDismissed: true,
     onboarding: { status: 'complete' },
     shortcuts: {
@@ -47,7 +47,7 @@ function config(auth: 'none' | 'bearer' | 'header' = 'none'): AppConfig {
 
 const request = {
   audio: new Uint8Array([1, 2, 3]),
-  recognition: { language: 'en', task: 'transcribe' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: false },
+  recognition: { language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: false },
 };
 
 describe('NVIDIA Speech NIM', () => {

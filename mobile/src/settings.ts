@@ -3,6 +3,7 @@ import { AGENT_CUSTOM_INSTRUCTIONS_LIMIT } from '@shuddhalekhan/shared/agent-pro
 import { isValidHttpFieldName } from '@shuddhalekhan/shared/validation';
 import { z } from 'zod';
 import { getSarvamSettingsErrors, sarvamConfigSchema } from '@shuddhalekhan/shared/sarvam';
+import { TRANSCRIPT_SCRIPTS } from '@shuddhalekhan/shared/romanize';
 import { isParakeetLanguage, languageBase, normalizeLanguage } from './languages';
 import { transcriptionEndpoint } from './providers';
 import { MOBILE_TRANSCRIPTION_PROVIDERS, transcriptionPresets } from './provider-presets';
@@ -35,6 +36,8 @@ export const mobileSettingsSchema = z.object({
   googleLocation: z.string().trim().max(100).default('global'),
   googleServiceAccount: z.string().max(16000, 'The service-account JSON is too large.').default(''),
   sarvamMode: sarvamConfigSchema.shape.mode.default('transcribe'),
+  /** How endpoint transcripts in Devanagari are written, for Dictation and Agent Mode. Code-mixed needs Sarvam. */
+  transcriptionScript: z.enum(TRANSCRIPT_SCRIPTS).default('native'),
   nimAutoLanguage: z.boolean().default(false),
   nimDictionary: z.boolean().default(false),
   language: z.string().trim().max(100).transform(normalizeLanguage).pipe(z.string().regex(/^$|^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/, 'Choose a language, or enter a language code such as en or en-IN.')),

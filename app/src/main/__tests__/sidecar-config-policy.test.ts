@@ -22,7 +22,7 @@ const baseConfig: AppConfig = {
   selectedDeviceId: null,
   removeFillerWords: true,
   language: 'auto',
-  task: 'transcribe',
+  task: 'transcribe', script: 'native',
   dictionary: [],
   pasteStrategy: { default: 'ctrl-v', overrides: {} },
   recordingSounds: true,

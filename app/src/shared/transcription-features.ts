@@ -3,9 +3,10 @@ import { hasControlCharacters as hasDictionaryControlCharacters } from '@shuddha
 export { hasDictionaryControlCharacters };
 import type { AppConfig, TranscriptionSettingsPatch } from '../types/ipc';
 import { getTranscriptionTransportCapabilities } from './dictation-runtime';
-import { SARVAM_LANGUAGES, sarvamLanguageCode } from '@shuddhalekhan/shared/sarvam';
+import { SARVAM_LANGUAGES, sarvamLanguageCode, sarvamRequestMode } from '@shuddhalekhan/shared/sarvam';
+import { TRANSCRIPT_SCRIPTS, type TranscriptScript } from '@shuddhalekhan/shared/romanize';
 
-type FeatureConfig = Pick<AppConfig, 'transcription' | 'managedLocal' | 'task'>;
+type FeatureConfig = Pick<AppConfig, 'transcription' | 'managedLocal' | 'task' | 'script'>;
 
 
 
@@ -62,10 +63,15 @@ export function resolveTranscriptionFeatures(config: FeatureConfig, localLanguag
     case 'azure-speech':
       break;
   }
+  // Only Sarvam writes code-mixed text; every other provider's Devanagari is romanized after recognition.
+  const scripts: readonly TranscriptScript[] = provider === 'sarvam'
+    ? TRANSCRIPT_SCRIPTS : TRANSCRIPT_SCRIPTS.filter(script => script !== 'codemix');
   return {
     ...getTranscriptionTransportCapabilities(provider),
     translation, automaticLanguageDetection, dictionaryHints, language,
-    cleanup: !(provider === 'sarvam' && config.task === 'transcribe' && providers.sarvam.mode === 'verbatim'),
+    cleanup: !(provider === 'sarvam'
+      && sarvamRequestMode({ mode: providers.sarvam.mode, task: config.task, script: config.script }) === 'verbatim'),
+    scripts,
     dictionaryMaxTerms, dictionaryMaxTermLength,
   };
 }
@@ -78,6 +84,8 @@ export function resolveRecognitionSettings(config: AppConfig, localLanguages?: r
   return {
     language: features.language.kind === 'fixed' ? features.language.value : config.language,
     task: config.task,
+    // Translation writes English, so there is no Devanagari to convert.
+    script: config.task === 'translate' ? 'native' : features.scripts.includes(config.script) ? config.script : 'roman',
     dictionary: features.dictionaryHints && !incompatibleLocalVocabulary ? [...new Set(config.dictionary)] : [],
     removeFillerWords: features.cleanup && config.removeFillerWords,
   };
@@ -88,6 +96,7 @@ export function normalizeTranscriptionTransition(config: AppConfig, patch: Trans
   const next = { ...config, ...patch };
   const features = resolveTranscriptionFeatures(next);
   if (!features.translation) next.task = 'transcribe';
+  if (!features.scripts.includes(next.script)) next.script = 'roman';
   // Local models ignore language hints; keep the saved preference for providers that accept them.
   if (features.language.kind === 'select') {
     if (next.transcription.activeProvider === 'sarvam' && !sarvamLanguageCode(next.language)) next.language = 'auto';

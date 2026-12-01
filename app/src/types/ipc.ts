@@ -6,6 +6,7 @@ import type { DesktopStatus } from '../shared/desktop-status';
 import type { ComputerUseConfig, ComputerUseStatus } from '../shared/computer-use';
 import type { AgentProviderKind, TranscriptionProviderId } from '@shuddhalekhan/shared/providers';
 import type { AgentStep } from '@shuddhalekhan/shared/agent-loop';
+import type { TranscriptScript } from '@shuddhalekhan/shared/romanize';
 
 export type { AgentProviderKind, TranscriptionProviderId, AgentStep };
 
@@ -638,7 +639,7 @@ export interface DictationHistoryPage {
 }
 
 export type TranscriptionSettingsPatch =Partial<Pick<AppConfig,
-  'transcription' | 'managedLocal' | 'language' | 'task' | 'dictionary' |
+  'transcription' | 'managedLocal' | 'language' | 'task' | 'script' | 'dictionary' |
   'removeFillerWords' | 'dictation' | 'shortcuts'>>;
 
 export interface AppConfig {
@@ -652,6 +653,8 @@ export interface AppConfig {
   removeFillerWords: boolean;
   language: string;
   task: 'transcribe' | 'translate';
+  /** How Devanagari transcripts are written, for Dictation and Agent Mode alike. */
+  script: TranscriptScript;
   dictionary: string[];
   pasteStrategy: PasteStrategyConfig;
   /** KDE Wayland best-effort insertion test mode. Off by default; enabled only through Settings setup. */

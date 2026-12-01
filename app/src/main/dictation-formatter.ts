@@ -73,7 +73,8 @@ function countScriptMatches(text: string, pattern: RegExp): number {
 }
 
 function hasWrongLanguageShift(rawText: string, correctedText: string, language: string): boolean {
-  const devanagari = /[\u0900-\u097F]/g;
+  // Script, not block: the danda is shared punctuation, so Bengali text that gains one hasn't changed script.
+  const devanagari = /\p{Script=Devanagari}/gu;
   const latin = /[A-Za-z]/g;
   const rawDevanagari = countScriptMatches(rawText, devanagari);
   const correctedDevanagari = countScriptMatches(correctedText, devanagari);
@@ -85,6 +86,12 @@ function hasWrongLanguageShift(rawText: string, correctedText: string, language:
   }
 
   if (language === 'en' && rawLatin >= 4 && correctedLatin === 0 && correctedDevanagari >= 4) {
+    return true;
+  }
+
+  // Latin dictation, including Roman Hindi or Marathi from the output script, must not come back in Devanagari,
+  // not even one word ("ho" → "हो").
+  if (rawDevanagari === 0 && correctedDevanagari > 0) {
     return true;
   }
 
@@ -223,7 +230,7 @@ export async function applyDictationFormatter(
       rawText,
       correctedText,
       language,
-      request.protectedTerms,
+      protectedTerms,
     );
     if (validationError) {
       return { kind: 'fallback', rawText, reason: 'invalid-output' };

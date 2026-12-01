@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defaultSettings, mobileSettingsSchema, type MobileSettings } from './settings';
+import { SARVAM_MODES } from '@shuddhalekhan/shared/sarvam';
 import { secretFields } from './secret-fields';
 import { isParakeetLanguage } from './languages';
 
@@ -21,6 +22,8 @@ const storedSettingsSchema = z.object(mobileSettingsSchema.shape).omit({
   // Accept the legacy field, then discard it. It must never become standing instructions.
   systemPrompt: z.unknown().optional(),
   transcriptionProvider: mobileSettingsSchema.shape.transcriptionProvider.removeDefault().optional(),
+  // Sarvam's translit and codemix modes became the output script; readEnvelope moves them.
+  sarvamMode: z.enum([...SARVAM_MODES, 'translit', 'codemix']).default('transcribe'),
   mcpServers: z.array(serverSettingsSchema).max(10),
   ...secretRefs,
 }).strict();
@@ -59,6 +62,12 @@ function readEnvelope(raw: string): Envelope | null {
     // Old local inference ignored the endpoint language; keep that behavior when upgrading.
     if (envelope.settings.transcriptionProvider === undefined && envelope.settings.transcriptionSource === 'on-device'
       && !isParakeetLanguage(envelope.settings.language)) envelope.settings.language = '';
+    const { sarvamMode } = envelope.settings;
+    if (sarvamMode === 'translit' || sarvamMode === 'codemix') {
+      // An inactive Sarvam mode never changed other providers' text, so it must not start now.
+      if (envelope.settings.transcriptionProvider === 'sarvam') envelope.settings.transcriptionScript = sarvamMode === 'translit' ? 'roman' : 'codemix';
+      envelope.settings.sarvamMode = 'transcribe';
+    }
     const refs = [
       ...secretFields.map(({ ref, key }) => [envelope.settings[ref], secretKey(envelope.generation, key)]),
       ...envelope.settings.mcpServers.map((server, index) => [server.tokenRef, secretKey(envelope.generation, `mcp-${index}`)]),

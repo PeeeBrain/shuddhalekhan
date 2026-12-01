@@ -52,6 +52,7 @@ import { getAuditRuns, getAuditRunDetail, closeDb } from './audit-db';
 import { deliveryOf, openDictationHistory, transcriptionModel, type DictationHistory } from './dictation-history';
 import type { AgentApprovalChoice, AppConfig, AudioDevice, DictationDelivery, InjectResult, McpStatusSnapshot, McpToolPolicyKey, UpdateStatus } from '../types/ipc';
 import type { RecordingResult } from './recording-session';
+import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
 import { createRuntimeReadinessBarrier } from './runtime-readiness';
 import { RuntimeShell } from './runtime-shell';
 import { createRuntimeShellPresenter } from './agent-presentation';
@@ -261,34 +262,21 @@ const gotSingleInstanceLock = app.requestSingleInstanceLock();
 async function routeRecordingResult(result: RecordingResult | null): Promise<void> {
   if (!result?.text || result.signal.aborted) return;
 
-  if (result.outcome.kind === 'failed') {
-    if (result.intent === 'dictation') {
-      setLastTranscript(result.text, result.targetSnapshot);
-      settleLastTranscript('failed');
-      runtimeShell.showFailure(result.recordingSessionId,
-        'Transcription could not complete. Last Transcript contains the text recognized so far.',
-        ['copy-full-transcript']);
-    } else {
-      showTranscriptionError(new TranscriptionFailure('unknown', 'Transcription could not complete. No Agent command was sent.'));
-    }
-    return;
-  }
-
-  if (result.intent === 'agent') {
-    // Processing outranks every Agent card, so it must end before the run starts reporting.
-    runtimeShell.finish();
-    handleAgentTranscript(result.text);
+  const failed = result.outcome.kind === 'failed';
+  if (failed && result.intent === 'agent') {
+    showTranscriptionError(new TranscriptionFailure('unknown', 'Transcription could not complete. No Agent command was sent.'));
     return;
   }
 
   const sessionId = result.recordingSessionId;
   const delivery = result.dictation;
-  if (!delivery) return;
-  let text = result.text;
+  let rawText = result.text;
+  let text = rawText;
   let formatterDegraded = false;
 
   if (
-    delivery.config.mode === 'corrected'
+    !failed
+    && delivery?.config.mode === 'corrected'
     && delivery.config.formatter?.processingConsent
   ) {
     runtimeShell.showProcessing(sessionId, 'dictation');
@@ -309,9 +297,34 @@ async function routeRecordingResult(result: RecordingResult | null): Promise<voi
     }
   }
 
-  if (result.signal.aborted) return;
+  if (result.romanizeLanguage !== null) {
+    const romanize = await loadRomanizer();
+    if (result.signal.aborted) return;
+    const formatted = text !== rawText;
+    rawText = romanize(rawText, result.romanizeLanguage);
+    text = formatted ? romanize(text, result.romanizeLanguage) : rawText;
+  }
+  if (!text.trim()) {
+    showTranscriptionError(new TranscriptionFailure('unknown', failed
+      ? 'Transcription could not complete. Record again.' : 'No speech was recognized. Record again.'));
+    return;
+  }
+  if (failed) {
+    setLastTranscript(text, result.targetSnapshot);
+    settleLastTranscript('failed');
+    runtimeShell.showFailure(sessionId, 'Transcription could not complete. Last Transcript contains the text recognized so far.',
+      ['copy-full-transcript']);
+    return;
+  }
+  if (result.intent === 'agent') {
+    // Processing outranks every Agent card, so it must end before the run starts reporting.
+    runtimeShell.finish();
+    handleAgentTranscript(text);
+    return;
+  }
+  if (!delivery) return;
 
-  setLastTranscript(text, result.targetSnapshot, result.text);
+  setLastTranscript(text, result.targetSnapshot, rawText);
 
   const outcome = await deliverTranscript(text, result.targetSnapshot, result.signal, 'recording');
   if (!outcome) return;

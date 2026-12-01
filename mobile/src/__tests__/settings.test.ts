@@ -60,3 +60,8 @@ test('custom instructions accept 4000 characters and reject longer entries', () 
   expect(mobileSettingsSchema.parse({ ...defaultSettings, customInstructions }).customInstructions).toBe(customInstructions);
   expect(mobileSettingsSchema.safeParse({ ...defaultSettings, customInstructions: customInstructions + 'x' }).success).toBe(false);
 });
+
+test('leaving Sarvam keeps a Latin output script, because only Sarvam writes code-mixed text', () => {
+  const sarvam = { ...defaultSettings, transcriptionProvider: 'sarvam' as const, transcriptionScript: 'codemix' as const };
+  expect(selectTranscriptionProvider(sarvam, 'openai').transcriptionScript).toBe('roman');
+});

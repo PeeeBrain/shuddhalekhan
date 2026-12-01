@@ -40,7 +40,7 @@ describe('Google Cloud Speech-to-Text v2', () => {
       fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'token' })))
         .mockResolvedValueOnce(new Response(JSON.stringify({ results: [{ alternatives: [{ transcript: 'done' }] }] })));
       await transcriber.transcribe({ audio: new Uint8Array(64),
-        recognition: { language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: false } });
+        recognition: { language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false } });
       expect(fetchMock.mock.calls[0]?.[1]?.body.get('client_id')).toBe('original');
     } finally {
       exists.mockRestore();
@@ -75,7 +75,7 @@ describe('Google Cloud Speech-to-Text v2', () => {
     wav.set(new TextEncoder().encode('RIFF'));
     await expect(transcriber.transcribe({
       audio: wav,
-      recognition: { language: 'hi', task: 'transcribe', dictionary: ['Shuddhalekhan'], removeFillerWords: false },
+      recognition: { language: 'hi', task: 'transcribe', script: 'native', dictionary: ['Shuddhalekhan'], removeFillerWords: false },
     })).resolves.toBe('Google transcript');
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('https://oauth2.googleapis.com/token');
@@ -107,7 +107,7 @@ describe('Google Cloud Speech-to-Text v2', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ results: [{ alternatives: [{ transcript: 'transcript' }] }] })));
     await expect(createGoogleCloudSpeechTranscriber(CONFIG, CREDENTIAL).transcribe({
       audio: new Uint8Array([1, 2, 3]),
-      recognition: { language: 'bn-BD', task: 'transcribe', dictionary: ['Shuddhalekhan'], removeFillerWords: false },
+      recognition: { language: 'bn-BD', task: 'transcribe', script: 'native', dictionary: ['Shuddhalekhan'], removeFillerWords: false },
     })).resolves.toBe('transcript');
     const original = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
     const retry = JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body));
@@ -128,7 +128,7 @@ describe('Google Cloud Speech-to-Text v2', () => {
       });
     await expect(createGoogleCloudSpeechTranscriber(CONFIG, CREDENTIAL).transcribe({
       audio: new Uint8Array([1, 2, 3]),
-      recognition: { language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
       signal: controller.signal,
     })).rejects.toMatchObject({ status: 400 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -142,7 +142,7 @@ describe('Google Cloud Speech-to-Text v2', () => {
       .mockResolvedValue(new Response('', { status: 400 }));
     await expect(createGoogleCloudSpeechTranscriber(CONFIG, CREDENTIAL).transcribe({
       audio: new Uint8Array([1, 2, 3]),
-      recognition: { language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({ status: 400 });
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
@@ -151,11 +151,11 @@ describe('Google Cloud Speech-to-Text v2', () => {
     const transcriber = createGoogleCloudSpeechTranscriber(CONFIG, CREDENTIAL);
     await expect(transcriber.transcribe({
       audio: new Uint8Array(64),
-      recognition: { language: 'auto', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({ category: 'model' });
     await expect(transcriber.transcribe({
       audio: new Uint8Array(64),
-      recognition: { language: 'en', task: 'translate', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'en', task: 'translate', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({ category: 'model' });
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -165,7 +165,7 @@ describe('Google Cloud Speech-to-Text v2', () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 403, text: async () => 'private_key=secret' } as Response);
     await expect(createGoogleCloudSpeechTranscriber(CONFIG, CREDENTIAL).transcribe({
       audio: new Uint8Array(64),
-      recognition: { language: 'en', task: 'transcribe', dictionary: [], removeFillerWords: false },
+      recognition: { language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).rejects.toMatchObject({ category: 'authentication', message: expect.not.stringContaining('secret') });
   });
 });

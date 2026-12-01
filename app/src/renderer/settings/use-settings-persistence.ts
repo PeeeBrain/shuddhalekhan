@@ -29,8 +29,9 @@ export interface SettingsPersistence {
 
 /** Only the keys a transition owns, so unrelated in-flight edits are not clobbered. */
 function transcriptionSlice(config: AppConfig): TranscriptionSettingsPatch {
-  const { transcription, managedLocal, language, task, dictionary, removeFillerWords, dictation, shortcuts } = config;
-  return { transcription, managedLocal, language, task, dictionary, removeFillerWords, dictation, shortcuts };
+  const { transcription, managedLocal, language, task, script, dictionary, removeFillerWords, dictation, shortcuts } = config;
+  // Required: a key added to the patch type must be added here, or the rendered config misses main's normalization.
+  return { transcription, managedLocal, language, task, script, dictionary, removeFillerWords, dictation, shortcuts } satisfies Required<TranscriptionSettingsPatch>;
 }
 
 const SAVE_TOAST_DURATION_MS = 2500;

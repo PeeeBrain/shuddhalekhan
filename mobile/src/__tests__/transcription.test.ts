@@ -223,6 +223,22 @@ describe('provider request contracts', () => {
     });
   });
 
+  test('Roman output: Sarvam transliterates itself, other providers\' Devanagari is left for the controller', async () => {
+    const modes: string[] = [];
+    await withServer(async request => {
+      const form = await request.formData();
+      modes.push(String(form.get('mode')));
+      return new URL(request.url).pathname === '/speech-to-text' ? Response.json({ transcript: 'तू कसा आहेस' }) : Response.json({ text: 'तू कसा आहेस' });
+    }, async url => {
+      const signal = new AbortController().signal;
+      expect(await transcribe({ audio: audio(), signal, fetch: viaLocal(url),
+        settings: settings('', { transcriptionProvider: 'sarvam', transcriptionModel: 'saaras:v4', transcriptionScript: 'roman' }) })).toBe('तू कसा आहेस');
+      expect(modes).toEqual(['translit']);
+      expect(await transcribe({ audio: audio(), signal, fetch: globalThis.fetch,
+        settings: settings(`${url}/inference`, { transcriptionProvider: 'local-whisper-cpp', transcriptionScript: 'roman' }) })).toBe('तू कसा आहेस');
+    });
+  });
+
   test('Google signs a token request for the fixed audience, then recognizes on the regional host with the locale', async () => {
     const requests: { path: string; auth: string | null; body: string }[] = [];
     const signed: string[] = [];

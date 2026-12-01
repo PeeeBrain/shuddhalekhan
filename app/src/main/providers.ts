@@ -24,10 +24,7 @@ type CredentialReader = { read: (id: string) => string | null };
  * Resolves provider settings and saved credentials now, so a recording keeps
  * the provider it began with even if Settings change before it finishes.
  */
-export function getTranscriber(
-  config: AppConfig,
-  vault: CredentialReader,
-): Transcriber {
+export function getTranscriber(config: AppConfig, vault: CredentialReader): Transcriber {
   config = structuredClone(config);
   const provider = config.transcription.activeProvider;
 

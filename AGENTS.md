@@ -46,6 +46,7 @@ We need to be on the same page with terminology. When communicating, use this la
 - **text injection** means pasting transcribed Dictation text into the focused window via the clipboard-sandwich pattern.
 - **app data** means Electron's application data directory: `electron-store` config (`shuddhalekhan-config`) and the sidecar-owned `agent-audit.sqlite`.
 - **keyboard session** means the bounded microphone session the iOS app starts so its keyboard extension can dictate into another app.
+- **output script** means how Devanagari transcripts are written: native, Roman (casual Latin spelling such as "tu kasa aahes"), or code-mixed (Sarvam only). It applies to Dictation and Agent Mode.
 - **Parakeet** means the on-device speech model: Sherpa ONNX on desktop Managed Local, Core ML on iOS.
 
 ## Hit every surface

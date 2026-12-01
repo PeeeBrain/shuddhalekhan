@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { TRANSCRIPTION_PROVIDER_IDS } from '@shuddhalekhan/shared/providers';
 import { sarvamConfigSchema } from '@shuddhalekhan/shared/sarvam';
+import { TRANSCRIPT_SCRIPTS } from '@shuddhalekhan/shared/romanize';
 import { managedLocalSelectionSchema } from '../shared/managed-local-selection';
 import { hasDictionaryControlCharacters } from '../shared/transcription-features';
 
@@ -37,6 +38,7 @@ export const transcriptionSettingsPatchSchema = z.object({
   managedLocal: managedLocalSelectionSchema.optional(),
   language: z.string().min(1).max(64).optional(),
   task: z.enum(['transcribe', 'translate']).optional(),
+  script: z.enum(TRANSCRIPT_SCRIPTS).optional(),
   dictionary: z.array(z.string().min(1).max(512).refine(term => !hasDictionaryControlCharacters(term),
     'Dictionary terms cannot contain control characters.')).max(1000).optional(),
   removeFillerWords: z.boolean().optional(),

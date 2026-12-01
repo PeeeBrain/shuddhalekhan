@@ -80,13 +80,24 @@ describe('settings storage', () => {
     await store.saveSettings(original);
     const raw = JSON.parse(metadataItems.get(metadataKey)!) as { settings: Record<string, unknown> };
     for (const key of ['transcriptionProvider', 'transcriptionAuth', 'transcriptionHeaderName', 'azureRegion', 'googleProject',
-      'googleLocation', 'googleServiceAccountRef', 'sarvamMode', 'nimAutoLanguage', 'nimDictionary',
+      'googleLocation', 'googleServiceAccountRef', 'sarvamMode', 'transcriptionScript', 'nimAutoLanguage', 'nimDictionary',
       'agentProvider', 'agentApiMode', 'agentAuth', 'agentReasoning', 'agentCache']) delete raw.settings[key];
     raw.settings.language = 'en_in';
     delete raw.settings.customInstructions;
     raw.settings.systemPrompt = 'Saved instructions. '.repeat(300);
     metadataItems.set(metadataKey, JSON.stringify(raw));
     expect(await store.loadSettings()).toEqual(original);
+  });
+
+  test('a saved Sarvam translit or codemix mode becomes the output script instead of failing to load', async () => {
+    const { store, metadataItems } = createHarness(['generation-1']);
+    const original = configuredSettings({ transcriptionProvider: 'sarvam', transcriptionModel: 'saaras:v4', transcriptionEndpoint: '' });
+    await store.saveSettings(original);
+    const raw = JSON.parse(metadataItems.get(metadataKey)!) as { settings: Record<string, unknown> };
+    delete raw.settings.transcriptionScript;
+    raw.settings.sarvamMode = 'translit';
+    metadataItems.set(metadataKey, JSON.stringify(raw));
+    expect(await store.loadSettings()).toEqual({ ...original, sarvamMode: 'transcribe', transcriptionScript: 'roman' });
   });
 
   test('legacy local settings ignore an unsupported endpoint language without losing credentials or MCP setup', async () => {
