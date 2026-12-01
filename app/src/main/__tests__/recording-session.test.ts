@@ -68,7 +68,7 @@ describe('RecordingSession', () => {
       getShortcutBinding: intent => DEFAULT_SHORTCUTS[intent].binding,
       getSelectedDeviceId: () => null,
       getRecognitionSettings: () => ({ language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false }),
-      getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'auto', protectedTerms: [], formatterApiKey: null, romanize: false }),
+      getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'auto', protectedTerms: [], formatterApiKey: null }),
       getReadinessError: () => null,
       getTranscriber: () => options.transcriber ?? createTranscriber(({ audio }) => transcribe(audio)),
       captureTarget,
@@ -180,7 +180,7 @@ describe('RecordingSession', () => {
         baseUrl: 'http://localhost:11434/v1', model: 'original', apiKeyEnvVar: '',
         apiKeySource: 'environment' as const, processingConsent: true,
       } },
-      language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret', romanize: false,
+      language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret',
     };
     const onResult = vi.fn();
     session = createSession({
@@ -199,7 +199,7 @@ describe('RecordingSession', () => {
     const result = await ending;
     expect(result?.dictation).toMatchObject({
       config: { formatter: { model: 'original', processingConsent: true } },
-      language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret', romanize: false,
+      language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret',
     });
   });
 
@@ -602,7 +602,7 @@ describe('RecordingSession', () => {
       getSelectedDeviceId: () => null, getRecordingActivationMode: () => 'toggle',
       getShortcutBinding: intent => DEFAULT_SHORTCUTS[intent].binding,
       getRecognitionSettings: () => ({ language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false }),
-      getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'en', protectedTerms: [], formatterApiKey: null, romanize: false }),
+      getDictationContext: () => ({ config: { mode: 'batch', formatter: null }, language: 'en', protectedTerms: [], formatterApiKey: null }),
       getReadinessError: () => null, getTranscriber: () => createTranscriber(transcribe),
       captureTarget: () => null, isAgentModeEnabled: () => false, onResult() {}, onError() {},
     });
@@ -1543,7 +1543,13 @@ describe('RecordingSession', () => {
     expect(session.begin('dictation', 'next')).toBe(true);
   });
 
-  it('returns Recognized So Far when streaming and Batch fallback both fail', async () => {
+  const failedStreamingCases = [
+    ['native', 'recognized so far', 'recognized so far maybe', 'recognized so far', null],
+    ['roman', 'तू कसा क', 'तू कसा का', 'तू कसा', 'mr'],
+  ] as const;
+  it.each(failedStreamingCases)('recovers %s partial text when streaming and batch both fail', async (
+    ...[script, committed, tentative, recovered, romanizeLanguage]: (typeof failedStreamingCases)[number]
+  ) => {
     let publishSnapshot!: (snapshot: { sequence: number; committed: string; tentative: string }) => void;
     const onError = vi.fn();
     const onResult = vi.fn();
@@ -1571,6 +1577,7 @@ describe('RecordingSession', () => {
     session = createSession({
       runtimeShell,
       transcriber,
+      getRecognitionSettings: () => ({ language: 'mr', task: 'transcribe', script, dictionary: [], removeFillerWords: false }),
       getRecordingActivationMode,
       keyboardHook: {
         start: keyboardStart,
@@ -1583,16 +1590,18 @@ describe('RecordingSession', () => {
     });
 
     session.begin('dictation', 'recognized-so-far');
-    publishSnapshot({ sequence: 0, committed: 'recognized so far', tentative: 'recognized so far maybe' });
+    publishSnapshot({ sequence: 0, committed, tentative });
+    expect(runtimeShell.showStreamingPreview).toHaveBeenCalledWith('recognized-so-far', committed, tentative);
     const ending = session.end();
     const completion = session.complete(new Uint8Array(128).fill(4));
 
     await expect(completion).resolves.toMatchObject({
-      text: 'recognized so far',
+      text: recovered,
+      romanizeLanguage,
       outcome: { kind: 'failed', message: 'Batch fallback failed' },
     });
-    await expect(ending).resolves.toMatchObject({ text: 'recognized so far' });
-    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ text: 'recognized so far' }));
+    await expect(ending).resolves.toMatchObject({ text: recovered });
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ text: recovered }));
     expect(onError).not.toHaveBeenCalled();
   });
 

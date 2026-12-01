@@ -326,7 +326,7 @@ final class KeyboardViewController: UIInputViewController {
 
   /// Dictates in the keyboard (iOS 26): with its own Parakeet where that fits in the keyboard's memory (downloaded on
   /// the first try), else with Apple's speech recognition, as Hex's keyboard does. False leaves it to the app: before
-  /// iOS 26, or in a field UIKit can't name, which can't be told from the next one.
+  /// iOS 26, in a field UIKit can't name, which can't be told from the next one, or for Marathi and Hindi.
   private func startLocally() -> Bool {
     guard #available(iOS 26.0, *) else { return false }
     guard let document = keyboard?.engine.target.documentIdentifier else {
@@ -335,6 +335,11 @@ final class KeyboardViewController: UIInputViewController {
     }
     // Until a session says the language, Apple's speech recognition in the iPhone's.
     let language = UserDefaults.standard.string(forKey: Self.languageKey)
+    // Once the app supplies a Hindi or Marathi selection, keep its Output Script by requiring a session.
+    if let language, ["mr", "hi"].contains(language.lowercased().split(separator: "-").first ?? "") {
+      log.notice("Keyboard dictation: \(language, privacy: .public) requires a keyboard session")
+      return false
+    }
     let parakeet = language.flatMap { try? ParakeetConfiguration(language: $0) }
     let memory = KeyboardParakeet.memory()
     let engine: KeyboardLocalDictation.Engine

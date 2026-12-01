@@ -68,12 +68,17 @@ struct IndicConformerModel: Sendable, Equatable {
   /// gets the fraction of bytes downloaded.
   func install(progress: @escaping @Sendable (Double) -> Void) async throws {
     let manager = FileManager.default
+    var root = Self.root
+    try manager.createDirectory(at: root, withIntermediateDirectories: true)
+    var resources = URLResourceValues()
+    resources.isExcludedFromBackup = true
+    try root.setResourceValues(resources)
     // A download the app was closed during leaves its staging folder; installs run one at a time.
-    for entry in (try? manager.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil)) ?? []
+    for entry in (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
     where entry.lastPathComponent.hasPrefix(".staging-") {
       try? manager.removeItem(at: entry)
     }
-    let staging = Self.root.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
+    let staging = root.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
     try manager.createDirectory(at: staging, withIntermediateDirectories: true)
     defer { try? manager.removeItem(at: staging) }
 
@@ -84,7 +89,7 @@ struct IndicConformerModel: Sendable, Equatable {
     }
     try? manager.removeItem(at: directory)
     try manager.moveItem(at: staging, to: directory)
-    for old in (try? manager.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil)) ?? []
+    for old in (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
     where old.lastPathComponent.hasPrefix("\(language)-") && old.lastPathComponent != directory.lastPathComponent {
       try? manager.removeItem(at: old)
     }

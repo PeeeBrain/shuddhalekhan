@@ -278,7 +278,8 @@ mock.module('../recording-session', () => ({
       sessionOptions = {
         ...options,
         onResult: (result: any) => route(result ? {
-          dictation: options.getDictationContext(),
+          dictation: result.intent === 'dictation' ? options.getDictationContext() : null,
+          romanizeLanguage: null,
           signal: new AbortController().signal,
           outcome: { kind: 'completed' },
           ...result,
@@ -863,7 +864,7 @@ describe('main process IPC orchestration', () => {
       await sessionOptions.onResult({
         text: 'kde words', intent: 'dictation', recordingSessionId: 'kde', targetSnapshot,
         signal: new AbortController().signal, outcome: { kind: 'completed' },
-        dictation: { config: { mode: 'batch', formatter: null }, language: 'auto', protectedTerms: [], formatterApiKey: null, romanize: false },
+        dictation: { config: { mode: 'batch', formatter: null }, language: 'auto', protectedTerms: [], formatterApiKey: null },
       });
 
       expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('kde words');
@@ -927,7 +928,7 @@ describe('main process IPC orchestration', () => {
       dictation: {
         config: { mode: 'corrected', formatter: { baseUrl: 'http://localhost:11434/v1',
           model: 'original-model', apiKeyEnvVar: '', apiKeySource: 'environment', processingConsent: true } },
-        language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret', romanize: false,
+        language: 'mr', protectedTerms: ['Shuddhalekhan'], formatterApiKey: 'original-secret',
       },
     });
     await formatting;
@@ -948,21 +949,30 @@ describe('main process IPC orchestration', () => {
       text: 'तू कसा', intent: 'dictation', recordingSessionId: 'cancelled-roman',
       targetSnapshot: defaultTargetSnapshot, signal: controller.signal,
       outcome: { kind: 'failed', message: 'Batch fallback failed' },
-      dictation: { config: { mode: 'corrected', formatter: null }, language: 'mr', protectedTerms: [], formatterApiKey: null, romanize: true },
+      romanizeLanguage: 'mr',
     });
     controller.abort();
     await routing;
     expect(runtimeShellShowFailure).not.toHaveBeenCalled();
   });
 
+  it('romanizes only the outgoing text for Batch Dictation and Agent Mode', async () => {
+    getConfig.mockReturnValue({ ...baseConfig, agent: { ...baseConfig.agent, enabled: true } });
+    const result = { text: 'तू कसा आहेस', romanizeLanguage: 'mr', targetSnapshot: defaultTargetSnapshot };
+    await sessionOptions.onResult({ ...result, intent: 'dictation' });
+    expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('tu kasa aahes');
+    await sessionOptions.onResult({ ...result, intent: 'agent' });
+    expect(agentStartRun.mock.calls[0]?.[1]).toBe('tu kasa aahes');
+    expect(applyDictationFormatter).not.toHaveBeenCalled();
+  });
+
   it('inserts nothing and keeps the previous transcript when Roman conversion leaves no text', async () => {
     const { setLastTranscript, getLastTranscript } = await import('../last-transcript');
     setLastTranscript('previous words', defaultTargetSnapshot);
-    const dictation = { config: { mode: 'corrected', formatter: null }, language: 'mr', protectedTerms: [], formatterApiKey: null, romanize: true };
     await sessionOptions.onResult({ text: '॰', intent: 'dictation', recordingSessionId: 'marks-only',
-      targetSnapshot: defaultTargetSnapshot, dictation });
+      targetSnapshot: defaultTargetSnapshot, romanizeLanguage: 'mr' });
     await sessionOptions.onResult({ text: '॰', intent: 'dictation', recordingSessionId: 'marks-only-failed',
-      targetSnapshot: defaultTargetSnapshot, dictation, outcome: { kind: 'failed', message: 'Batch fallback failed' } });
+      targetSnapshot: defaultTargetSnapshot, romanizeLanguage: 'mr', outcome: { kind: 'failed', message: 'Batch fallback failed' } });
     expect(simulatePaste).not.toHaveBeenCalled();
     expect(electronMock.clipboard.writeText).not.toHaveBeenCalled();
     expect(getLastTranscript()).toMatchObject({ text: 'previous words', injectionStatus: 'pending' });
@@ -1745,7 +1755,7 @@ describe('main process IPC orchestration', () => {
       },
     });
     // The formatter's script and dictionary checks only work on the words as spoken.
-    expect(sessionOptions.getRecognitionSettings('dictation').script).toBe('native');
+    expect(sessionOptions.getRecognitionSettings('dictation').script).toBe('roman');
     expect(sessionOptions.getRecognitionSettings('agent').script).toBe('roman');
 
     await sessionOptions.onResult({
@@ -1753,6 +1763,7 @@ describe('main process IPC orchestration', () => {
       intent: 'dictation',
       targetSnapshot: defaultTargetSnapshot,
       recordingSessionId: 'session-corrected-roman',
+      romanizeLanguage: 'mr',
     });
 
     expect(applyDictationFormatter).toHaveBeenCalledWith(expect.objectContaining({ rawText: 'अं तू कसा आहेस' }));
@@ -1774,7 +1785,7 @@ describe('main process IPC orchestration', () => {
     });
 
     await sessionOptions.onResult({ text: 'ज्ञान', intent: 'dictation', targetSnapshot: defaultTargetSnapshot,
-      dictation: sessionOptions.getDictationContext(), recordingSessionId: 'session-corrected-local-marathi' });
+      romanizeLanguage: sessionOptions.getRecognitionSettings('dictation').language, recordingSessionId: 'session-corrected-local-marathi' });
 
     expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('dnyan');
   });

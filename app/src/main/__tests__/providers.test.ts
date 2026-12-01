@@ -3,10 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import {
   buildOpenAiEndpoint,
   validateProviderReadiness,
-  withRomanization,
-  type RecognitionSettings,
-  type StreamingTranscriptSnapshot,
-  type StreamingTranscriptionRequest,
 } from '../transcription';
 import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
 import {
@@ -762,8 +758,6 @@ describe('provider capabilities', () => {
 });
 
 describe('output script', () => {
-  const recognition: RecognitionSettings = { language: 'mr', task: 'transcribe', script: 'roman', dictionary: [], removeFillerWords: false };
-
   it('writes Devanagari in casual Latin spelling and leaves other text alone', async () => {
     const romanize = await loadRomanizer();
     expect(romanize('तू कसा आहेस?', 'mr')).toBe('tu kasa aahes?');
@@ -782,40 +776,6 @@ describe('output script', () => {
     // No Devanagari survives, or Corrected Dictation would stop protecting Roman dictionary spellings.
     expect(romanize('ॐ नमः शिवाय', 'mr')).toBe('om namah shivay');
     expect(romanize('আমি বাড়ি যাব। तू कसा आहेस।', 'auto')).toBe('আমি বাড়ি যাব। tu kasa aahes.');
-  });
-
-  it('romanizes a non-Sarvam batch transcript only when the recording asks for Roman', async () => {
-    globalThis.fetch = vi.fn(async () => Response.json({ text: 'तू कसा आहेस' })) as unknown as typeof fetch;
-    const { getTranscriber } = await import('../providers');
-    const transcriber = getTranscriber(BASE_CONFIG, createVault({ 'openai-api-key': 'sk-test' }));
-    const audio = new Uint8Array([1]);
-    expect(await transcriber.transcribe({ audio, recognition })).toBe('tu kasa aahes');
-    expect(await transcriber.transcribe({ audio, recognition: { ...recognition, script: 'native' } })).toBe('तू कसा आहेस');
-  });
-
-  it('keeps streaming previews ordered and their committed text a prefix, even mid-word', async () => {
-    let emit: ((snapshot: StreamingTranscriptSnapshot) => void) | undefined;
-    const previews: StreamingTranscriptSnapshot[] = [];
-    const streaming = withRomanization({
-      id: 'whisper-live-kit',
-      capabilities: { maxDurationSeconds: null },
-      transcribe: async () => '',
-      startStreaming(request: StreamingTranscriptionRequest) {
-        emit = request.onSnapshot;
-        return { send: async () => {}, finish: async () => 'तू कसा आहेस', cancel() {} };
-      },
-    });
-    const session = streaming.startStreaming?.({ recognition, onSnapshot: snapshot => previews.push(snapshot) });
-    emit?.({ sequence: 1, committed: '', tentative: 'तू' });
-    // "मी" alone is spelled "me"; romanizing the whole tentative text would break the committed prefix.
-    emit?.({ sequence: 2, committed: 'तू कसा मी', tentative: 'तू कसा मीठ' });
-    // A finished sentence before the split word stays committed.
-    emit?.({ sequence: 3, committed: 'तू कसा।मी', tentative: 'तू कसा।मीठ' });
-    expect(await session?.finish()).toBe('tu kasa aahes');
-    expect(previews.map(({ sequence }) => sequence)).toEqual([1, 2, 3]);
-    for (const { committed, tentative } of previews) expect(tentative.startsWith(committed)).toBe(true);
-    expect(previews[1]).toMatchObject({ committed: 'tu kasa ', tentative: 'tu kasa mith' });
-    expect(previews[2]).toMatchObject({ committed: 'tu kasa.', tentative: 'tu kasa.mith' });
   });
 
   it('romanizes IndicConformer transcripts in the model\'s language', () => {

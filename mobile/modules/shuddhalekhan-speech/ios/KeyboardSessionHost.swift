@@ -312,12 +312,8 @@ final class KeyboardSessionHost {
       do {
         let text = try await speech.transcribe(url, configuration: configuration).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !Task.isCancelled else { return }
-        let formatted = if let preferences, text.utf8.count <= KeyboardSession.maxTextBytes {
-          await DictationCleanup.format(text, preferences: preferences, language: configuration.language)
-        } else {
-          text
-        }
-        result = .success(Romanizer.output(formatted, language: configuration.language))
+        let formatting = text.utf8.count <= KeyboardSession.maxTextBytes ? preferences : nil
+        result = .success(await DictationCleanup.output(text, preferences: formatting, language: configuration.language))
       } catch { result = .failure(error) }
       await stopSound
       if !Task.isCancelled { self.complete(id, result) }
