@@ -176,8 +176,16 @@ export class MobileController {
         const { preferences, language } = operation.dictation;
         transcript = validateTranscript(await this.ports.formatDictation(transcript, preferences, language), true);
       }
-      // Parakeet recognizes neither Hindi nor Marathi, so only endpoint text needs a script.
+      const native = transcript;
       if (!onDevice) transcript = validateTranscript(await inOutputScript(transcript, this.state.settings));
+      const vocabulary = operation.dictation?.preferences.vocabularyEnabled ? operation.dictation : undefined;
+      if (vocabulary && transcript !== native && this.ports.formatDictation) {
+        // Vocabulary again on the Roman text, so "Google" also matches गूगल written as "google". Legacy style and no
+        // cleanup leave everything else as formatted.
+        active.signal.throwIfAborted();
+        const preferences = { ...vocabulary.preferences, style: 'legacy' as const, cleanupEnabled: false };
+        transcript = validateTranscript(await this.ports.formatDictation(transcript, preferences, vocabulary.language), true);
+      }
       // Recognition can start immediately. Keep the recording route until the Stop cue finishes.
       if (stopCue) await stopCue;
       active.signal.throwIfAborted();

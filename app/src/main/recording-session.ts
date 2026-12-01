@@ -40,8 +40,6 @@ export interface DictationDeliveryContext {
   language: string;
   protectedTerms: string[];
   formatterApiKey: string | null;
-  /** Corrected Dictation transcribes Devanagari and romanizes after formatting. */
-  romanize: boolean;
 }
 
 export interface RecordingResult {
@@ -51,6 +49,7 @@ export interface RecordingResult {
   recordingSessionId: string;
   outcome: NonNullable<RecordingPresentationEnvelope['outcome']>;
   dictation: DictationDeliveryContext | null;
+  romanizeLanguage: string | null;
   signal: AbortSignal;
 }
 
@@ -390,7 +389,13 @@ export class RecordingSession {
         this.onErrorCallback(err);
         return null;
       }
-      const recognizedSoFar = run.streaming?.ledger.current().committed;
+      const preview = run.streaming?.ledger.current();
+      let recognizedSoFar = preview?.committed;
+      // A provider can put the boundary inside a word. Only complete words can be spelled in Roman.
+      if (preview && recognizedSoFar && run.recognition.script === 'roman'
+        && /^[\p{L}\p{M}\p{N}\u200C\u200D]/u.test(preview.tentative.slice(recognizedSoFar.length))) {
+        recognizedSoFar = recognizedSoFar.replace(/[\p{L}\p{M}\p{N}\u200C\u200D]+$/u, '').trimEnd();
+      }
       if (recognizedSoFar) {
         const result = this.createRecordingResult(
           run,
@@ -610,6 +615,8 @@ export class RecordingSession {
       recordingSessionId: run.id,
       outcome,
       dictation: run.dictation,
+      romanizeLanguage: run.recognition.script === 'roman' && run.transcriber.id !== 'sarvam'
+        ? run.recognition.language : null,
       signal: run.abort.signal,
     };
   }

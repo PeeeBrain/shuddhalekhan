@@ -79,25 +79,29 @@ describe('mobile command lifecycle', () => {
     expect(applied).toEqual(['notes:en']);
   });
 
-  test('Roman Dictation formats the endpoint\'s Devanagari, then romanizes it, so Vocabulary still matches', async () => {
+  test('Roman Dictation formats the Devanagari, romanizes it, then applies Vocabulary to the Roman text', async () => {
     const formatted: string[] = [];
     const controller = new MobileController({
       recorder: recorder().port,
-      fetch: Object.assign(async () => Response.json({ text: 'मुंबई metro' }), { preconnect: fetch.preconnect }),
+      fetch: Object.assign(async () => Response.json({ text: 'मुंबई metro गूगल' }), { preconnect: fetch.preconnect }),
       loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'endpoint', transcriptionProvider: 'openai',
         transcriptionKey: 'transcription-secret', language: 'mr', transcriptionScript: 'roman' }),
       saveSettings: async value => value,
       getDictationPreferences: async () => ({
-        style: 'notes', vocabularyEnabled: true, vocabulary: ['मुंबई-Metro'], sessionMinutes: 10, cleanupEnabled: false,
+        style: 'notes', vocabularyEnabled: true, vocabulary: ['मुंबई-Metro', 'Google'], sessionMinutes: 10, cleanupEnabled: true,
       }),
-      formatDictation: async text => { formatted.push(text); return text.replace('मुंबई metro', 'मुंबई-Metro'); },
+      // Stands in for the native matcher (DictationVocabulary) on the two terms.
+      formatDictation: async (text, snapshot) => {
+        formatted.push(`${snapshot.style}:${snapshot.cleanupEnabled}:${text}`);
+        return text.replace('मुंबई metro', 'मुंबई-Metro').replace(/\bgoogle\b/u, 'Google');
+      },
     });
     await controller.initialize();
     await controller.startRecording('dictation');
     await controller.stopRecording();
 
-    expect(formatted).toEqual(['मुंबई metro']);
-    expect(controller.getSnapshot().transcript).toBe('mumbai-Metro');
+    expect(formatted).toEqual(['notes:true:मुंबई metro गूगल', 'legacy:false:mumbai-Metro google']);
+    expect(controller.getSnapshot().transcript).toBe('mumbai-Metro Google');
   });
 
   test('a Roman transcript that converts to nothing is reported as no speech, not published', async () => {
