@@ -1,6 +1,6 @@
 import Foundation
 
-// Run by scripts/build-ios.sh on macOS: swiftc ParakeetConfiguration.swift ParakeetConfigurationCheck.swift.
+// Run by scripts/build-ios.sh on macOS: swiftc ParakeetConfiguration.swift LocalSpeech.swift ParakeetConfigurationCheck.swift.
 @main
 struct ParakeetConfigurationCheck {
   static func main() {
@@ -18,6 +18,13 @@ struct ParakeetConfigurationCheck {
     for language in ["hi", "mr", "ja"] {
       precondition((try? ParakeetConfiguration(language: language)) == nil, language)
     }
+    // The app routes Marathi and Hindi, with any region, to IndicConformer and everything else to Parakeet.
+    for (language, expected) in [("mr", "mr"), ("hi-IN", "hi")] {
+      guard case .indicConformer(let model) = try! LocalSpeechConfiguration(language: language) else { fatalError(language) }
+      precondition(model.language == expected, language)
+    }
+    guard case .parakeet = try! LocalSpeechConfiguration(language: "en-IN") else { fatalError("en-IN") }
+    precondition((try? LocalSpeechConfiguration(language: "ja")) == nil)
     print("Parakeet configuration checks passed.")
   }
 }

@@ -50,3 +50,8 @@ yarn-error.*
 /targets/transcript-keyboard/ParakeetConfiguration.swift
 /targets/transcript-keyboard/DictationFormatter.swift
 /targets/agent-activity/SystemDictationAttributes.swift
+
+# Fetched and bundled by scripts/build-ios.sh
+/modules/shuddhalekhan-speech/ios/onnxruntime.xcframework/
+/modules/shuddhalekhan-speech/ios/romanizer.js
+/modules/shuddhalekhan-speech/ios/ONNXRuntime-*.txt

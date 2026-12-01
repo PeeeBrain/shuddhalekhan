@@ -5,6 +5,7 @@ import { isManagedLocalThreadCount } from './managed-local-threads';
 import { decodeManagedLocal, type LocalRecognizer } from './managed-local-decode';
 import { localVocabularySchema } from './managed-local-vocabulary';
 import { cleanFillerWords } from './transcription';
+import { managedLocalModelSchema } from '../shared/managed-local-selection';
 
 const SAMPLE_RATE = 16_000;
 
@@ -49,7 +50,7 @@ async function handleMessage(message: unknown): Promise<void> {
 }
 
 const runtimeSchema = z.object({
-  model: z.enum(['parakeet', 'granite']), backend: z.enum(['cpu', 'cuda']), modelPath: z.string(), libraryPaths: z.array(z.string()).optional(),
+  model: managedLocalModelSchema, backend: z.enum(['cpu', 'cuda']), modelPath: z.string(), libraryPaths: z.array(z.string()).optional(),
   contextual: z.boolean().optional(),
   formattingPath: z.string().optional(),
 });

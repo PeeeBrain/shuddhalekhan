@@ -166,7 +166,7 @@ export class MobileController {
       let transcript: string;
       const onDevice = operation.localOnly || this.state.settings.transcriptionSource === 'on-device';
       if (onDevice) {
-        if (!this.ports.transcribeOnDevice) throw new Error('On-device Parakeet is unavailable in this build.');
+        if (!this.ports.transcribeOnDevice) throw new Error('On-device transcription is unavailable in this build.');
         transcript = validateTranscript((await this.ports.transcribeOnDevice(active.signal, this.state.settings.language)).trim(), true);
       } else {
         transcript = await transcribe({ audio, settings: this.state.settings, fetch: this.ports.fetch, signal: active.signal, signGoogleJwt: this.ports.signGoogleJwt });
@@ -177,7 +177,7 @@ export class MobileController {
         transcript = validateTranscript(await this.ports.formatDictation(transcript, preferences, language), true);
       }
       const native = transcript;
-      if (!onDevice) transcript = validateTranscript(await inOutputScript(transcript, this.state.settings));
+      transcript = validateTranscript(await inOutputScript(transcript, this.state.settings, onDevice));
       const vocabulary = operation.dictation?.preferences.vocabularyEnabled ? operation.dictation : undefined;
       if (vocabulary && transcript !== native && this.ports.formatDictation) {
         // Vocabulary again on the Roman text, so "Google" also matches गूगल written as "google". Legacy style and no

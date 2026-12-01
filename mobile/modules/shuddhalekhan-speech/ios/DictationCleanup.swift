@@ -28,6 +28,15 @@ enum DictationCleanup {
     }
   }
 
+  /// Native Dictation's final text: formatted (with `preferences`), in the output script, then Vocabulary again so
+  /// "Google" also matches गूगल romanized to "google". The app's own recordings romanize in JavaScript instead.
+  static func output(_ text: String, preferences: DictationPreferences?, language: String) async -> String {
+    let formatted = if let preferences { await format(text, preferences: preferences, language: language) } else { text }
+    let roman = await Romanizer.output(formatted, language: language)
+    guard let preferences, preferences.vocabularyEnabled, roman != formatted else { return roman }
+    return DictationVocabulary(preferences.vocabulary).apply(to: roman)
+  }
+
   static func format(_ text: String, preferences: DictationPreferences, language: String) async -> String {
     let vocabulary = DictationVocabulary(preferences.vocabularyEnabled ? preferences.vocabulary : [])
     let normalized = vocabulary.apply(to: text)

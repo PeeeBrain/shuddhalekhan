@@ -60,8 +60,8 @@ enum KeyboardSession {
     let error: String?
     let level: Float?
     var style: DictationStyle? = nil
-    /// The session's Parakeet language (`ParakeetConfiguration.language`), which the keyboard keeps for dictating
-    /// without a session (`KeyboardLocalDictation`).
+    /// The session's local speech language (`LocalSpeechConfiguration.language`), which the keyboard keeps for
+    /// dictating without a session (`KeyboardLocalDictation`).
     var language: String? = nil
 
     static let ended = State(sessionEndsAt: 0, requestId: nil, mode: nil, agentReady: false,

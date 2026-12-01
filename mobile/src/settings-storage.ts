@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { defaultSettings, mobileSettingsSchema, type MobileSettings } from './settings';
 import { SARVAM_MODES } from '@shuddhalekhan/shared/sarvam';
 import { secretFields } from './secret-fields';
-import { isParakeetLanguage } from './languages';
+import { isOnDeviceLanguage, languageBase } from './languages';
 
 const metadataKey = 'shuddhalekhan.settings';
 const secretMask = Object.fromEntries(secretFields.map(({ field }) => [field, true])) as Record<typeof secretFields[number]['field'], true>;
@@ -59,9 +59,10 @@ function readEnvelope(raw: string): Envelope | null {
   try {
     const decoded: unknown = JSON.parse(raw);
     const envelope = envelopeSchema.parse(decoded);
-    // Old local inference ignored the endpoint language; keep that behavior when upgrading.
+    // Old local inference was Parakeet only and ignored the endpoint language; keep that behavior when upgrading.
+    const { language } = envelope.settings;
     if (envelope.settings.transcriptionProvider === undefined && envelope.settings.transcriptionSource === 'on-device'
-      && !isParakeetLanguage(envelope.settings.language)) envelope.settings.language = '';
+      && (!isOnDeviceLanguage(language) || ['hi', 'mr'].includes(languageBase(language)))) envelope.settings.language = '';
     const { sarvamMode } = envelope.settings;
     if (sarvamMode === 'translit' || sarvamMode === 'codemix') {
       // An inactive Sarvam mode never changed other providers' text, so it must not start now.

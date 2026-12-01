@@ -1,6 +1,6 @@
 import type { RecordingCue } from '@shuddhalekhan/shared/recording-cue';
 import { requireOptionalNativeModule } from 'expo';
-import { isParakeetLanguage, languageBase } from './languages';
+import { isOnDeviceLanguage, languageBase } from './languages';
 import type { KeyboardSessionEvent } from './keyboard-session';
 
 type Progress = { phase: 'downloading' | 'installing'; fraction: number };
@@ -11,6 +11,7 @@ type NativeSpeech = {
   getDictationReadiness?(): Promise<unknown>;
   requestDictationMicrophone?(): Promise<boolean>;
   setDictationModelLanguage?(language: string): Promise<void>;
+  setDictationRoman?(roman: boolean): Promise<void>;
   formatDictation?(text: string, snapshot: string, language: string): Promise<string>;
   consumeControlDictation?(): Promise<boolean>;
   consumeSystemDictation?(): Promise<string | null>;
@@ -38,6 +39,6 @@ type NativeSpeech = {
 export const speech = requireOptionalNativeModule<NativeSpeech>('ShuddhalekhanSpeech');
 
 export function checkedLocalLanguage(language: string): string {
-  if (!isParakeetLanguage(language)) throw new Error('Parakeet does not support this language. Choose a supported language or use an endpoint.');
+  if (!isOnDeviceLanguage(language)) throw new Error('On-device transcription does not support this language. Choose a supported language or use an endpoint.');
   return languageBase(language);
 }

@@ -8,7 +8,7 @@ import {
   multilineTextAlignment, pickerStyle, submitLabel, tag, textInputAutocapitalization,
 } from '@expo/ui/swift-ui/modifiers';
 import type { DictationPreferences, DictationStyle, SessionMinutes } from '../dictation-preferences';
-import { isParakeetLanguage, languageLabel } from '../languages';
+import { isOnDeviceLanguage, languageLabel } from '../languages';
 import { agentCredentialsReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
 import { color } from './kit';
@@ -192,7 +192,7 @@ function Steps({ steps }: { steps: string[] }) {
 
 function modelCheck(app: App): Check {
   const base = { title: 'Speech model' } as const;
-  if (!isParakeetLanguage(app.settings.language)) return { ...base, status: `No ${languageLabel(app.settings.language)}`, state: 'problem' };
+  if (!isOnDeviceLanguage(app.settings.language)) return { ...base, status: `No ${languageLabel(app.settings.language)}`, state: 'problem' };
   const model = app.localModel;
   if (app.preparingModel && model.kind !== 'ready') return { ...base, status: 'Preparing…', state: 'unknown' };
   switch (model.kind) {
@@ -229,7 +229,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
     // Agent Mode is optional; only shown when the user turned it on.
     ...(app.settings.agentEnabled ? [{ title: 'Agent', ...(agentReady ? { status: 'Ready', state: 'ok' } : { status: 'Needs setup', state: 'problem' }) } satisfies Check] : []),
   ];
-  const canInstall = model.state === 'problem' && (app.localModel.kind === 'missing' || app.localModel.kind === 'error') && isParakeetLanguage(app.settings.language);
+  const canInstall = model.state === 'problem' && (app.localModel.kind === 'missing' || app.localModel.kind === 'error') && isOnDeviceLanguage(app.settings.language);
   const canStart = model.state === 'ok' && app.phase === 'idle' && !session.starting;
   const m = Math.floor(session.remainingSeconds / 60);
   const s = String(session.remainingSeconds % 60).padStart(2, '0');

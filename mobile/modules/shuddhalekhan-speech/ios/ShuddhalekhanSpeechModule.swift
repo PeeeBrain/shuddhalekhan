@@ -12,103 +12,126 @@ private enum SpeechError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .modelMissing:
-      return "The Parakeet model is not installed. Install it before transcribing."
+      return "The speech model is not installed. Install it before transcribing."
     case .invalidRecording:
       return "The recording must be an existing local file."
     }
   }
 }
 
-actor ParakeetEngine {
-  static let shared = ParakeetEngine()
+/// The app's one on-device recognizer: Parakeet through FluidAudio, or IndicConformer for Marathi and Hindi. Only one
+/// model stays loaded, including when switching languages.
+actor LocalSpeechEngine {
+  static let shared = LocalSpeechEngine()
+  typealias Progress = @Sendable (_ phase: String, _ fraction: Double) -> Void
+  private enum Loaded {
+    case parakeet(AsrManager, ParakeetModel)
+    case indicConformer(IndicConformer, IndicConformerModel)
+  }
   private let log = Logger(subsystem: "com.shuddhalekhan.mobile", category: "SpeechPerf")
-  private var manager: AsrManager?
-  private var managerModel: ParakeetModel?
+  private var loaded: Loaded?
   private let work = SpeechWorkQueue()
 
-  func install(configuration: ParakeetConfiguration, progress: @escaping ProgressHandler) async throws {
-    try await work.run {
-      _ = try await self.loadManager(configuration: configuration, downloadIfMissing: true, progress: progress)
+  func install(configuration: LocalSpeechConfiguration, progress: @escaping Progress) async throws {
+    if case .indicConformer(let model) = configuration {
+      // Off the work queue: a keyboard session keeps transcribing with its loaded model meanwhile. JS runs one install
+      // at a time.
+      try await model.install { progress("downloading", $0) }
+      progress("installing", 1)
     }
+    try await work.run { try await self.load(configuration, downloadIfMissing: true, progress: progress) }
   }
 
-  func prepare(configuration: ParakeetConfiguration) async throws {
-    try await work.run {
-      _ = try await self.loadManager(configuration: configuration, downloadIfMissing: false)
-    }
+  func prepare(configuration: LocalSpeechConfiguration) async throws {
+    try await work.run { try await self.load(configuration, downloadIfMissing: false) }
   }
 
-  func transcribe(_ url: URL, configuration: ParakeetConfiguration) async throws -> String {
+  func transcribe(_ url: URL, configuration: LocalSpeechConfiguration) async throws -> String {
     try await work.run { try await self.transcribeRecording(url, configuration: configuration) }
   }
 
-  private func transcribeRecording(_ url: URL, configuration: ParakeetConfiguration) async throws -> String {
+  private func transcribeRecording(_ url: URL, configuration: LocalSpeechConfiguration) async throws -> String {
     try Task.checkCancellation()
     let operation = UUID().uuidString
     let started = ProcessInfo.processInfo.systemUptime
-    let cached = managerModel == configuration.model && manager != nil
-    log.notice("SpeechPerf transcription id=\(operation, privacy: .public) stage=requested cached=\(cached, privacy: .public)")
-    let manager = try await loadManager(configuration: configuration, downloadIfMissing: false)
+    log.notice("SpeechPerf transcription id=\(operation, privacy: .public) stage=requested")
+    try await load(configuration, downloadIfMissing: false)
     try Task.checkCancellation()
 
-    var state = try TdtDecoderState()
-    let text = try await manager.transcribe(
-      url, decoderState: &state,
-      language: configuration.model == .multilingual ? Language(rawValue: configuration.language) : nil
-    ).text
+    let text: String
+    switch loaded {
+    case .parakeet(let manager, let model):
+      var state = try TdtDecoderState()
+      text = try await manager.transcribe(
+        url, decoderState: &state,
+        language: model == .multilingual ? Language(rawValue: configuration.language) : nil
+      ).text
+    case .indicConformer(let recognizer, _):
+      text = try recognizer.transcribe(try AudioConverter().resampleAudioFile(url))
+    case nil:
+      throw SpeechError.modelMissing
+    }
     try Task.checkCancellation()
     let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1_000
     log.notice("SpeechPerf transcription id=\(operation, privacy: .public) stage=done elapsed_ms=\(elapsed, privacy: .public)")
     return text
   }
 
-  private func loadManager(
-    configuration: ParakeetConfiguration,
-    downloadIfMissing: Bool,
-    progress: ProgressHandler? = nil
-  ) async throws -> AsrManager {
-    if managerModel == configuration.model, let manager { return manager }
-    // Keep only one encoder resident, including when switching languages.
-    manager = nil
-    managerModel = nil
+  private func load(_ configuration: LocalSpeechConfiguration, downloadIfMissing: Bool, progress: Progress? = nil) async throws {
+    switch (configuration, loaded) {
+    case (.parakeet(let wanted), .parakeet(_, let model)) where wanted.model == model: return
+    case (.indicConformer(let wanted), .indicConformer(_, let model)) where wanted == model: return
+    default: loaded = nil
+    }
 
     let started = ProcessInfo.processInfo.systemUptime
     log.notice("SpeechPerf model stage=requested")
+    switch configuration {
+    case .parakeet(let parakeet):
+      let manager = try await loadParakeet(parakeet, downloadIfMissing: downloadIfMissing, progress: progress)
+      loaded = .parakeet(manager, parakeet.model)
+    case .indicConformer(let model):
+      guard model.isInstalled else { throw SpeechError.modelMissing }
+      do { loaded = .indicConformer(try IndicConformer(directory: model.directory), model) } catch {
+        // Unreadable files: report the model missing so Settings offers the download again.
+        try? FileManager.default.removeItem(at: model.directory)
+        throw error
+      }
+    }
+    let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1_000
+    log.notice("SpeechPerf model stage=ready elapsed_ms=\(elapsed, privacy: .public)")
+  }
+
+  private func loadParakeet(
+    _ configuration: ParakeetConfiguration, downloadIfMissing: Bool, progress: Progress?
+  ) async throws -> AsrManager {
     let version: AsrModelVersion = configuration.model == .english ? .v2 : .v3
     let directory = AsrModels.defaultCacheDirectory(for: version)
     let models: AsrModels
     if downloadIfMissing {
-      models = try await AsrModels.downloadAndLoad(
-        version: version,
-        encoderPrecision: .int8,
-        progressHandler: progress
-      )
+      models = try await AsrModels.downloadAndLoad(version: version, encoderPrecision: .int8, progressHandler: { update in
+        switch update.phase {
+        case .compiling(_): progress?("installing", update.fractionCompleted)
+        case .listing, .downloading(_, _): progress?("downloading", update.fractionCompleted)
+        }
+      })
     } else {
       guard AsrModels.modelsExist(at: directory, version: version, encoderPrecision: .int8) else {
         throw SpeechError.modelMissing
       }
-      models = try await AsrModels.load(
-        from: directory,
-        version: version,
-        encoderPrecision: .int8
-      )
+      models = try await AsrModels.load(from: directory, version: version, encoderPrecision: .int8)
     }
 
     // v3's mel prepend and parallel chunks can switch languages at chunk boundaries; v2 keeps FluidAudio's defaults.
     let config = configuration.model == .english ? ASRConfig.default : ASRConfig(parallelChunkConcurrency: 1, melChunkContext: false)
     let manager = AsrManager(config: config)
     try await manager.loadModels(models)
-    let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1_000
-    log.notice("SpeechPerf model stage=ready elapsed_ms=\(elapsed, privacy: .public)")
-    self.manager = manager
-    managerModel = configuration.model
     return manager
   }
-
 }
 
 public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
-  private let engine = ParakeetEngine.shared
+  private let engine = LocalSpeechEngine.shared
   @MainActor private var cues: RecordingCuePlayer { KeyboardSessionHost.sharedCues }
   @MainActor private var keyboardSession: KeyboardSessionHost { .shared }
   @MainActor private var foregroundLease: MicrophoneOwnership.Lease?
@@ -164,6 +187,10 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
 
     AsyncFunction("setDictationModelLanguage") { (language: String) async in
       await MainActor.run { DictationSettings.language = language }
+    }
+
+    AsyncFunction("setDictationRoman") { (roman: Bool) async in
+      await MainActor.run { DictationSettings.roman = roman }
     }
 
     AsyncFunction("formatDictation") { (text: String, snapshot: String, language: String) async throws -> String in
@@ -222,7 +249,7 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
     }
 
     AsyncFunction("startKeyboardSession") { (minutes: Int, language: String, agentReady: Bool) async throws -> [String: Any] in
-      try await self.keyboardSession.start(minutes: minutes, configuration: ParakeetConfiguration(language: language), agentReady: agentReady)
+      try await self.keyboardSession.start(minutes: minutes, configuration: LocalSpeechConfiguration(language: language), agentReady: agentReady)
       return Self.payload(await self.keyboardSession.state)
     }
 
@@ -235,29 +262,24 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
     }
 
     AsyncFunction("getModelState") { (language: String) throws -> String in
-      let configuration = try ParakeetConfiguration(language: language)
-      let version: AsrModelVersion = configuration.model == .english ? .v2 : .v3
-      let directory = AsrModels.defaultCacheDirectory(for: version)
-      return AsrModels.modelsExist(at: directory, version: version, encoderPrecision: .int8)
-        ? "ready" : "missing"
+      switch try LocalSpeechConfiguration(language: language) {
+      case .parakeet(let configuration):
+        let version: AsrModelVersion = configuration.model == .english ? .v2 : .v3
+        let directory = AsrModels.defaultCacheDirectory(for: version)
+        return AsrModels.modelsExist(at: directory, version: version, encoderPrecision: .int8) ? "ready" : "missing"
+      case .indicConformer(let model):
+        return model.isInstalled ? "ready" : "missing"
+      }
     }
 
     AsyncFunction("prepareModel") { (language: String) async throws in
-      try await self.engine.prepare(configuration: ParakeetConfiguration(language: language))
+      try await self.engine.prepare(configuration: LocalSpeechConfiguration(language: language))
     }
 
     AsyncFunction("installModel") { (language: String) async throws in
-      try await self.engine.install(configuration: ParakeetConfiguration(language: language)) { [weak self] progress in
-        let phase: String
-        switch progress.phase {
-        case .compiling(_): phase = "installing"
-        case .listing, .downloading(_, _): phase = "downloading"
-        }
+      try await self.engine.install(configuration: LocalSpeechConfiguration(language: language)) { [weak self] phase, fraction in
         Task { @MainActor in
-          self?.sendEvent("onModelProgress", [
-            "phase": phase,
-            "fraction": progress.fractionCompleted
-          ])
+          self?.sendEvent("onModelProgress", ["phase": phase, "fraction": fraction])
         }
       }
     }
@@ -278,7 +300,7 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
             !isDirectory.boolValue else {
         throw SpeechError.invalidRecording
       }
-      return try await self.engine.transcribe(fileURL, configuration: ParakeetConfiguration(language: language))
+      return try await self.engine.transcribe(fileURL, configuration: LocalSpeechConfiguration(language: language))
     }
   }
 

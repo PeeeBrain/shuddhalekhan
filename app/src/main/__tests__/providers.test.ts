@@ -12,7 +12,7 @@ import {
 } from '../../shared/transcription-validation';
 import type { AppConfig } from '../../types/ipc';
 import { installElectronMock, resetElectronMock } from '../../test/electron-mock';
-import { getTranscriptionDictionaryError, normalizeTranscriptionTransition, resolveRecognitionSettings, resolveTranscriptionFeatures } from '../../shared/transcription-features';
+import { getTranscriptionDictionaryError, normalizeTranscriptionTransition, resolveRecognitionSettings, resolveTranscriptionFeatures, transcriptLanguage } from '../../shared/transcription-features';
 
 const vi = { fn: mock };
 
@@ -776,6 +776,18 @@ describe('output script', () => {
     // No Devanagari survives, or Corrected Dictation would stop protecting Roman dictionary spellings.
     expect(romanize('ॐ नमः शिवाय', 'mr')).toBe('om namah shivay');
     expect(romanize('আমি বাড়ি যাব। तू कसा आहेस।', 'auto')).toBe('আমি বাড়ি যাব। tu kasa aahes.');
+  });
+
+  it('romanizes IndicConformer transcripts in the model\'s language', () => {
+    const config = (model: AppConfig['managedLocal']['model']): AppConfig => ({ ...BASE_CONFIG, language: 'en', script: 'roman',
+      transcription: { ...BASE_CONFIG.transcription, activeProvider: 'managed-local' },
+      managedLocal: { ...BASE_CONFIG.managedLocal, model } });
+    // Marathi writes ज्ञ as "dny" and Hindi as "gy", so the saved language must not leak in.
+    expect(resolveRecognitionSettings(config('indicconformer-mr')).language).toBe('mr');
+    expect(resolveRecognitionSettings(config('indicconformer-hi')).language).toBe('hi');
+    // Other local models keep the saved language as the formatter's hint: a legacy multilingual install may write it.
+    expect(transcriptLanguage({ ...config('parakeet'), language: 'fr' })).toBe('fr');
+    expect(transcriptLanguage({ ...config('indicconformer-mr'), language: 'hi' })).toBe('mr');
   });
 
   it('offers code-mixed text only where Sarvam writes it', () => {

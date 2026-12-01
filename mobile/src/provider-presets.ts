@@ -1,7 +1,7 @@
 import type { AgentProviderKind, TranscriptionProviderId } from '@shuddhalekhan/shared/providers';
 
 type Preset = { label: string; endpoint: string; model: string; placeholder: string };
-/** Managed Local runs models on the computer; iOS transcribes locally with on-device Parakeet instead. */
+/** Managed Local runs models on the computer; iOS transcribes locally with its own on-device models instead. */
 export type TranscriptionProvider = Exclude<TranscriptionProviderId, 'managed-local'>;
 
 /**

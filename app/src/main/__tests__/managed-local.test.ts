@@ -17,7 +17,7 @@ afterAll(() => rm(root, { recursive: true, force: true }));
 
 const directory = (part: ManagedLocalModelManifest) => join(root, `${part.id}-${part.version}`);
 const installed = (part: ManagedLocalModelManifest) => access(directory(part)).then(() => true, () => false);
-const [parakeet, granite] = LOCAL_MODELS;
+const [parakeet, granite] = LOCAL_MODELS.map(model => ({ ...model, cuda: model.cuda ?? [] }));
 
 describe('Managed Local GPU setup', () => {
   it('deletes only GPU parts nothing else still uses', async () => {
@@ -52,5 +52,17 @@ describe('Managed Local GPU setup', () => {
     expect(await installed(LOCAL_FORMATTING_MODEL)).toBe(true);
     await deleteManagedLocalModel({ model: 'parakeet', backend: 'cpu' });
     expect(await installed(LOCAL_FORMATTING_MODEL)).toBe(false);
+  });
+});
+
+describe('Managed Local CPU-only models', () => {
+  it('installs IndicConformer without the English punctuation model and refuses a GPU setup', async () => {
+    configureManagedLocal({ root, onStateChanged: () => {} });
+    for (const model of ['indicconformer-mr', 'indicconformer-hi']) {
+      const manager = getManagedLocalModelManager({ model, backend: 'cpu' });
+      expect(manager.parts.map((part: { manifest: ManagedLocalModelManifest }) => part.manifest.id)).toEqual([`${model}-int8`]);
+      // Rejected before the warm worker is stopped.
+      await expect(deleteManagedLocalModel({ model, backend: 'cuda' })).rejects.toThrow('CPU only');
+    }
   });
 });

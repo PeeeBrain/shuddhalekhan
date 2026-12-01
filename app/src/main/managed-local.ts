@@ -39,7 +39,7 @@ export const managedLocalTranscriber = createManagedLocalEngine({
     contextual: managedLocalSupportsDictionary(selection().model) && getConfig().dictionary.length > 0 }),
   async getCandidates(settings) {
     // Upstream CUDA builds exist for Windows and Linux x64 only; elsewhere a GPU choice runs on CPU.
-    const preference = CUDA_SUPPORTED ? settings.devices[settings.model] : 'cpu';
+    const preference = CUDA_SUPPORTED && hasGpuBuild(settings.model) ? settings.devices[settings.model] : 'cpu';
     const candidates: LocalRuntime[] = [];
     const formatting = getManagedLocalModelManager({ model: settings.model, backend: 'cpu' }).parts
       .find(part => part.manifest.id === LOCAL_FORMATTING_MODEL.id);
@@ -97,15 +97,17 @@ export function configureManagedLocal({
   for (const model of LOCAL_MODELS) {
     const cpu = part(model.cpu, legacyLocalModel(model.key));
     cpuParts.add(cpu);
-    const formatting = part(LOCAL_FORMATTING_MODEL);
-    cpuParts.add(formatting);
+    // The punctuation model is English only, so other languages skip downloading it.
+    const formatting = model.languages.includes('English') ? [part(LOCAL_FORMATTING_MODEL)] : [];
+    formatting.forEach(item => cpuParts.add(item));
     targets.set(`${model.key}:cpu`, {
-      ...modelTarget(model.cpu.id, model.cpu.name, model.languages, [cpu, formatting], false),
+      ...modelTarget(model.cpu.id, model.cpu.name, model.languages, [cpu, ...formatting], false),
       // Existing installs remain usable until the user explicitly downloads formatting support.
       getState: cpu.getState, getLegacy: cpu.getLegacy, deleteLegacy: cpu.deleteLegacy,
     });
   }
   for (const model of LOCAL_MODELS) {
+    if (!model.cuda) continue;
     targets.set(`${model.key}:cuda`, modelTarget(`${model.key}-cuda`, `${model.name} GPU`, model.languages,
       [...model.cuda, LOCAL_FORMATTING_MODEL].map(item => part(item))));
   }
@@ -166,7 +168,11 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
 
 const targetSchema = z.object({ model: managedLocalSelectionSchema.shape.model, backend: managedLocalSelectionSchema.shape.devices.shape.parakeet.exclude(['auto']) });
 export function managedLocalTarget(value?: unknown): ManagedLocalTarget {
-  if (value !== undefined) return targetSchema.parse(value);
+  if (value !== undefined) {
+    const target = targetSchema.parse(value);
+    if (target.backend === 'cuda' && !hasGpuBuild(target.model)) throw new Error('This local speech model runs on CPU only.');
+    return target;
+  }
   const settings = selection();
   return { model: settings.model, backend: settings.devices[settings.model] === 'cuda' ? 'cuda' : 'cpu' };
 }
@@ -192,7 +198,7 @@ export async function managedLocalSnapshot(): Promise<ManagedLocalModelSnapshot>
         legacy: legacy && { name: legacy.name, installedBytes: legacy.installedBytes, inUse: state.kind !== 'ready' } };
     };
     return { key: model.key, name: model.name, description: model.description, languages: [...model.languages],
-      cpu: await variant('cpu'), cuda: CUDA_SUPPORTED ? await variant('cuda') : undefined };
+      cpu: await variant('cpu'), cuda: CUDA_SUPPORTED && model.cuda ? await variant('cuda') : undefined };
   }));
   // Primary state is what the next recording can use, so upgraded installs stay ready on their previous files.
   const state = await selected.getState();
@@ -254,3 +260,7 @@ const gpuInfo = async (): Promise<ManagedLocalModelSnapshot['gpu']> => {
   const { name, message } = await probeGpu();
   return { name, message };
 };
+
+function hasGpuBuild(model: ManagedLocalTarget['model']): boolean {
+  return LOCAL_MODELS.some(item => item.key === model && item.cuda);
+}

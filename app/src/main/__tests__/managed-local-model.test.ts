@@ -64,6 +64,17 @@ describe('managed local model lifecycle', () => {
     expect(await readFile(join(root, 'test-model-1/encoder.onnx'))).toEqual(onnx);
     expect(await readFile(join(root, 'test-model-1/encoder.weights'))).toEqual(weights);
   });
+  it('deletes every partial file of an unfinished plain-file download', async () => {
+    const root = await tempRoot();
+    const file = (name: string) => ({ name, url: `https://models.example/${name}`, bytes: 1, sha256: '0'.repeat(64) });
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, 'test-model-1.partial-model.onnx'), 'large acoustic model');
+    const manager = createManagedLocalModelManager({ root,
+      manifest: { id: 'test-model', version: '1', name: 'Test model', languages: [], installedBytes: 0, downloadBytes: 2,
+        requiredFiles: ['model.onnx', 'tokens.txt'], files: [file('model.onnx'), file('tokens.txt')] } });
+    await manager.delete();
+    await expect(access(join(root, 'test-model-1.partial-model.onnx'))).rejects.toThrow();
+  });
   it('verifies and atomically promotes a complete download', async () => {
     const root = await tempRoot();
     const archive = new TextEncoder().encode('archive');

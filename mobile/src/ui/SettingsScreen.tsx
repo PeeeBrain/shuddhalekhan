@@ -12,9 +12,9 @@ import {
 import { SARVAM_MODELS, SARVAM_MODES } from '@shuddhalekhan/shared/sarvam';
 import { AGENT_CUSTOM_INSTRUCTIONS_LIMIT } from '@shuddhalekhan/shared/agent-prompt';
 import type { ChatGptModel } from '../chatgpt';
-import { normalizeLanguage, parakeetLanguages, speechLanguages } from '../languages';
+import { normalizeLanguage, onDeviceLanguages, speechLanguages } from '../languages';
 import { speech } from '../native-speech';
-import { localModelKey, type LocalModelState } from '../on-device';
+import { localModelKey, type LocalModelKey, type LocalModelState } from '../on-device';
 import { agentProviders, selectAgentApiMode, selectAgentProvider, selectTranscriptionProvider, transcriptionProviders } from '../providers';
 import { settingsError, type MCPServerSettings, type MobileSettings } from '../settings';
 import type { useMobileApp } from '../useMobileApp';
@@ -315,10 +315,12 @@ function RecordingSounds({ unavailable }: { unavailable: boolean }) {
   );
 }
 
-const localLanguages = [{ value: '', label: 'Auto-detect' }, ...parakeetLanguages];
+const localLanguages = [{ value: '', label: 'Auto-detect' }, ...onDeviceLanguages];
 const remoteLanguages = [{ value: '', label: 'Auto-detect' }, ...speechLanguages];
 const sarvamModes: Record<(typeof SARVAM_MODES)[number], string> = { transcribe: 'Transcribe', verbatim: 'Verbatim' };
 const scriptLabels: Record<TranscriptScript, string> = { native: 'Native script', roman: 'Roman', codemix: 'Code-mixed' };
+// Only Sarvam writes code-mixed text, so on-device offers Roman, and a saved Code-mixed choice shows as Roman.
+const localScripts = (['native', 'roman'] as const).map(value => ({ value, label: scriptLabels[value] }));
 const transcriptionAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'header', label: 'Custom header' }];
 const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'api-key', label: 'api-key header' }];
 const reasoning = ['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'].map(value => ({ value, label: value === 'default' ? 'Provider default' : value }));
@@ -475,13 +477,17 @@ function ChatGptProvider({ draft, set, setDraft, app }: { draft: MobileSettings;
   );
 }
 
-const modelName = (language: string) => localModelKey(language) === 'english' ? 'Parakeet v2 (English)' : 'Parakeet v3 (multilingual)';
+const models: Record<LocalModelKey, { name: string; size: string }> = {
+  english: { name: 'Parakeet v2 (English)', size: '0.5 GB' }, multilingual: { name: 'Parakeet v3 (multilingual)', size: '0.5 GB' },
+  marathi: { name: 'IndicConformer Marathi', size: '200 MB' }, hindi: { name: 'IndicConformer Hindi', size: '200 MB' },
+};
 
 // Downloads stay opt-in: every install path asks first.
 function confirmModelInstall(app: App, language: string) {
+  const model = models[localModelKey(language)];
   Alert.alert(
-    'Download about 0.5 GB?',
-    `Shuddhalekhan downloads ${modelName(language)} and installs it in the app. Use Wi-Fi; cellular data charges may apply. iOS then prepares the model, which can take a few minutes the first time.`,
+    `Download about ${model.size}?`,
+    `Shuddhalekhan downloads ${model.name} and installs it in the app. Use Wi-Fi; cellular data charges may apply. iOS then prepares the model, which can take a few minutes the first time.`,
     [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Download', onPress: () => { void app.installLocalModel(normalizeLanguage(language)); } },
@@ -489,25 +495,30 @@ function confirmModelInstall(app: App, language: string) {
   );
 }
 
-// Status and install action for the Parakeet model the selected language uses. Install runs outside the Settings draft.
+// Status and install action for the on-device model the selected language uses. Install runs outside the Settings draft.
 function OnDevice({ draft, set, app }: { draft: MobileSettings; set: Set; app: App }) {
-  const english = localModelKey(draft.language) === 'english';
-  const model: LocalModelState = app.localModels[english ? 'english' : 'multilingual'];
-  const name = modelName(draft.language);
+  const key = localModelKey(draft.language);
+  const model: LocalModelState = app.localModels[key];
+  const { name, size } = models[key];
+  const devanagari = key === 'marathi' || key === 'hindi';
   const preparing = app.preparingModel;
   const confirmInstall = () => confirmModelInstall(app, draft.language);
-  const languages = 'Parakeet supports 25 European languages, not Hindi or Marathi; use an endpoint for those.';
-  const footer = model.kind === 'unavailable' ? 'Install the updated app to use on-device Parakeet. It requires iOS 17 or later.'
+  const languages = 'Parakeet covers 25 European languages; IndicConformer covers Hindi and Marathi.';
+  const footer = model.kind === 'unavailable' ? 'Install the updated app to transcribe on this iPhone. It requires iOS 17 or later.'
     : model.kind === 'downloading' ? 'Keep Shuddhalekhan open until the download finishes.'
       : model.kind === 'installing' ? 'The first time can take a few minutes.'
         : model.kind === 'ready' ? `Agent Mode still sends the transcript to your agent provider. ${languages}`
           : model.kind === 'error' ? model.message
             : preparing ? 'Wait for the installed model to finish preparing.'
-              : `One-time download of about 0.5 GB. ${languages}`;
+              : `One-time download of about ${size}. ${languages}`;
 
   return (
     <Section footer={<Text modifiers={model.kind === 'error' ? [foregroundStyle(color.red)] : undefined}>{footer}</Text>}>
       <Choice label="Language" long value={draft.language} options={localLanguages} onChange={v => set('language', v)} />
+      {devanagari ? (
+        <Choice label="Output Script" value={draft.transcriptionScript === 'native' ? 'native' : 'roman'}
+          options={localScripts} onChange={v => set('transcriptionScript', v as MobileSettings['transcriptionScript'])} />
+      ) : null}
       <LabeledContent label="Model">
         <Text>{model.kind === 'ready' ? 'Installed' : model.kind === 'checking' ? 'Checking…' : model.kind === 'unavailable' ? 'Unavailable' : name}</Text>
       </LabeledContent>

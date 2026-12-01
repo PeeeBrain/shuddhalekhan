@@ -290,7 +290,7 @@ export async function checkTranscriptionReadiness(
       state: 'unavailable' as const,
       message: state.kind === 'error'
           ? state.message
-          : 'Install the recommended local speech model to start Dictation.',
+          : 'Install the selected local speech model to start Dictation.',
       checkedAt: new Date().toISOString(),
     };
   }

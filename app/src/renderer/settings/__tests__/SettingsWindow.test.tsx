@@ -345,7 +345,7 @@ describe('Settings navigation', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Granite/ }));
     await waitFor(() => expect(settingsIpc.patchTranscriptionConfig).toHaveBeenCalledWith({ managedLocal: {
       model: 'granite',
-      devices: { parakeet: 'auto', granite: 'auto' },
+      devices: { parakeet: 'auto', granite: 'auto', 'indicconformer-mr': 'cpu', 'indicconformer-hi': 'cpu' },
     } }));
   });
 

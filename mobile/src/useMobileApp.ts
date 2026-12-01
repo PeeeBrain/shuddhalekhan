@@ -178,7 +178,7 @@ export function useMobileApp() {
   const { keyboardSession, startKeyboardSession, stopKeyboardSession } = useKeyboardSession(controller.handleKeyboardSession);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const chatgpt = useSyncExternalStore(chatGptAuth.subscribe, chatGptAuth.getSnapshot);
-  const { localModels, installLocalModel, preparingModel } = useOnDeviceModel(
+  const { localModels, installLocalModel, refreshLocalModel, preparingModel } = useOnDeviceModel(
     state.phase !== 'loading' && state.settings.transcriptionSource === 'on-device' ? state.settings.language : null,
   );
   const [now, setNow] = useState(Date.now);
@@ -208,12 +208,18 @@ export function useMobileApp() {
     if (controller.getSnapshot().phase !== 'idle') throw new Error('Finish the current command first.');
     const settings = controller.getSnapshot().settings;
     // Agent readiness is fixed for the session; a cold launch from the keyboard must not read sign-in before it loads.
-    await startKeyboardSession(settings.language, async () => {
-      await chatGptAuth.initialize();
-      return settings.agentEnabled && agentActivity !== undefined &&
-        (settings.agentProvider === 'chatgpt' ? chatGptAuth.getSnapshot().status === 'signed-in' && chatGptAuth.getSnapshot().planUsage :
-          agentCredentialsReady(settings));
-    });
+    try {
+      await startKeyboardSession(settings.language, async () => {
+        await chatGptAuth.initialize();
+        return settings.agentEnabled && agentActivity !== undefined &&
+          (settings.agentProvider === 'chatgpt' ? chatGptAuth.getSnapshot().status === 'signed-in' && chatGptAuth.getSnapshot().planUsage :
+            agentCredentialsReady(settings));
+      });
+    } catch (error) {
+      // The session loads the model itself, so a broken install surfaces here even when nothing preloaded it.
+      refreshLocalModel(settings.language);
+      throw error;
+    }
   };
   // Links arrive in a mount-time listener; it calls the latest start, not the first render's.
   // The session Live Activity opens the same link, so a live session is left alone.

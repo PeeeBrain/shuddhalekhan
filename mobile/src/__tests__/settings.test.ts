@@ -22,11 +22,12 @@ test('on-device Dictation still validates the enabled agent endpoint', () => {
   expect(mobileSettingsSchema.safeParse({ ...local, agentEndpoint: 'unfinished' }).success).toBe(false);
 });
 
-test('on-device transcription accepts regional variants of Parakeet languages and rejects languages it lacks', () => {
+test('on-device transcription accepts regional variants and Marathi, and rejects languages it lacks', () => {
   const local = { ...defaultSettings, transcriptionSource: 'on-device' };
   expect(mobileSettingsSchema.parse({ ...local, language: 'English (India)' }).language).toBe('en-IN');
-  expect(mobileSettingsSchema.safeParse({ ...local, language: 'hi' }).success).toBe(false);
-  expect(mobileSettingsSchema.safeParse({ ...local, language: 'hi', transcriptionSource: 'endpoint' }).success).toBe(true);
+  expect(mobileSettingsSchema.safeParse({ ...local, language: 'mr-IN' }).success).toBe(true);
+  expect(mobileSettingsSchema.safeParse({ ...local, language: 'ja' }).success).toBe(false);
+  expect(mobileSettingsSchema.safeParse({ ...local, language: 'ja', transcriptionSource: 'endpoint' }).success).toBe(true);
 });
 
 test('switching providers never carries a credential to the new service', () => {
