@@ -83,7 +83,7 @@ the Windows app, runs lint, typecheck, tests, build, and Electron Builder
 packaging, then publishes artifacts with release notes generated from Git
 history.
 
-For contribution guidelines and PR checks, see [CONTRIBUTING.md](CONTRIBUTING.md). The human-approved release runbook is in [docs/releasing.md](docs/releasing.md).
+For contribution guidelines and PR checks, see [AGENTS.md](../AGENTS.md). The human-approved release runbook is in [docs/releasing.md](docs/releasing.md).
 
 ## Whisper Server Setup
 
