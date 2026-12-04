@@ -47,7 +47,7 @@ for (const file of tracked('package.json', 'app/package.json', 'mobile/package.j
 for (const file of tracked(...['css', 'ts', 'tsx', 'html'].map((extension) => `app/src/renderer/**/*.${extension}`))) {
   if (file.includes('__tests__/')) continue;
   const source = code(file);
-  if (/animation(?:-iteration-count)?\s*:[^;}]*(?<![\w-])infinite(?![\w-])|\b(?:iterations|repeat)\s*:\s*Infinity\b|animate-\[[^\]]*infinite|animate-(?:pulse|ping|bounce)\b|(?<!motion-safe:)animate-spin\b/.test(source)) {
+  if (/animation(?:-iteration-count)?\s*:[^;}]*(?<![\w-])infinite(?![\w-])|\b(?:iterations|repeat)\s*:\s*Infinity\b|animate-\[(?:[^\]]*_)?infinite(?:_[^\]]*)?\]|animate-(?:pulse|ping|bounce)\b|(?<!motion-safe:)animate-spin\b/.test(source)) {
     fail(file, 'no continuously repainting animation (only motion-safe:animate-spin while pending)');
   }
   if (/backdrop-blur(?!-none\b)|backdrop-filter(?!-none\b|\s*:\s*none\b)/.test(source)) fail(file, 'no backdrop blur on app surfaces');

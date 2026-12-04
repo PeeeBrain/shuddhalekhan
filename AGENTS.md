@@ -27,7 +27,7 @@ The most common defect here is a change that works on the path you tested and is
 
 - Before debugging code, check the active providers in Settings. A Whisper-compatible provider needs a server you run (default `http://localhost:8080/inference`); an env-var key must be in the process environment.
 - Mobile-only work: `bun install --frozen-lockfile --ignore-scripts`. Broken desktop native modules: `bun x electron-builder install-app-deps` in `app/`.
-- Verify with the smallest proof: `bun test <path>` for what you touched. Behavior changes in main, sidecar, IPC, MCP, approvals or config ship with focused tests; bug fixes get one regression test that fails on the old code. Assert on typed messages and terminal states, never on sleeps.
+- Verify with the smallest proof: `bun test <path>` for what you touched; ask before a full-suite `bun test`. Behavior changes in main, sidecar, IPC, MCP, approvals or config ship with focused tests; bug fixes get one regression test that fails on the old code. Assert on typed messages and terminal states, never on sleeps.
 - Launch the real app (`bun run dev`) only when asked. Subagents never launch Electron. Stop only processes you started, by PID.
 - iOS: follow [mobile verification](mobile/README.md#verification). Distribution is free only (no paid Apple program, TestFlight or paid Expo); native changes need a new IPA from the manual Mobile iOS workflow, JS-only changes ship with `eas update`.
 
