@@ -8,7 +8,7 @@ From Partha: I like ambitious ideas, simple systems, and software that feels obv
 
 - **Dictation**: speech to text pasted into the focused app ("transcription mode" in UI copy). **Agent Mode**: opt-in, one-off voice command to a local agent; its only history is a **reply** to the answer still on screen.
 - **sidecar**: the agent process in `app/src/agent/`. Electron main owns hotkeys, windows, config and approvals; the sidecar owns the AI SDK loop, MCP clients and the audit log. Desktop and iOS share the loop in `packages/shared`.
-- **provider**: an OpenAI-compatible model or Whisper-compatible transcription endpoint. Config stores env-var names, never keys.
+- **provider**: an OpenAI-compatible model or a transcription engine (Managed Local, Whisper-compatible endpoint, cloud). Keys come from env vars, ChatGPT sign-in or the OS-encrypted credential vault, never plaintext config.
 - **recording pill** (blue Dictation, red Agent), **toast**, **tool approval policy** (`disabled`, `alwaysAsk`, `alwaysAllow`; new tools start at `alwaysAsk`), **output script** (native, Roman, code-mixed Devanagari), **keyboard session** (iOS app mic session the keyboard extension dictates through).
 
 ## Hit every surface
@@ -25,7 +25,7 @@ The most common defect here is a change that works on the path you tested and is
 
 ## Running and verifying
 
-- Dictation needs a Whisper-compatible server you run yourself (default `http://localhost:8080/inference`). Agent Mode needs provider keys in the process environment. Check Settings and the environment before debugging code.
+- Before debugging code, check the active providers in Settings. A Whisper-compatible provider needs a server you run (default `http://localhost:8080/inference`); an env-var key must be in the process environment.
 - Mobile-only work: `bun install --frozen-lockfile --ignore-scripts`. Broken desktop native modules: `bun x electron-builder install-app-deps` in `app/`.
 - Verify with the smallest proof: `bun test <path>` for what you touched. Behavior changes in main, sidecar, IPC, MCP, approvals or config ship with focused tests; bug fixes get one regression test that fails on the old code. Assert on typed messages and terminal states, never on sleeps.
 - Launch the real app (`bun run dev`) only when asked. Subagents never launch Electron. Stop only processes you started, by PID.
@@ -37,7 +37,7 @@ Name the user-visible behavior a test protects and the realistic bug that would 
 
 ## Changes and PRs
 
-- Make a PR only when asked. One concern per PR; rebase onto latest main first.
+- Make a PR only when asked. One concern per PR; rebase onto latest main first. CI requires a conventional-commit title and a `Surfaces:` line naming Windows, Linux and iOS.
 - PR body: the problem, the fix, and any config, storage, IPC, MCP, OAuth or native behavior change. UI changes attach before/after images (motion: a short video) with `gh pr edit --attach`; keep evidence out of commits. End with the model and harness that did the work.
 - User-visible changes go under `## Unreleased` in `app/CHANGELOG.md`.
 - A decision that outlives the PR goes in the commit message; if it constrains future work, make it a test or lint, not a doc.

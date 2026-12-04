@@ -15,6 +15,14 @@ prefix_rule(
     not_match = ["bun run dev"],
 )
 
+prefix_rule(
+    pattern = ["bun", "run", "--cwd", ["app", "mobile", "web"], ["build", "build:agent", "dist"]],
+    decision = "prompt",
+    justification = "Only build or package when the change is about build, updater, or release artifacts.",
+    match = ["bun run --cwd app build", "bun run --cwd app dist"],
+    not_match = ["bun run --cwd app lint"],
+)
+
 # Repo-wide checks belong to CI; run the focused test, lint, or typecheck for what you touched.
 prefix_rule(
     pattern = ["bun", "run", ["check", "typecheck", "lint", "test"]],
