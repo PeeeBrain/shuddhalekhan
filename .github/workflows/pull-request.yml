@@ -1,0 +1,43 @@
+name: Pull request
+
+# Separate from CI so editing the title or body re-runs only this check.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pull-request:
+    name: Pull request title and surfaces
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Require a conventional title, a Surfaces line, and a changelog entry for user-visible changes
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          ok=1
+          conventional='^(feat|fix|perf|refactor|test|docs|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+'
+          user_visible='^(feat|fix|perf)[(:!]'
+          [[ "$TITLE" =~ $conventional ]] || { echo "::error::PR title must be a conventional commit, e.g. fix(app): recording pill no longer spikes CPU"; ok=0; }
+          if [[ "$TITLE" =~ $user_visible ]] && ! gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' | grep -qx 'app/CHANGELOG.md'; then
+            echo "::error::feat, fix and perf PRs add a line under ## Unreleased in app/CHANGELOG.md"; ok=0
+          fi
+          surfaces=$(grep -m1 '^Surfaces:' <<<"$BODY" || true)
+          for name in Windows Linux iOS; do
+            [[ "$surfaces" == *"$name"* ]] || { echo "::error::PR body needs a 'Surfaces:' line naming Windows, Linux, and iOS (with the reason for any skipped); missing $name"; ok=0; }
+          done
+          [[ $ok == 1 ]]

@@ -26,7 +26,8 @@ for (const file of tracked('app/src/*.ts', 'app/src/*.tsx', 'mobile/src/*.ts', '
 
 // Release versions come only from vX.Y.Z tags; committed manifests stay neutral.
 for (const file of tracked('package.json', '*/package.json', 'packages/*/package.json')) {
-  const { version } = JSON.parse(readFileSync(file, 'utf8'));
+  // The index, not the working tree: release jobs stamp the tag version before running lint.
+  const { version } = JSON.parse(Bun.spawnSync(['git', 'show', `:${file}`]).stdout.toString());
   if (version !== '0.0.0-development') fail(file, `version must stay 0.0.0-development, not ${version}`);
 }
 
