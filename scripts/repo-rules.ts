@@ -10,7 +10,7 @@ const git = (...args: string[]) => {
 const tracked = (...patterns: string[]) =>
   git('ls-files', '-z', '--', ...patterns.map((pattern) => `:(glob)${pattern}`)).split('\0').filter((file) => file && existsSync(file));
 // Comments are prose, not code; `://` keeps URLs intact.
-const code = (file: string) => readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm, '$1');
+const code = (file: string) => readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm, '$1');
 const failures: string[] = [];
 const fail = (file: string, rule: string) => failures.push(`${file}: ${rule}`);
 
@@ -44,13 +44,13 @@ for (const file of tracked('package.json', 'app/package.json', 'mobile/package.j
 }
 
 // Runtime surfaces sit over the user's work: nothing repaints forever, blurs what is under it, or loads a webfont.
-for (const file of tracked('app/src/renderer/**/*.css', 'app/src/renderer/**/*.tsx', 'app/src/renderer/**/*.html')) {
+for (const file of tracked(...['css', 'ts', 'tsx', 'html'].map((extension) => `app/src/renderer/**/*.${extension}`))) {
   if (file.includes('__tests__/')) continue;
   const source = code(file);
-  if (/animation(?:-iteration-count)?\s*:[^;]*\binfinite\b|\b(?:iterations|repeat)\s*:\s*Infinity\b|animate-\[[^\]]*infinite|animate-(?:pulse|ping|bounce)\b|(?<!motion-safe:)animate-spin\b/.test(source)) {
+  if (/animation(?:-iteration-count)?\s*:[^;}]*(?<![\w-])infinite(?![\w-])|\b(?:iterations|repeat)\s*:\s*Infinity\b|animate-\[[^\]]*infinite|animate-(?:pulse|ping|bounce)\b|(?<!motion-safe:)animate-spin\b/.test(source)) {
     fail(file, 'no continuously repainting animation (only motion-safe:animate-spin while pending)');
   }
-  if (/backdrop-blur|backdrop-filter(?!\s*:\s*none\b)/.test(source)) fail(file, 'no backdrop blur on app surfaces');
+  if (/backdrop-blur(?!-none\b)|backdrop-filter(?!-none\b|\s*:\s*none\b)/.test(source)) fail(file, 'no backdrop blur on app surfaces');
   if (/@font-face|fonts\.(?:googleapis|gstatic)\.com/.test(source)) fail(file, 'no webfonts');
 }
 

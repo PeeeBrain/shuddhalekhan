@@ -33,7 +33,8 @@ jobs:
           conventional='^(feat|fix|perf|refactor|test|docs|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+'
           user_visible='^(feat|fix|perf)[(:!]'
           [[ "$TITLE" =~ $conventional ]] || { echo "::error::PR title must be a conventional commit, e.g. fix(app): recording pill no longer spikes CPU"; ok=0; }
-          if [[ "$TITLE" =~ $user_visible ]]; then
+          # A ci-scoped fix changes release tooling, not what users run.
+          if [[ "$TITLE" =~ $user_visible && ! "$TITLE" =~ ^[a-z]+\(ci\) ]]; then
             files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
             # Only product code ships to users; CI, scripts and docs fixes need no entry.
             if grep -qE '^(app|mobile|packages)/' <<<"$files" && ! grep -qx 'app/CHANGELOG.md' <<<"$files"; then
