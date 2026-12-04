@@ -1,0 +1,33 @@
+# Other Electron and Vite instances may be running on this machine.
+prefix_rule(
+    pattern = [["pkill", "killall"]],
+    decision = "forbidden",
+    justification = "Stop what you started by the PID you tracked.",
+    match = ["pkill -f electron", "killall node"],
+)
+
+# Packaging is slow and only proves release artifacts; feature work uses focused tests.
+prefix_rule(
+    pattern = ["bun", "run", ["build", "build:agent", "dist"]],
+    decision = "prompt",
+    justification = "Only build or package when the change is about build, updater, or release artifacts.",
+    match = ["bun run build", "bun run dist"],
+    not_match = ["bun run dev"],
+)
+
+prefix_rule(
+    pattern = ["bun", "run", "--cwd", ["app", "mobile", "web"], ["build", "build:agent", "dist"]],
+    decision = "prompt",
+    justification = "Only build or package when the change is about build, updater, or release artifacts.",
+    match = ["bun run --cwd app build", "bun run --cwd app dist"],
+    not_match = ["bun run --cwd app lint"],
+)
+
+# Repo-wide checks belong to CI; run the focused test, lint, or typecheck for what you touched.
+prefix_rule(
+    pattern = ["bun", "run", ["check", "typecheck", "lint", "test"]],
+    decision = "prompt",
+    justification = "Run `bun test <path>` or `bun run --cwd <workspace> lint|typecheck` instead.",
+    match = ["bun run check", "bun run typecheck"],
+    not_match = ["bun run --cwd app lint"],
+)

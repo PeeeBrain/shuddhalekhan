@@ -14,7 +14,7 @@
     "dev:web": "bun run --cwd web dev",
     "check": "bun run --parallel typecheck lint test",
     "typecheck": "bun run --parallel --filter \"@shuddhalekhan/*\" typecheck",
-    "lint": "bun run --parallel --filter \"@shuddhalekhan/*\" lint",
+    "lint": "bun scripts/repo-rules.ts && bun run --parallel --filter \"@shuddhalekhan/*\" lint",
     "lint:fix": "bun run --parallel --filter \"@shuddhalekhan/*\" lint:fix",
     "test": "bun run --cwd app test"
   },

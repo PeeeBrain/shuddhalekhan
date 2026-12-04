@@ -56,6 +56,7 @@ CLAUDE.md
 GEMINI.md
 .codex/*
 !.codex/config.toml
+!.codex/rules/
 TODO.md
 
 

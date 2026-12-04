@@ -6,7 +6,7 @@ import { buttonStyle, controlSize, disabled as off, frame, labelStyle, tint } fr
 
 export const ReducedMotionContext = createContext(true);
 
-// Lampblack & Cinnabar tokens from DESIGN.md. Blue = Dictation/interaction, Vermilion = Agent Mode only.
+// Lampblack & Cinnabar tokens, shared with app/src/renderer/index.css. Blue = Dictation/interaction, Vermilion = Agent Mode only.
 export const color = {
   blue: '#719ed6',
   vermilion: '#e08652',
