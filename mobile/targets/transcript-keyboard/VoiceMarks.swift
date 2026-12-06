@@ -3,7 +3,7 @@ import UIKit
 /// The desktop pill's lucide Mic and Bot glyphs, so both platforms share one mark per mode.
 @MainActor
 enum VoiceMarks {
-  /// DESIGN.md tokens: Slate Blue is Dictation only, Vermilion is Agent only.
+  /// Shared color tokens: Slate Blue is Dictation only, Vermilion is Agent only.
   static let blue = UIColor(red: 0x71 / 255, green: 0x9E / 255, blue: 0xD6 / 255, alpha: 1)
   static let vermilion = UIColor(red: 0xE0 / 255, green: 0x86 / 255, blue: 0x52 / 255, alpha: 1)
 

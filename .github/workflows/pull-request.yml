@@ -1,0 +1,48 @@
+name: Pull request
+
+# Separate from CI so editing the title or body re-runs only this check.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pull-request:
+    name: Pull request title and surfaces
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Require a conventional title, a Surfaces line, and a changelog entry for user-visible changes
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          ok=1
+          conventional='^(feat|fix|perf|refactor|test|docs|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+'
+          user_visible='^(feat|fix|perf)[(:!]'
+          [[ "$TITLE" =~ $conventional ]] || { echo "::error::PR title must be a conventional commit, e.g. fix(app): recording pill no longer spikes CPU"; ok=0; }
+          # A (ci) scope says the change is to tooling, not what users run.
+          if [[ "$TITLE" =~ $user_visible && ! "$TITLE" =~ ^[a-z]+\(ci\) ]]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+            # Only product code ships to users; workflows, scripts, tests and docs need no entry.
+            if grep -E '^(app|mobile|packages)/' <<<"$files" | grep -qvE '(^|/)(scripts|__tests__)/|\.md$' && ! grep -qx 'app/CHANGELOG.md' <<<"$files"; then
+              echo "::error::feat, fix and perf PRs that change app/, mobile/ or packages/ add a line under ## Unreleased in app/CHANGELOG.md"; ok=0
+            fi
+          fi
+          surfaces=$(grep -m1 '^Surfaces:' <<<"$BODY" || true)
+          for name in Windows Linux iOS; do
+            [[ "$surfaces" == *"$name"* ]] || { echo "::error::PR body needs a 'Surfaces:' line naming Windows, Linux, and iOS (with the reason for any skipped); missing $name"; ok=0; }
+          done
+          [[ $ok == 1 ]]
