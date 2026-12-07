@@ -1,9 +1,9 @@
 // cu-bench: Computer Use benchmark. Drives the real agent sidecar (src/agent/index.ts) against real desktop apps,
-// with every Computer Use tool the product enables on Always allow (clipboard stays off, as shipped) and no step cap, then grades the end state (tasks.ts).
+// with every Computer Use tool the product enables on Always allow (clipboard stays off, as shipped) and the product's step cap, then grades the end state (tasks.ts).
 //
 //   bun scripts/cu-bench/bench.ts login      # once: Sign in with ChatGPT for the bench; the session is reused by every worktree
 //   bun scripts/cu-bench/bench.ts run [--task id,id] [--trials 3] [--label baseline] [--model slug] [--reasoning high]
-//                                     [--max-steps n] [--timeout-min 20]
+//                                     [--timeout-min 20]
 //   bun scripts/cu-bench/bench.ts report .cache/cu-bench/<run>
 //
 // Provider: the installed app's Agent provider (~/.config/Shuddhalekhan), so the bench uses the same model and reasoning
@@ -13,11 +13,11 @@
 // Other providers need their API key in the environment variable their settings name.
 //
 // The runs use your real desktop session (Linux/KDE for now): keep hands off while it runs, and run one bench at a
-// time (a per-user abstract-socket lock enforces it). After each run, teardown kills processes that started during the run and are task apps
-// (tasks.ts TASK_PROCESSES) or own a window; anything already running before the run is never touched.
+// time (a per-user abstract-socket lock enforces it). After each run, teardown kills task apps (tasks.ts TASK_PROCESSES)
+// that started during the run; anything already running before the run, and any other app, is never touched.
 // Each run keeps under <run>/<task>.<trial>/:
-// tools.jsonl (every desktop call and the exact result the model saw), steps.json (assistant text per step),
-// events.jsonl, sidecar.log and agent-audit.sqlite (token usage, tool timings and error codes).
+// tools.jsonl (every desktop call and the exact result the model saw, for reading only), steps.json (assistant text per step),
+// events.jsonl, sidecar.log and agent-audit.sqlite (token usage, desktop calls and error codes: the report counts from it).
 import { spawn, spawnSync } from 'node:child_process';
 import { Database } from 'bun:sqlite';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -102,12 +102,12 @@ function appConfig(options: { model?: string; reasoning?: string }) {
 type Outcome = { terminal: 'completed' | 'failed' | 'cancelled' | 'timeout' | 'crashed'; response: string; error?: string; toolSummary?: string[] };
 
 /** One sidecar per run: no reply history, no shared helper state. */
-function drive(options: { runDir: string; config: unknown; apiKey?: string; instruction: string; maxSteps: number; timeoutMs: number }): Promise<Outcome> {
-  const { runDir, config, apiKey, instruction, maxSteps, timeoutMs } = options;
+function drive(options: { runDir: string; config: unknown; apiKey?: string; instruction: string; timeoutMs: number }): Promise<Outcome> {
+  const { runDir, config, apiKey, instruction, timeoutMs } = options;
   const agentRunId = crypto.randomUUID();
   const child = spawn('bun', [join(APP, 'src', 'agent', 'index.ts')], {
     cwd: APP, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, SHUDDHALEKHAN_AUDIT_DIR: runDir, SHUDDHALEKHAN_CU_TRACE: join(runDir, 'tools.jsonl'), SHUDDHALEKHAN_AGENT_MAX_STEPS: String(maxSteps) },
+    env: { ...process.env, SHUDDHALEKHAN_AUDIT_DIR: runDir, SHUDDHALEKHAN_CU_TRACE: join(runDir, 'tools.jsonl') },
   });
   if (active) active.sidecar = child.pid;
   child.stderr.on('data', chunk => appendFileSync(join(runDir, 'sidecar.log'), chunk));
@@ -160,36 +160,27 @@ function drive(options: { runDir: string; config: unknown; apiKey?: string; inst
 const taskPids = () => new Set(spawnSync('ps', ['-eo', 'pid=,comm='], { encoding: 'utf8' }).stdout.split('\n')
   .map(line => line.trim().split(/\s+/)).filter(([, comm]) => TASK_PROCESSES.has(comm)).map(([pid]) => Number(pid)));
 
-/** Any app with a window, so teardown also closes apps outside TASK_PROCESSES that the agent opened. Shell processes are never touched. */
-function windowedPids() {
-  try {
-    const { apps } = JSON.parse(spawnSync(HELPER, ['list-apps'], { encoding: 'utf8', timeout: 15_000 }).stdout).data;
-    return new Set<number>(apps.filter((app: { name: string; presentation: string }) => app.presentation === 'foreground'
-      && !['plasmashell', 'kwin_wayland', 'krunner', 'xwaylandvideobridge', 'plasma-keyboard'].includes(app.name)).map((app: { pid: number }) => app.pid));
-  } catch { return new Set<number>(); }
-}
-
 const allPids = () => new Set(spawnSync('ps', ['-eo', 'pid='], { encoding: 'utf8' }).stdout.split('\n').filter(line => line.trim()).map(Number));
 
-/** Kills task apps and windowed apps that started during the run, so runs don't pile up open apps. */
+/** Kills task apps that started during the run, so runs don't pile up open apps. Other apps are the user's: never touched. */
 function teardown(before: Set<number>) {
-  for (const pid of new Set([...taskPids(), ...windowedPids()])) if (!before.has(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* exited */ } }
+  for (const pid of taskPids()) if (!before.has(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* exited */ } }
 }
 
 function summarize(runDir: string) {
-  const calls = existsSync(join(runDir, 'tools.jsonl'))
-    ? readFileSync(join(runDir, 'tools.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as { tool: string; output: string })
-    : [];
   const errors: Record<string, number> = {};
-  for (const { output } of calls) {
-    const code = /^([A-Z_0-9]+): /.exec(output)?.[1] ?? (output.includes('"ok":false') ? /"code":"([A-Z_0-9]+)"/.exec(output)?.[1] : undefined);
-    if (code) errors[code] = (errors[code] ?? 0) + 1;
-  }
   const tokens = { input: 0, output: 0, cacheRead: 0 };
   let modelSteps = 0;
+  let toolCalls = 0;
   const dbPath = join(runDir, 'agent-audit.sqlite');
   if (existsSync(dbPath)) {
     const db = new Database(dbPath, { readonly: true });
+    // Every desktop call is audited with its error code, so the counts hold even if the trace could not be written.
+    for (const { payload_json } of db.query<{ payload_json: string }, []>("SELECT payload_json FROM agent_audit_events WHERE event_type = 'computer_use_tool_execute'").all()) {
+      const { errorCode } = JSON.parse(payload_json);
+      toolCalls++;
+      if (errorCode) errors[errorCode] = (errors[errorCode] ?? 0) + 1;
+    }
     for (const { payload_json } of db.query<{ payload_json: string }, []>("SELECT payload_json FROM agent_audit_events WHERE event_type = 'provider_usage'").all()) {
       const usage = JSON.parse(payload_json);
       modelSteps++;
@@ -200,20 +191,20 @@ function summarize(runDir: string) {
     db.close();
   }
   const steps: Array<{ tools: string[] }> = existsSync(join(runDir, 'steps.json')) ? JSON.parse(readFileSync(join(runDir, 'steps.json'), 'utf8')) : [];
-  return { modelSteps: modelSteps || steps.length, toolCalls: calls.length, errors, tokens };
+  return { modelSteps: modelSteps || steps.length, toolCalls, errors, tokens };
 }
 
 async function run(values: Record<string, string | undefined>) {
   const selected = values.task ? values.task.split(',').map(id => tasks.find(task => task.id === id) ?? fail(`unknown task ${id}`))
     : tasks.filter(task => !task.blocked);
   for (const task of tasks) if (task.blocked && !selected.includes(task)) console.log(`skip ${task.id}: ${task.blocked}`);
-  const positive = (flag: string, fallback: number) => {
+  // setTimeout holds at most 2^31 - 1 ms, about 35791 minutes.
+  const whole = (flag: string, fallback: number, max: number) => {
     const value = values[flag] === undefined ? fallback : Number(values[flag]);
-    return value > 0 ? value : fail(`--${flag} must be a positive number`);
+    return Number.isInteger(value) && value > 0 && value <= max ? value : fail(`--${flag} must be a whole number from 1 to ${max}`);
   };
-  const trials = positive('trials', 3);
-  const maxSteps = positive('max-steps', Infinity);
-  const timeoutMs = positive('timeout-min', 20) * 60_000;
+  const trials = whole('trials', 3, 100);
+  const timeoutMs = whole('timeout-min', 20, 35_000) * 60_000;
   lock();
   if (!existsSync(HELPER)) fail(`agent-desktop ${COMPUTER_USE_VERSION} is not installed at ${HELPER}. Install Computer Use in the app's Settings first.`);
   const config = appConfig({ model: values.model, reasoning: values.reasoning });
@@ -228,7 +219,7 @@ async function run(values: Record<string, string | undefined>) {
   const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: APP, encoding: 'utf8' }).stdout.trim() !== '';
   writeFileSync(join(out, 'meta.json'), JSON.stringify({
     label: values.label, commit, dirty, provider: { kind: provider.kind, model: provider.model, reasoning: provider.reasoning },
-    trials, maxSteps: String(maxSteps), timeoutMs, tasks: selected.map(task => task.id), platform: process.platform,
+    trials, timeoutMs, tasks: selected.map(task => task.id), platform: process.platform,
     session: process.env.XDG_SESSION_TYPE, desktop: process.env.XDG_CURRENT_DESKTOP, startedAt: new Date().toISOString(),
   }, null, 2));
   console.log(`cu-bench: ${selected.length} tasks x ${trials} trials, ${provider.model} (${provider.reasoning}), results in ${out}`);
@@ -236,7 +227,7 @@ async function run(values: Record<string, string | undefined>) {
   // Trials are the outer loop, so a stopped run still covers every task.
   for (let trial = 1; trial <= trials; trial++) {
     for (const task of selected) {
-      const row = await runOne(task, trial, out, config, auth, maxSteps, timeoutMs);
+      const row = await runOne(task, trial, out, config, auth, timeoutMs);
       appendFileSync(join(out, 'results.jsonl'), `${JSON.stringify(row)}\n`);
       console.log(`${row.pass ? 'PASS' : 'FAIL'} ${task.id}#${trial} ${row.terminal} ${row.modelSteps} steps ${row.toolCalls} calls ${Math.round(row.ms / 1000)}s${row.pass ? '' : ` - ${row.detail}`}`);
     }
@@ -244,7 +235,7 @@ async function run(values: Record<string, string | undefined>) {
   report(out);
 }
 
-async function runOne(task: Task, trial: number, out: string, config: ReturnType<typeof appConfig>, auth: typeof accessToken | null, maxSteps: number, timeoutMs: number) {
+async function runOne(task: Task, trial: number, out: string, config: ReturnType<typeof appConfig>, auth: typeof accessToken | null, timeoutMs: number) {
   const runDir = join(out, `${task.id}.${trial}`);
   mkdirSync(runDir, { recursive: true });
   // Only ever delete a work folder this bench created: it carries the marker.
@@ -262,7 +253,7 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
   try {
     await task.setup(ctx);
     const apiKey = auth ? await auth(timeoutMs + 5 * 60_000) : undefined;
-    outcome = await drive({ runDir, config, apiKey, instruction: task.instruction, maxSteps, timeoutMs });
+    outcome = await drive({ runDir, config, apiKey, instruction: task.instruction, timeoutMs });
     ctx.response = outcome.response;
     detail = outcome.terminal === 'failed' || outcome.terminal === 'crashed' ? `agent ${outcome.terminal}: ${outcome.error}` : task.check(ctx);
   } catch (error) {
@@ -322,7 +313,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     task: { type: 'string' }, trials: { type: 'string' }, label: { type: 'string' }, model: { type: 'string' },
-    reasoning: { type: 'string' }, 'max-steps': { type: 'string' }, 'timeout-min': { type: 'string' },
+    reasoning: { type: 'string' }, 'timeout-min': { type: 'string' },
   },
 });
 const [command, target] = positionals;

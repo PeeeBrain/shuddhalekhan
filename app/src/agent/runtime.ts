@@ -103,8 +103,6 @@ export async function runAgent(
     apiKey = client.apiKey;
 
     const toolSummary: string[] = skillNotice ? [skillNotice] : [];
-    // cu-bench only: SHUDDHALEKHAN_AGENT_MAX_STEPS=Infinity removes the cap (see app/scripts/cu-bench/bench.ts).
-    const maxSteps = Number(process.env.SHUDDHALEKHAN_AGENT_MAX_STEPS) || AGENT_MAX_STEPS;
     const loop = await runAgentLoop({
       client,
       instructions: buildSystemPrompt(config.agent.customInstructions,
@@ -112,7 +110,6 @@ export async function runAgent(
       messages: [...history, command],
       tools: runTools,
       signal,
-      maxSteps,
       onStatus: callbacks.onStatus,
       onSteps: callbacks.onSteps,
       onAudit: callbacks.onAudit,
@@ -138,7 +135,7 @@ export async function runAgent(
     });
     if (loop.stepLimitReached) {
       toolSummary.push("Max step guardrail reached");
-      callbacks.onAudit?.("max_step_guardrail", { stepCount: maxSteps });
+      callbacks.onAudit?.("max_step_guardrail", { stepCount: AGENT_MAX_STEPS });
     }
     const finalResponse = normalizeFinalResponse(
       // In the answer itself: the card shows only the first few summary entries.
