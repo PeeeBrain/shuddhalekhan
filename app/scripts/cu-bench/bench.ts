@@ -119,23 +119,20 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
   const send = (message: unknown) => child.stdin.write(`${JSON.stringify(message)}\n`);
 
   return new Promise<Outcome>(resolveOutcome => {
-    let timedOut = false;
     let settled = false;
-    // The timer callback can run after a late event, so the deadline is checked on the clock too.
+    // An event is graded by when it arrived, not by whether the timer callback has run yet.
     const deadline = performance.now() + timeoutMs;
-    const late = () => timedOut || performance.now() >= deadline;
     const timer = setTimeout(() => {
-      timedOut = true;
       send({ type: 'agent:cancel', agentRunId });
       // A wedged sidecar may never answer the cancel.
       const escalate = setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }, 30_000);
       child.once('exit', () => clearTimeout(escalate));
     }, timeoutMs);
-    const finish = (result: Outcome) => {
+    const finish = (result: Outcome, at = performance.now()) => {
       if (settled) return;
       settled = true;
       // Past the deadline, any ending is a timeout: a completion that raced the cancel did not finish in time.
-      const outcome: Outcome = late() ? { terminal: 'timeout', response: '' } : result;
+      const outcome: Outcome = at >= deadline ? { terminal: 'timeout', response: '' } : result;
       clearTimeout(timer);
       if (child.exitCode !== null || child.signalCode !== null) return resolveOutcome(outcome);
       child.stdin.end();
@@ -147,22 +144,23 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
     child.once('error', error => { settled = true; clearTimeout(timer); resolveOutcome({ terminal: 'crashed', response: '', error: error.message }); });
     child.stdin.on('error', () => { /* the exit handler reports it */ });
     createInterface({ input: child.stdout }).on('line', line => {
+      const at = performance.now();
       let event: { type?: string; agentRunId?: string; [key: string]: unknown };
       try { event = JSON.parse(line); } catch { return; }
       if (event.type === 'agent:steps') { writeFileSync(join(runDir, 'steps.json'), JSON.stringify(event.steps, null, 2)); return; }
       appendFileSync(join(runDir, 'events.jsonl'), `${JSON.stringify({ t: Date.now(), ...event })}\n`);
       if (event.type === 'sidecar:ready') {
-        if (late()) return finish({ terminal: 'timeout', response: '' });
+        if (at >= deadline) return finish({ terminal: 'timeout', response: '' }, at);
         send({ type: 'config:update', config, ...(apiKey ? { agentApiKey: apiKey } : {}), computerUseExecutable: HELPER });
         send({ type: 'agent:start', agentRunId, transcript: instruction });
       } else if (event.type === 'approval:requested' && event.agentRunId === agentRunId) {
         send({ type: 'approval:decision', agentRunId, approvalId: event.approvalId, decision: 'approved' });
       } else if (event.agentRunId === agentRunId && event.type === 'agent:completed') {
-        finish({ terminal: 'completed', response: String(event.response), toolSummary: event.toolSummary as string[] });
+        finish({ terminal: 'completed', response: String(event.response), toolSummary: event.toolSummary as string[] }, at);
       } else if (event.agentRunId === agentRunId && event.type === 'agent:failed') {
-        finish({ terminal: 'failed', response: '', error: String(event.error) });
+        finish({ terminal: 'failed', response: '', error: String(event.error) }, at);
       } else if (event.agentRunId === agentRunId && event.type === 'agent:cancelled') {
-        finish({ terminal: 'cancelled', response: '' });
+        finish({ terminal: 'cancelled', response: '' }, at);
       }
     });
   });

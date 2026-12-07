@@ -32,17 +32,14 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
   writeFileSync(path, `#!${process.execPath}\nimport ${JSON.stringify(fixture)};\n`, { mode: 0o700 });
   const previousKey = process.env.NATIVE_FIXTURE_KEY;
   process.env.NATIVE_FIXTURE_KEY = 'private';
+  // cu-bench's trace must never cost the model a result: here every append fails, as the path is a directory.
+  const previousTrace = process.env.SHUDDHALEKHAN_CU_TRACE;
+  process.env.SHUDDHALEKHAN_CU_TRACE = dir;
   const run = withAdapter(path);
   try {
     expect(existsSync(log)).toBe(false);
     expect(run.tools['native-computer__desktop_clipboard_get']).toBeUndefined();
-    // cu-bench's trace must never cost the model a result: here every append fails, as the path is a directory.
-    const previousTrace = process.env.SHUDDHALEKHAN_CU_TRACE;
-    process.env.SHUDDHALEKHAN_CU_TRACE = dir;
-    const result = await run.call('desktop_list_apps').finally(() => {
-      if (previousTrace === undefined) delete process.env.SHUDDHALEKHAN_CU_TRACE;
-      else process.env.SHUDDHALEKHAN_CU_TRACE = previousTrace;
-    });
+    const result = await run.call('desktop_list_apps');
     const { home, pid, secretInherited } = z.object({
       data: z.object({ home: z.string(), pid: z.number(), secretInherited: z.boolean() }),
     }).parse(JSON.parse(result)).data;
@@ -132,6 +129,8 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
   } finally {
     if (previousKey === undefined) delete process.env.NATIVE_FIXTURE_KEY;
     else process.env.NATIVE_FIXTURE_KEY = previousKey;
+    if (previousTrace === undefined) delete process.env.SHUDDHALEKHAN_CU_TRACE;
+    else process.env.SHUDDHALEKHAN_CU_TRACE = previousTrace;
     await run.close();
     rmSync(dir, { recursive: true, force: true });
   }
