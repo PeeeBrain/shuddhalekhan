@@ -4,7 +4,8 @@ import type { DictationTargetSnapshot } from '../../shared/dictation-target';
 
 function loadXcb() {
   const lib = koffi.load('libxcb.so.1');
-  const libc = koffi.load('libc.so.6');
+  // The process's free, which matches libxcb's malloc: in Electron that is Chromium's allocator, and glibc's free crashes.
+  const libc = koffi.load(null);
   const cookie = koffi.struct({ sequence: 'uint32_t' });
   return {
     connect: lib.func('void *xcb_connect(const char *, void *)'),

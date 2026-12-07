@@ -4,7 +4,8 @@ import koffi from 'koffi';
 export function openX11ClipboardMonitor(): { sequence(): number; close(): void } {
   const xcb = koffi.load('libxcb.so.1');
   const fixes = koffi.load('libxcb-xfixes.so.0');
-  const free = koffi.load('libc.so.6').func('void free(void *)');
+  // The process's free, which matches libxcb's malloc: in Electron that is Chromium's allocator, and glibc's free crashes.
+  const free = koffi.load(null).func('void free(void *)');
   const cookie = koffi.struct({ sequence: 'uint32_t' });
   const iterator = koffi.struct({ data: 'void *', rem: 'int', index: 'int' });
   const connection = xcb.func('void *xcb_connect(const char *, void *)')(process.env.DISPLAY ?? null, null);

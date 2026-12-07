@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import koffi from 'koffi';
 import { captureX11Target } from '../x11-target';
 import { openX11ClipboardMonitor } from '../x11-clipboard';
@@ -141,6 +143,21 @@ describe.skipIf(process.env.SHUDDHALEKHAN_X11_INTEGRATION !== '1')('X11 target i
     focus(second);
     expect(captureX11Target()).toMatchObject({ kind: 'x11', windowId: second, processId: process.pid });
     expect(captureX11Target()).toMatchObject({ processStartTime: original?.kind === 'x11' ? original.processStartTime : '' });
+  });
+
+  // Electron swaps malloc for Chromium's allocator, so a reply freed with glibc's free crashes the app on its first
+  // Dictation hotkey. Bun shares glibc's malloc and cannot see this; the modules run under Electron as Node here.
+  it('reads the target and clipboard inside Electron without crashing', () => {
+    focus(first);
+    const script = `
+      const { captureX11Target } = require(${JSON.stringify(join(import.meta.dir, '..', 'x11-target.ts'))});
+      const { openX11ClipboardMonitor } = require(${JSON.stringify(join(import.meta.dir, '..', 'x11-clipboard.ts'))});
+      const monitor = openX11ClipboardMonitor();
+      monitor.close();
+      console.log(captureX11Target()?.windowId);`;
+    const electron: string = createRequire(import.meta.url)('electron');
+    const result = spawnSync(electron, ['-e', script], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' });
+    expect({ signal: result.signal, status: result.status, windowId: Number(result.stdout) }).toEqual({ signal: null, status: 0, windowId: first });
   });
 
   it('rejects an absent input focus rather than inventing a target', () => {
