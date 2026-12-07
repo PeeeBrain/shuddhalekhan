@@ -38,6 +38,7 @@ Name the user-visible behavior a test protects and the realistic bug that would 
 ## Changes and PRs
 
 - Make a PR only when asked. One concern per PR; rebase onto latest main first. CI requires a conventional-commit title and a `Surfaces:` line naming Windows, Linux and iOS.
+- The Perf check runs main and the PR (`app/scripts/perf/`): model-request, sidecar-to-main and MCP request bytes and counts fail it when they grow more than 5% or main can't run that layer; Dictation and sidecar times are reported. Find the cause, or ask Partha for the `perf-regression-accepted` label and re-run the job.
 - PR body: the problem, the fix, and any config, storage, IPC, MCP, OAuth or native behavior change. UI changes attach before/after images (motion: a short video) with `gh pr edit --attach`; keep evidence out of commits. End with the model and harness that did the work.
 - User-visible changes go under `## Unreleased` in `app/CHANGELOG.md`.
 - A decision that outlives the PR goes in the commit message; if it constrains future work, make it a test or lint, not a doc.
