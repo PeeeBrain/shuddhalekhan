@@ -256,7 +256,8 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
     const apiKey = auth ? await auth(timeoutMs + 5 * 60_000) : undefined;
     outcome = await drive({ runDir, config, apiKey, instruction: task.instruction, timeoutMs });
     ctx.response = outcome.response;
-    detail = outcome.terminal === 'failed' || outcome.terminal === 'crashed' ? `agent ${outcome.terminal}: ${outcome.error}` : task.check(ctx);
+    // Only a finished run is graded: a timed-out run that already saved its file did not complete the task.
+    detail = outcome.terminal === 'completed' ? task.check(ctx) : `agent ${outcome.terminal}${outcome.error ? `: ${outcome.error}` : ''}`;
   } catch (error) {
     detail = `harness error: ${error instanceof Error ? error.message : String(error)}`;
   } finally {
