@@ -150,8 +150,11 @@ function cut(text: string, wholeLines: boolean) {
 function fit(header: string, lines: Array<{ text: string; ref?: string }>, snapshotId: string) {
   const text = [header, ...lines.map(line => line.text)].join('\n');
   const shown = cut(text, true);
-  const kept = shown === text ? lines.length : shown.slice(0, -truncationNote.length).split('\n').length - 1;
-  return { shown, refs: lines.slice(0, kept).flatMap(({ ref }) => ref?.startsWith(`@${snapshotId}:e`) ? [ref] : []) };
+  // Counted by length, so a raw newline in helper text cannot make a cut line look kept.
+  const body = shown === text ? text : shown.slice(0, -truncationNote.length);
+  let end = header.length;
+  const kept = lines.findIndex(line => (end += 1 + line.text.length) > body.length);
+  return { shown, refs: lines.slice(0, kept === -1 ? lines.length : kept).flatMap(({ ref }) => ref?.startsWith(`@${snapshotId}:e`) ? [ref] : []) };
 }
 
 /** A non-JSON result is one bad call, not a reason to stop Computer Use for the run. */
