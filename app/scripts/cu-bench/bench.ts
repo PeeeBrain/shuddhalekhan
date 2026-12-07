@@ -143,14 +143,17 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
     child.once('exit', code => finish({ terminal: 'crashed', response: '', error: `sidecar exited with ${code}` }));
     child.once('error', error => { settled = true; clearTimeout(timer); resolveOutcome({ terminal: 'crashed', response: '', error: error.message }); });
     child.stdin.on('error', () => { /* the exit handler reports it */ });
+    // Stamped before readline splits the chunk, so one line's slow write cannot make the next line late.
+    let at = 0;
+    child.stdout.on('data', () => { at = performance.now(); });
     createInterface({ input: child.stdout }).on('line', line => {
-      const at = performance.now();
       let event: { type?: string; agentRunId?: string; [key: string]: unknown };
       try { event = JSON.parse(line); } catch { return; }
       if (event.type === 'agent:steps') { writeFileSync(join(runDir, 'steps.json'), JSON.stringify(event.steps, null, 2)); return; }
       appendFileSync(join(runDir, 'events.jsonl'), `${JSON.stringify({ t: Date.now(), ...event })}\n`);
       if (event.type === 'sidecar:ready') {
-        if (at >= deadline) return finish({ terminal: 'timeout', response: '' }, at);
+        // Logging took time too: never start a run once the deadline has passed.
+        if (performance.now() >= deadline) return finish({ terminal: 'timeout', response: '' }, at);
         send({ type: 'config:update', config, ...(apiKey ? { agentApiKey: apiKey } : {}), computerUseExecutable: HELPER });
         send({ type: 'agent:start', agentRunId, transcript: instruction });
       } else if (event.type === 'approval:requested' && event.agentRunId === agentRunId) {
