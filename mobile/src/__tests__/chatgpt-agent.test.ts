@@ -32,8 +32,13 @@ test('every plan request goes to the ChatGPT endpoint with a freshly read token 
     { url: 'https://api.openai.com/v1/responses', authorization: 'Bearer token-1', redirect: 'error' },
     { url: 'https://api.openai.com/v1/responses', authorization: 'Bearer token-2', redirect: 'error' },
   ]);
-  // One session per run keeps the run's calls on one prompt cache.
+  // One session per run keeps the run's calls on one prompt cache, and the next run starts its own.
   expect([...sessions]).toEqual([expect.stringMatching(/^run-/)]);
+  await run(async (_input, init) => {
+    sessions.add(new Headers(init?.headers).get('session_id'));
+    return responsesReply('Second answer.');
+  });
+  expect(sessions.size).toBe(2);
 });
 
 test('does not retry unrelated 400s or retry include more than once', async () => {

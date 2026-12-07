@@ -108,6 +108,8 @@ assert.equal(openai.body.reasoning, undefined);
 assert.equal(openai.headers.get('authorization'), `Bearer ${apiKey}`);
 assert.equal(cacheCount(openai.body), 0);
 assert.equal(openai.body.prompt_cache_key, undefined);
+// The ChatGPT cache header is ChatGPT's alone.
+assert.equal(openai.headers.get('session_id'), null);
 const chatgptProfile = { ...profile, kind: 'chatgpt' as const, baseUrl: 'https://wrong.example', auth: 'none' as const };
 const chatgpt = await capture(chatgptProfile, 'plan-token');
 assert.equal(chatgpt.url, 'https://api.openai.com/v1/responses');
