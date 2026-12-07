@@ -50,10 +50,10 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
     // The model cannot pick a shallow read; every read asks for depth 12.
     expect(await run.call('desktop_snapshot', { ...target, max_depth: 3 })).toMatch(/^INVALID_INPUT:/);
     await run.call('desktop_snapshot', target);
-    // The model never sees closed menus (hidden on Linux, offscreen on Windows), keeps off-screen rows it can scroll to,
+    // The model never sees closed menus (hidden on Linux, offscreen on Windows), keeps off-screen elements it can scroll to,
     // and sees a toolkit id only as an unnamed control's label. A long field, even one JSON must escape, is cut inside its
     // own line, so its element keeps its ref and the elements after it still show. A window past 64 KiB is cut at a whole line.
-    const row = ` row "row 1" value=${JSON.stringify('r'.repeat(16 * 1024))} +${20_000 - 16 * 1024} chars not shown`;
+    const row = ` row "row 1" value=${JSON.stringify('r'.repeat(16 * 1024))} +${20_000 - 16 * 1024} chars not shown @snap2:e6`;
     expect(await run.call('desktop_snapshot', target)).toBe([
       '"" window "":',
       'window "Fixture" @snap2:e1',
@@ -62,10 +62,14 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
       ` document value=${JSON.stringify('\u0001'.repeat(2730))} +${70_000 - 2730} chars not shown @snap2:e3`,
       ` textfield description=${JSON.stringify('d'.repeat(1024))} +${70_000 - 1024} chars not shown @snap2:e4`,
       ' button "OK" @snap2:e5',
-      row, row.replace('row 1', 'row 2'),
+      ' button "Load more" @snap2:e9 (offscreen) [ScrollTo]',
+      row, row.replace('row 1', 'row 2').replace('e6', 'e7'),
     ].join('\n') + '\n[Computer Use result truncated at 64 KiB. Use desktop_find to reach the part you need.]');
     expect(await run.call('desktop_click', { ref_id: '@snap1:e1' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_click', { ref_id: '@snap2:e99' })).toMatch(/^STALE_REF:/);
+    // Refs the model was not shown are refused: a closed menu's, and one on a line the 64 KiB cut dropped.
+    expect(await run.call('desktop_click', { ref_id: '@snap2:e10' })).toMatch(/^STALE_REF:/);
+    expect(await run.call('desktop_click', { ref_id: '@snap2:e8' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_launch', { app: 'Fixture', args: ['unexpected'] })).toMatch(/^INVALID_INPUT:/);
     run.config.toolPolicies.desktop_click = 'disabled';
     expect(await run.call('desktop_click', { ref_id: '@snap2:e1' })).toMatch(/^COMPUTER_USE_DISABLED:/);

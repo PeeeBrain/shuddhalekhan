@@ -29,14 +29,15 @@ input.on('line', line => {
     } else if (params.name === 'desktop_snapshot') {
       const id = `snap${++snapshot}`;
       output({ snapshot_id: id, tree: { ref_id: `@${id}:e1`, role: 'window', name: 'Fixture', native_id: { kind: 'ax_identifier', value: 'MainWindow' }, children: [
-        { role: 'menu', name: 'File', states: ['hidden'], children: [{ role: 'menuitem', name: 'Rename', states: ['hidden'] }] },
+        { ref_id: `@${id}:e10`, role: 'menu', name: 'File', states: ['hidden'], children: [{ role: 'menuitem', name: 'Rename', states: ['hidden'] }] },
         { role: 'menu', name: 'Edit', states: ['offscreen'], children: [{ role: 'menuitem', name: 'Undo', states: ['offscreen'] }] },
         { role: 'cell', name: 'far-down.txt', states: ['hidden'] },
         { ref_id: `@${id}:e2`, role: 'textfield', placeholder: 'First name', native_id: { kind: 'automation_id', value: 'FirstName' } },
         { ref_id: `@${id}:e3`, role: 'document', value: '\u0001'.repeat(70_000) },
         { ref_id: `@${id}:e4`, role: 'textfield', description: 'd'.repeat(70_000) },
         { ref_id: `@${id}:e5`, role: 'button', name: 'OK' },
-        ...[1, 2, 3].map(row => ({ role: 'row', name: `row ${row}`, value: 'r'.repeat(20_000) })),
+        { ref_id: `@${id}:e9`, role: 'button', name: 'Load more', states: ['offscreen'], available_actions: ['ScrollTo'] },
+        ...[1, 2, 3].map(row => ({ ref_id: `@${id}:e${5 + row}`, role: 'row', name: `row ${row}`, value: 'r'.repeat(20_000) })),
       ] } });
     } else if (params.name === 'desktop_list_windows') {
       send({ content: [{ type: 'text', text: 'agent-desktop panicked' }] });

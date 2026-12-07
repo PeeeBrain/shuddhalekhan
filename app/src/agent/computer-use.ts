@@ -66,8 +66,10 @@ const envelopeSchema = z.discriminatedUnion('ok', [
 const resultSchema = z.object({ content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) });
 const snapshotSchema = z.object({ snapshot_id: z.string(), tree: z.unknown() });
 const nodeSchema = z.object({ ref_id: refId.optional(), children: z.array(z.unknown()).optional() });
-// Off-screen rows are invisible too, but desktop_scroll_to can bring them into view.
+// Off-screen rows are invisible too, but desktop_scroll_to can bring them into view, as can any element offering ScrollTo.
 const listItemRoles = new Set(['cell', 'row', 'option', 'listitem', 'treeitem']);
+const scrollable = (node: Record<string, unknown>) => listItemRoles.has(String(node.role))
+  || (Array.isArray(node.available_actions) && node.available_actions.includes('ScrollTo'));
 /** agent-desktop's own visibility rule: it refuses to act on hidden or offscreen elements (Windows sets only offscreen). */
 const invisible = (states: unknown) => Array.isArray(states) && (states.includes('hidden') || states.includes('offscreen'));
 
@@ -80,7 +82,7 @@ function prune(node: unknown): unknown {
   const { children, ...rest } = node as Record<string, unknown>;
   if (rest.name || !rest.ref_id) delete rest.native_id;
   const kept = Array.isArray(children) ? children.map(prune).filter(child => child !== undefined) : [];
-  if (invisible(rest.states) && !listItemRoles.has(String(rest.role)) && !kept.length) return undefined;
+  if (invisible(rest.states) && !scrollable(rest) && !kept.length) return undefined;
   return kept.length ? { ...rest, children: kept } : rest;
 }
 
@@ -127,6 +129,16 @@ function outline(node: unknown, depth = 0, lines: string[] = []) {
 
 const maxResultBytes = 64 * 1024;
 const truncationNote = '\n[Computer Use result truncated at 64 KiB. Use desktop_find to reach the part you need.]';
+
+/** A result cut to 64 KiB at a whole character, or for an outline at a whole line, so no ref is left half-printed. */
+function cut(text: string, wholeLines: boolean) {
+  const output = Buffer.from(text);
+  if (output.length <= maxResultBytes) return text;
+  let end = maxResultBytes - Buffer.byteLength(truncationNote);
+  while ((output[end] & 0xc0) === 0x80) end--;
+  if (wholeLines) end = Math.max(output.lastIndexOf(10, end), 0);
+  return output.toString('utf8', 0, end) + truncationNote;
+}
 
 /** A non-JSON result is one bad call, not a reason to stop Computer Use for the run. */
 function parseJson(text: string): unknown {
@@ -258,39 +270,34 @@ export function createComputerUseRun(options: {
       if (!decoded.success) {
         return fail('INVALID_RESULT', 'Computer Use returned an unexpected result.');
       }
-      let [{ text }] = decoded.data.content;
+      const [{ text }] = decoded.data.content;
       resultBytes = Buffer.byteLength(text);
       const json = parseJson(text);
       const envelope = envelopeSchema.safeParse(json);
       if (!envelope.success) return fail('INVALID_RESULT', 'Computer Use returned an unexpected result.');
       if (!envelope.data.ok) errorCode = envelope.data.error.code;
-      if (name === 'desktop_snapshot' && envelope.data.ok) {
-        const snapshot = snapshotSchema.safeParse(envelope.data.data);
-        if (!snapshot.success) return fail('INVALID_RESULT', 'Computer Use did not return a window snapshot.');
-        const nodes = [snapshot.data.tree];
-        while (nodes.length) {
-          const node = nodeSchema.safeParse(nodes.pop());
-          if (!node.success) continue;
-          const { ref_id, children } = node.data;
-          if (ref_id?.startsWith(`@${snapshot.data.snapshot_id}:e`)) refs.add(ref_id);
-          for (const child of children ?? []) nodes.push(child);
-        }
-        const { app, complete, identity_unproven, window } = z.object({
-          app: z.string().optional(), complete: z.boolean().optional(), identity_unproven: z.boolean().optional(),
-          window: z.object({ title: z.string().optional() }).optional(),
-        }).safeParse(envelope.data.data).data ?? {};
-        const header = `${clip(app ?? '', maxFieldBytes)} window ${clip(window?.title ?? '', maxFieldBytes)}${complete === false ? ', incomplete tree' : ''}`
-          + `${identity_unproven ? ', some refs may be refused until the window is read again' : ''}:`;
-        text = [header, ...outline(prune(snapshot.data.tree))].join('\n');
+      if (name !== 'desktop_snapshot' || !envelope.data.ok) return cut(text, false);
+      const snapshot = snapshotSchema.safeParse(envelope.data.data);
+      if (!snapshot.success) return fail('INVALID_RESULT', 'Computer Use did not return a window snapshot.');
+      const treeRefs = new Set<string>();
+      const nodes = [snapshot.data.tree];
+      while (nodes.length) {
+        const node = nodeSchema.safeParse(nodes.pop());
+        if (!node.success) continue;
+        const { ref_id, children } = node.data;
+        if (ref_id?.startsWith(`@${snapshot.data.snapshot_id}:e`)) treeRefs.add(ref_id);
+        for (const child of children ?? []) nodes.push(child);
       }
-      const output = Buffer.from(text);
-      if (output.length <= maxResultBytes) return text;
-      const limit = maxResultBytes - Buffer.byteLength(truncationNote);
-      let end = limit;
-      while ((output[end] & 0xc0) === 0x80) end--;
-      // An outline is cut at a whole line, so no ref is left half-printed.
-      if (name === 'desktop_snapshot' && envelope.data.ok) end = Math.max(output.lastIndexOf(10, end), 0);
-      return output.toString('utf8', 0, end) + truncationNote;
+      const { app, complete, identity_unproven, window } = z.object({
+        app: z.string().optional(), complete: z.boolean().optional(), identity_unproven: z.boolean().optional(),
+        window: z.object({ title: z.string().optional() }).optional(),
+      }).safeParse(envelope.data.data).data ?? {};
+      const header = `${clip(app ?? '', maxFieldBytes)} window ${clip(window?.title ?? '', maxFieldBytes)}${complete === false ? ', incomplete tree' : ''}`
+        + `${identity_unproven ? ', some refs may be refused until the window is read again' : ''}:`;
+      const shown = cut([header, ...outline(prune(snapshot.data.tree))].join('\n'), true);
+      // Only refs the model was shown: an element pruned or cut off must be found again, not guessed at.
+      for (const [ref] of shown.matchAll(/@[^\s:]+:e\d+(?=\s|$)/g)) if (treeRefs.has(ref)) refs.add(ref);
+      return shown;
     } catch {
       await close().catch(() => undefined);
       return fail('COMPUTER_USE_FAILED', 'The Computer Use call failed or was cancelled. Start a new Agent command to try again.');
