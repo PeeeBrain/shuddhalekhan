@@ -1,0 +1,336 @@
+// cu-bench: Computer Use benchmark. Drives the real agent sidecar (src/agent/index.ts) against real desktop apps,
+// with every Computer Use tool the product enables on Always allow (clipboard stays off, as shipped) and no step cap, then grades the end state (tasks.ts).
+//
+//   bun scripts/cu-bench/bench.ts login      # once: Sign in with ChatGPT for the bench; the session is reused by every worktree
+//   bun scripts/cu-bench/bench.ts run [--task id,id] [--trials 3] [--label baseline] [--model slug] [--reasoning high]
+//                                     [--max-steps n] [--timeout-min 20]
+//   bun scripts/cu-bench/bench.ts report .cache/cu-bench/<run>
+//
+// Provider: the installed app's Agent provider (~/.config/Shuddhalekhan), so the bench uses the same model and reasoning
+// as the main installation unless --model/--reasoning say otherwise. A ChatGPT provider uses the bench's own Sign in
+// with ChatGPT session in ~/.config/shuddhalekhan-cu-bench (plaintext, 0600, like ~/.codex/auth.json). It is separate
+// from the app's encrypted session on purpose: refresh tokens rotate, and two holders of one would sign each other out.
+// Other providers need their API key in the environment variable their settings name.
+//
+// The runs use your real desktop session (Linux/KDE for now): keep hands off while it runs, and run one bench at a
+// time (a per-user abstract-socket lock enforces it). After each run, teardown kills processes that started during the run and are task apps
+// (tasks.ts TASK_PROCESSES) or own a window; anything already running before the run is never touched.
+// Each run keeps under <run>/<task>.<trial>/:
+// tools.jsonl (every desktop call and the exact result the model saw), steps.json (assistant text per step),
+// events.jsonl, sidecar.log and agent-audit.sqlite (token usage, tool timings and error codes).
+import { spawn, spawnSync } from 'node:child_process';
+import { Database } from 'bun:sqlite';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { parseArgs } from 'node:util';
+import { ChatGptAuth } from '../../src/main/chatgpt-auth';
+import { COMPUTER_USE_TOOLS, COMPUTER_USE_VERSION } from '../../src/shared/computer-use';
+import { createContext, TASK_PROCESSES, tasks, WORK, type Task } from './tasks';
+
+const APP = resolve(import.meta.dir, '../..');
+const STATE = join(homedir(), '.config', 'shuddhalekhan-cu-bench');
+const PROFILE = process.env.CU_BENCH_APP_PROFILE || join(homedir(), '.config', 'Shuddhalekhan');
+const HELPER = join(PROFILE, 'computer-use', `agent-desktop-v${COMPUTER_USE_VERSION}`, 'agent-desktop');
+const CREDENTIALS = join(STATE, 'credentials.json');
+
+function chatGpt() {
+  mkdirSync(STATE, { recursive: true, mode: 0o700 });
+  const load = (): Record<string, string> => existsSync(CREDENTIALS) ? JSON.parse(readFileSync(CREDENTIALS, 'utf8')) : {};
+  const store = (records: Record<string, string>) => { writeFileSync(CREDENTIALS, JSON.stringify(records, null, 2), { mode: 0o600 }); chmodSync(CREDENTIALS, 0o600); };
+  const vault = {
+    read: (id: string) => load()[id] ?? null,
+    save(id: string, value: string) { store({ ...load(), [id]: value }); return { available: true as const, exists: true }; },
+    remove(id: string) { const records = load(); delete records[id]; store(records); return { available: true as const, exists: false }; },
+  };
+  return new ChatGptAuth({
+    vault, fetch, now: Date.now,
+    openBrowser: async url => {
+      console.log(`Opening the ChatGPT sign-in page. If no browser opens, visit:\n${url}`);
+      spawn('xdg-open', [url], { stdio: 'ignore', detached: true }).unref();
+    },
+    getHostId: () => load()['host-id'],
+    setHostId: id => { vault.save('host-id', id); },
+  });
+}
+
+/** A token that outlives the whole run: the sidecar keeps the one it was given until the run ends. */
+async function accessToken(validForMs: number) {
+  const records = existsSync(CREDENTIALS) ? JSON.parse(readFileSync(CREDENTIALS, 'utf8')) : {};
+  const account = records['chatgpt-account'] && JSON.parse(records['chatgpt-account']);
+  if (account?.tokens && account.tokens.expiresAt - Date.now() < validForMs) {
+    account.tokens.expiresAt = 0; // ChatGptAuth refreshes a token this close to expiry
+    writeFileSync(CREDENTIALS, JSON.stringify({ ...records, 'chatgpt-account': JSON.stringify(account) }, null, 2), { mode: 0o600 });
+  }
+  const token = await chatGpt().getAccessToken();
+  const expiresAt = JSON.parse(JSON.parse(readFileSync(CREDENTIALS, 'utf8'))['chatgpt-account']).tokens.expiresAt;
+  if (expiresAt - Date.now() < validForMs) console.warn(`ChatGPT token expires in ${Math.round((expiresAt - Date.now()) / 60_000)} min, before the run timeout.`);
+  return token;
+}
+
+/** One bench at a time: runs share the desktop, the work folder and the refresh token, which rotates on use. */
+function lock() {
+  // A per-user Linux abstract socket as the lock: the kernel frees it however the bench dies, so no stale lock exists.
+  try { Bun.serve({ unix: `\0cu-bench-${process.getuid?.()}`, fetch: () => new Response('cu-bench') }).unref(); }
+  catch { fail('Another cu-bench of yours is running.'); }
+  // Ctrl-C: stop the agent and close what this run opened before letting go of the lock.
+  process.on('SIGINT', () => {
+    if (active?.sidecar) { try { process.kill(-active.sidecar, 'SIGKILL'); } catch { /* gone */ } }
+    if (active) teardown(active.before);
+    process.exit(130);
+  });
+}
+
+/** The run in progress, for Ctrl-C. */
+let active: { before: Set<number>; sidecar?: number } | null = null;
+
+function appConfig(options: { model?: string; reasoning?: string }) {
+  const config = JSON.parse(readFileSync(join(PROFILE, 'shuddhalekhan-config.json'), 'utf8'));
+  const provider = { ...config.agent.provider, ...(options.model ? { model: options.model } : {}), ...(options.reasoning ? { reasoning: options.reasoning } : {}) };
+  config.agent = {
+    ...config.agent, enabled: true, provider, mcpServers: [], memoryEnabled: false, customInstructions: '', plugins: [],
+    computerUse: {
+      enabled: true, tourCompleted: true,
+      // Approvals are measured elsewhere: everything the product allows runs without asking. Clipboard keeps its product default (off).
+      toolPolicies: Object.fromEntries(COMPUTER_USE_TOOLS.map(({ name, defaultPolicy }) => [name, defaultPolicy === 'disabled' ? 'disabled' : 'alwaysAllow'])),
+    },
+  };
+  return config;
+}
+
+type Outcome = { terminal: 'completed' | 'failed' | 'cancelled' | 'timeout' | 'crashed'; response: string; error?: string; toolSummary?: string[] };
+
+/** One sidecar per run: no reply history, no shared helper state. */
+function drive(options: { runDir: string; config: unknown; apiKey?: string; instruction: string; maxSteps: number; timeoutMs: number }): Promise<Outcome> {
+  const { runDir, config, apiKey, instruction, maxSteps, timeoutMs } = options;
+  const agentRunId = crypto.randomUUID();
+  const child = spawn('bun', [join(APP, 'src', 'agent', 'index.ts')], {
+    cwd: APP, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, SHUDDHALEKHAN_AUDIT_DIR: runDir, SHUDDHALEKHAN_CU_TRACE: join(runDir, 'tools.jsonl'), SHUDDHALEKHAN_AGENT_MAX_STEPS: String(maxSteps) },
+  });
+  if (active) active.sidecar = child.pid;
+  child.stderr.on('data', chunk => appendFileSync(join(runDir, 'sidecar.log'), chunk));
+  const send = (message: unknown) => child.stdin.write(`${JSON.stringify(message)}\n`);
+
+  return new Promise<Outcome>(resolveOutcome => {
+    let timedOut = false;
+    let settled = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      send({ type: 'agent:cancel', agentRunId });
+      // A wedged sidecar may never answer the cancel.
+      const escalate = setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }, 30_000);
+      child.once('exit', () => clearTimeout(escalate));
+    }, timeoutMs);
+    const finish = (outcome: Outcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (child.exitCode !== null || child.signalCode !== null) return resolveOutcome(outcome);
+      child.stdin.end();
+      // The sidecar kills its own process group on exit; this is the fallback.
+      const kill = setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }, 10_000);
+      child.once('exit', () => { clearTimeout(kill); resolveOutcome(outcome); });
+    };
+    child.once('exit', code => finish(timedOut ? { terminal: 'timeout', response: '' } : { terminal: 'crashed', response: '', error: `sidecar exited with ${code}` }));
+    child.once('error', error => { settled = true; clearTimeout(timer); resolveOutcome({ terminal: 'crashed', response: '', error: error.message }); });
+    child.stdin.on('error', () => { /* the exit handler reports it */ });
+    createInterface({ input: child.stdout }).on('line', line => {
+      let event: { type?: string; agentRunId?: string; [key: string]: unknown };
+      try { event = JSON.parse(line); } catch { return; }
+      if (event.type === 'agent:steps') { writeFileSync(join(runDir, 'steps.json'), JSON.stringify(event.steps, null, 2)); return; }
+      appendFileSync(join(runDir, 'events.jsonl'), `${JSON.stringify({ t: Date.now(), ...event })}\n`);
+      if (event.type === 'sidecar:ready') {
+        send({ type: 'config:update', config, ...(apiKey ? { agentApiKey: apiKey } : {}), computerUseExecutable: HELPER });
+        send({ type: 'agent:start', agentRunId, transcript: instruction });
+      } else if (event.type === 'approval:requested' && event.agentRunId === agentRunId) {
+        send({ type: 'approval:decision', agentRunId, approvalId: event.approvalId, decision: 'approved' });
+      } else if (event.agentRunId === agentRunId && event.type === 'agent:completed') {
+        finish({ terminal: 'completed', response: String(event.response), toolSummary: event.toolSummary as string[] });
+      } else if (event.agentRunId === agentRunId && event.type === 'agent:failed') {
+        finish({ terminal: 'failed', response: '', error: String(event.error) });
+      } else if (event.agentRunId === agentRunId && event.type === 'agent:cancelled') {
+        finish({ terminal: timedOut ? 'timeout' : 'cancelled', response: '' });
+      }
+    });
+  });
+}
+
+const taskPids = () => new Set(spawnSync('ps', ['-eo', 'pid=,comm='], { encoding: 'utf8' }).stdout.split('\n')
+  .map(line => line.trim().split(/\s+/)).filter(([, comm]) => TASK_PROCESSES.has(comm)).map(([pid]) => Number(pid)));
+
+/** Any app with a window, so teardown also closes apps outside TASK_PROCESSES that the agent opened. Shell processes are never touched. */
+function windowedPids() {
+  try {
+    const { apps } = JSON.parse(spawnSync(HELPER, ['list-apps'], { encoding: 'utf8', timeout: 15_000 }).stdout).data;
+    return new Set<number>(apps.filter((app: { name: string; presentation: string }) => app.presentation === 'foreground'
+      && !['plasmashell', 'kwin_wayland', 'krunner', 'xwaylandvideobridge', 'plasma-keyboard'].includes(app.name)).map((app: { pid: number }) => app.pid));
+  } catch { return new Set<number>(); }
+}
+
+const allPids = () => new Set(spawnSync('ps', ['-eo', 'pid='], { encoding: 'utf8' }).stdout.split('\n').filter(line => line.trim()).map(Number));
+
+/** Kills task apps and windowed apps that started during the run, so runs don't pile up open apps. */
+function teardown(before: Set<number>) {
+  for (const pid of new Set([...taskPids(), ...windowedPids()])) if (!before.has(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* exited */ } }
+}
+
+function summarize(runDir: string) {
+  const calls = existsSync(join(runDir, 'tools.jsonl'))
+    ? readFileSync(join(runDir, 'tools.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as { tool: string; output: string })
+    : [];
+  const errors: Record<string, number> = {};
+  for (const { output } of calls) {
+    const code = /^([A-Z_0-9]+): /.exec(output)?.[1] ?? (output.includes('"ok":false') ? /"code":"([A-Z_0-9]+)"/.exec(output)?.[1] : undefined);
+    if (code) errors[code] = (errors[code] ?? 0) + 1;
+  }
+  const tokens = { input: 0, output: 0, cacheRead: 0 };
+  let modelSteps = 0;
+  const dbPath = join(runDir, 'agent-audit.sqlite');
+  if (existsSync(dbPath)) {
+    const db = new Database(dbPath, { readonly: true });
+    for (const { payload_json } of db.query<{ payload_json: string }, []>("SELECT payload_json FROM agent_audit_events WHERE event_type = 'provider_usage'").all()) {
+      const usage = JSON.parse(payload_json);
+      modelSteps++;
+      tokens.input += usage.inputTokens ?? 0;
+      tokens.output += usage.outputTokens ?? 0;
+      tokens.cacheRead += usage.cacheReadTokens ?? 0;
+    }
+    db.close();
+  }
+  const steps: Array<{ tools: string[] }> = existsSync(join(runDir, 'steps.json')) ? JSON.parse(readFileSync(join(runDir, 'steps.json'), 'utf8')) : [];
+  return { modelSteps: modelSteps || steps.length, toolCalls: calls.length, errors, tokens };
+}
+
+async function run(values: Record<string, string | undefined>) {
+  const selected = values.task ? values.task.split(',').map(id => tasks.find(task => task.id === id) ?? fail(`unknown task ${id}`))
+    : tasks.filter(task => !task.blocked);
+  for (const task of tasks) if (task.blocked && !selected.includes(task)) console.log(`skip ${task.id}: ${task.blocked}`);
+  const trials = Number(values.trials ?? 3);
+  const maxSteps = values['max-steps'] ? Number(values['max-steps']) : Infinity;
+  const timeoutMs = Number(values['timeout-min'] ?? 20) * 60_000;
+  lock();
+  if (!existsSync(HELPER)) fail(`agent-desktop ${COMPUTER_USE_VERSION} is not installed at ${HELPER}. Install Computer Use in the app's Settings first.`);
+  const config = appConfig({ model: values.model, reasoning: values.reasoning });
+  const provider = config.agent.provider;
+  if (provider.kind === 'chatgpt' && chatGpt().getStatus().state !== 'signed-in') fail('Run `bun scripts/cu-bench/bench.ts login` first.');
+  const auth = provider.kind === 'chatgpt' ? accessToken : null;
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const out = resolve(APP, '..', '.cache', 'cu-bench', `${stamp}-${values.label ?? 'run'}`);
+  mkdirSync(out, { recursive: true });
+  const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: APP, encoding: 'utf8' }).stdout.trim();
+  const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: APP, encoding: 'utf8' }).stdout.trim() !== '';
+  writeFileSync(join(out, 'meta.json'), JSON.stringify({
+    label: values.label, commit, dirty, provider: { kind: provider.kind, model: provider.model, reasoning: provider.reasoning },
+    trials, maxSteps: String(maxSteps), timeoutMs, tasks: selected.map(task => task.id), platform: process.platform,
+    session: process.env.XDG_SESSION_TYPE, desktop: process.env.XDG_CURRENT_DESKTOP, startedAt: new Date().toISOString(),
+  }, null, 2));
+  console.log(`cu-bench: ${selected.length} tasks x ${trials} trials, ${provider.model} (${provider.reasoning}), results in ${out}`);
+
+  // Trials are the outer loop, so a stopped run still covers every task.
+  for (let trial = 1; trial <= trials; trial++) {
+    for (const task of selected) {
+      const row = await runOne(task, trial, out, config, auth, maxSteps, timeoutMs);
+      appendFileSync(join(out, 'results.jsonl'), `${JSON.stringify(row)}\n`);
+      console.log(`${row.pass ? 'PASS' : 'FAIL'} ${task.id}#${trial} ${row.terminal} ${row.modelSteps} steps ${row.toolCalls} calls ${Math.round(row.ms / 1000)}s${row.pass ? '' : ` - ${row.detail}`}`);
+    }
+  }
+  report(out);
+}
+
+async function runOne(task: Task, trial: number, out: string, config: ReturnType<typeof appConfig>, auth: typeof accessToken | null, maxSteps: number, timeoutMs: number) {
+  const runDir = join(out, `${task.id}.${trial}`);
+  mkdirSync(runDir, { recursive: true });
+  // Only ever delete a work folder this bench created: it carries the marker.
+  const marker = join(WORK, '.cu-bench-owned');
+  if (existsSync(WORK) && !existsSync(marker)) fail(`${WORK} exists and was not created by cu-bench; move it away first.`);
+  rmSync(WORK, { recursive: true, force: true });
+  mkdirSync(WORK, { recursive: true });
+  writeFileSync(marker, '');
+  const before = allPids();
+  active = { before };
+  const ctx = createContext({ helper: HELPER, stateDir: STATE });
+  const startedAt = Date.now();
+  let outcome: Outcome = { terminal: 'crashed', response: '' };
+  let detail: true | string;
+  try {
+    await task.setup(ctx);
+    const apiKey = auth ? await auth(timeoutMs + 5 * 60_000) : undefined;
+    outcome = await drive({ runDir, config, apiKey, instruction: task.instruction, maxSteps, timeoutMs });
+    ctx.response = outcome.response;
+    detail = outcome.terminal === 'failed' || outcome.terminal === 'crashed' ? `agent ${outcome.terminal}: ${outcome.error}` : task.check(ctx);
+  } catch (error) {
+    detail = `harness error: ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    teardown(before);
+    active = null;
+  }
+  return {
+    task: task.id, trial, pass: detail === true, detail: detail === true ? '' : detail, terminal: outcome.terminal,
+    ms: Date.now() - startedAt, response: outcome.response, toolSummary: outcome.toolSummary ?? [], ...summarize(runDir),
+  };
+}
+
+type Row = Awaited<ReturnType<typeof runOne>>;
+
+function report(dir: string) {
+  const results = join(dir, 'results.jsonl');
+  const rows: Row[] = (existsSync(results) ? readFileSync(results, 'utf8') : '').split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const byTask = Map.groupBy(rows, row => row.task);
+  const rates = [...byTask.values()].map(group => group.filter(row => row.pass).length / group.length);
+  // A stopped run can leave tasks with different trial counts; pass^k and pass@k use the trials every selected task has.
+  const selected: string[] = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8')).tasks;
+  const k = Math.min(...selected.map(id => byTask.get(id)?.length ?? 0));
+  const firstK = [...byTask.values()].map(group => group.toSorted((a, b) => a.trial - b.trial).slice(0, k));
+  const mean = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+  // 95% interval from resampling tasks, not trials: trials of one task are not independent.
+  const boot = Array.from({ length: 2000 }, () => mean(rates.map(() => rates[Math.floor(Math.random() * rates.length)]))).sort((a, b) => a - b);
+  const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
+  const median = (values: number[]) => values.length ? values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] : 0;
+  const errors: Record<string, number> = {};
+  for (const row of rows) for (const [code, count] of Object.entries(row.errors)) errors[code] = (errors[code] ?? 0) + count;
+
+  const lines = [
+    `# cu-bench ${dir}`,
+    `${rows.length} runs, ${byTask.size} tasks. Success ${pct(mean(rates))} (95% CI ${pct(boot[50])}-${pct(boot[1949])}).`,
+    k === 0 ? `pass^k: n/a, ${selected.filter(id => !byTask.has(id)).length} of ${selected.length} tasks never ran.` : `pass^${k} (all ${k} trials passed): ${pct(mean(firstK.map(group => group.every(row => row.pass) ? 1 : 0)))}. pass@${k} (at least one passed): ${pct(mean(firstK.map(group => group.some(row => row.pass) ? 1 : 0)))}.`,
+    `Median model steps: passes ${median(rows.filter(row => row.pass).map(row => row.modelSteps))}, failures ${median(rows.filter(row => !row.pass).map(row => row.modelSteps))}.`,
+    `Tokens: ${rows.reduce((sum, row) => sum + row.tokens.input, 0).toLocaleString()} in (${rows.reduce((sum, row) => sum + row.tokens.cacheRead, 0).toLocaleString()} cached), ${rows.reduce((sum, row) => sum + row.tokens.output, 0).toLocaleString()} out.`,
+    `Terminal states: ${JSON.stringify(Object.fromEntries([...Map.groupBy(rows, row => row.terminal)].map(([state, group]) => [state, group.length])))}`,
+    `Tool errors: ${JSON.stringify(errors)}`,
+    '',
+    '| task | pass | median steps | median calls | median s | last failure |',
+    '|---|---|---|---|---|---|',
+    ...[...byTask].map(([id, group]) => `| ${id} | ${group.filter(row => row.pass).length}/${group.length} | ${median(group.map(row => row.modelSteps))} | ${median(group.map(row => row.toolCalls))} | ${Math.round(median(group.map(row => row.ms)) / 1000)} | ${(group.findLast(row => !row.pass)?.detail ?? '').replace(/\|/g, '/').slice(0, 120)} |`),
+  ];
+  writeFileSync(join(dir, 'report.md'), `${lines.join('\n')}\n`);
+  console.log(lines.join('\n'));
+}
+
+function fail(message: string): never {
+  console.error(message);
+  process.exit(1);
+}
+
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    task: { type: 'string' }, trials: { type: 'string' }, label: { type: 'string' }, model: { type: 'string' },
+    reasoning: { type: 'string' }, 'max-steps': { type: 'string' }, 'timeout-min': { type: 'string' },
+  },
+});
+const [command, target] = positionals;
+if (command === 'login') {
+  lock();
+  const status = await chatGpt().signIn();
+  console.log(status.state === 'signed-in' ? `Signed in as ${status.email}${status.planUsage ? '' : ' (plan usage NOT allowed: sign in again and allow it)'}` : 'Not signed in.');
+  process.exit(0);
+} else if (command === 'run') {
+  await run(values);
+} else if (command === 'report' && target) {
+  report(resolve(target));
+} else {
+  fail('Usage: bun scripts/cu-bench/bench.ts login | run [options] | report <dir>');
+}
