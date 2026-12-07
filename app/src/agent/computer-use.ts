@@ -66,23 +66,26 @@ const envelopeSchema = z.discriminatedUnion('ok', [
 const resultSchema = z.object({ content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) });
 const snapshotSchema = z.object({ snapshot_id: z.string(), tree: z.unknown() });
 const nodeSchema = z.object({ ref_id: refId.optional(), children: z.array(z.unknown()).optional() });
-// Off-screen rows are invisible too, but desktop_scroll_to can bring them into view, as can any element offering ScrollTo.
+// Scrolled-away rows can be hidden, but desktop_scroll_to can bring them into view.
 const listItemRoles = new Set(['cell', 'row', 'option', 'listitem', 'treeitem']);
-const scrollable = (node: Record<string, unknown>) => listItemRoles.has(String(node.role))
-  || (Array.isArray(node.available_actions) && node.available_actions.includes('ScrollTo'));
-/** agent-desktop's own visibility rule: it refuses to act on hidden or offscreen elements (Windows sets only offscreen). */
-const invisible = (states: unknown) => Array.isArray(states) && (states.includes('hidden') || states.includes('offscreen'));
+/**
+ * Left out of what the model reads: hidden elements (closed menus, inactive tabs) and offscreen ones without a ref
+ * (Windows marks collapsed content only offscreen). An offscreen element with a ref stays: desktop_scroll_to may reach it.
+ */
+function unreachable(node: Record<string, unknown>) {
+  const states = Array.isArray(node.states) ? node.states : [];
+  return states.includes('hidden') ? !listItemRoles.has(String(node.role)) : states.includes('offscreen') && !node.ref_id;
+}
 
 /**
- * What the model reads of a snapshot: no invisible elements without visible descendants (closed menus, inactive
- * tabs), and toolkit object ids only where they are an actionable element's sole label. They were most of every snapshot.
+ * What the model reads of a snapshot: no unreachable elements without kept descendants, and toolkit object ids only where they are an actionable element's sole label. They were most of every snapshot.
  */
 function prune(node: unknown): unknown {
   if (typeof node !== 'object' || node === null || Array.isArray(node)) return node;
   const { children, ...rest } = node as Record<string, unknown>;
   if (rest.name || !rest.ref_id) delete rest.native_id;
   const kept = Array.isArray(children) ? children.map(prune).filter(child => child !== undefined) : [];
-  if (invisible(rest.states) && !scrollable(rest) && !kept.length) return undefined;
+  if (unreachable(rest) && !kept.length) return undefined;
   return kept.length ? { ...rest, children: kept } : rest;
 }
 
@@ -94,7 +97,8 @@ const maxFieldBytes = 1024;
 /** A field as JSON, cut at a whole character to fit its byte budget. */
 function clip(field: unknown, bytes: number) {
   const json = JSON.stringify(field);
-  if (Buffer.byteLength(json) <= bytes) return json;
+  // The budget leaves out a string's quotes, so a string at the budget prints whole.
+  if (Buffer.byteLength(json) <= bytes + (typeof field === 'string' ? 2 : 0)) return json;
   const text = typeof field === 'string' ? field : json;
   let used = 0;
   let end = 0;

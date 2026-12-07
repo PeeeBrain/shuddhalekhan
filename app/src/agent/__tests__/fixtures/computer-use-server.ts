@@ -36,7 +36,7 @@ input.on('line', line => {
         { ref_id: `@${id}:e3`, role: 'document', value: '\u0001'.repeat(70_000) },
         { ref_id: `@${id}:e4`, role: 'textfield', description: 'd'.repeat(70_000) },
         { ref_id: `@${id}:e5`, role: 'button', name: 'OK' },
-        { ref_id: `@${id}:e9`, role: 'button', name: 'Load more', states: ['offscreen'], available_actions: ['ScrollTo'] },
+        { ref_id: `@${id}:e9`, role: 'checkbox', name: 'Remember me', states: ['offscreen'] },
         ...[1, 2, 3].map(row => ({ ref_id: `@${id}:e${5 + row}`, role: 'row', name: `row ${row}`, value: 'r'.repeat(20_000) })),
       ] } });
     } else if (params.name === 'desktop_list_windows') {

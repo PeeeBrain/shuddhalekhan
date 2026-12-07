@@ -62,7 +62,7 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
       ` document value=${JSON.stringify('\u0001'.repeat(2730))} +${70_000 - 2730} chars not shown @snap2:e3`,
       ` textfield description=${JSON.stringify('d'.repeat(1024))} +${70_000 - 1024} chars not shown @snap2:e4`,
       ' button "OK" @snap2:e5',
-      ' button "Load more" @snap2:e9 (offscreen) [ScrollTo]',
+      ' checkbox "Remember me" @snap2:e9 (offscreen)',
       row, row.replace('row 1', 'row 2').replace('e6', 'e7'),
     ].join('\n') + '\n[Computer Use result truncated at 64 KiB. Use desktop_find to reach the part you need.]');
     expect(await run.call('desktop_click', { ref_id: '@snap1:e1' })).toMatch(/^STALE_REF:/);
@@ -70,6 +70,8 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
     // Refs the model was not shown are refused: a closed menu's, and one on a line the 64 KiB cut dropped.
     expect(await run.call('desktop_click', { ref_id: '@snap2:e10' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_click', { ref_id: '@snap2:e8' })).toMatch(/^STALE_REF:/);
+    // An offscreen control the helper may scroll into view keeps its ref.
+    expect(await run.call('desktop_scroll_to', { ref_id: '@snap2:e9' })).toContain('"ok":true');
     expect(await run.call('desktop_launch', { app: 'Fixture', args: ['unexpected'] })).toMatch(/^INVALID_INPUT:/);
     run.config.toolPolicies.desktop_click = 'disabled';
     expect(await run.call('desktop_click', { ref_id: '@snap2:e1' })).toMatch(/^COMPUTER_USE_DISABLED:/);
@@ -89,7 +91,7 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
       expect(await pending).toMatch(/^COMPUTER_USE_FAILED:/);
       await run.close();
       expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual([
-        'desktop_list_apps', 'desktop_list_windows', 'desktop_snapshot', 'desktop_snapshot', 'desktop_click', 'desktop_wait', 'cancelled',
+        'desktop_list_apps', 'desktop_list_windows', 'desktop_snapshot', 'desktop_snapshot', 'desktop_scroll_to', 'desktop_click', 'desktop_wait', 'cancelled',
       ]);
       expect(existsSync(dirname(home))).toBe(false);
       expect(() => process.kill(pid, 0)).toThrow();
