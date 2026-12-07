@@ -121,6 +121,9 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
   return new Promise<Outcome>(resolveOutcome => {
     let timedOut = false;
     let settled = false;
+    // The timer callback can run after a late event, so the deadline is checked on the clock too.
+    const deadline = performance.now() + timeoutMs;
+    const late = () => timedOut || performance.now() >= deadline;
     const timer = setTimeout(() => {
       timedOut = true;
       send({ type: 'agent:cancel', agentRunId });
@@ -132,7 +135,7 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
       if (settled) return;
       settled = true;
       // Past the deadline, any ending is a timeout: a completion that raced the cancel did not finish in time.
-      const outcome: Outcome = timedOut ? { terminal: 'timeout', response: '' } : result;
+      const outcome: Outcome = late() ? { terminal: 'timeout', response: '' } : result;
       clearTimeout(timer);
       if (child.exitCode !== null || child.signalCode !== null) return resolveOutcome(outcome);
       child.stdin.end();
@@ -149,6 +152,7 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
       if (event.type === 'agent:steps') { writeFileSync(join(runDir, 'steps.json'), JSON.stringify(event.steps, null, 2)); return; }
       appendFileSync(join(runDir, 'events.jsonl'), `${JSON.stringify({ t: Date.now(), ...event })}\n`);
       if (event.type === 'sidecar:ready') {
+        if (late()) return finish({ terminal: 'timeout', response: '' });
         send({ type: 'config:update', config, ...(apiKey ? { agentApiKey: apiKey } : {}), computerUseExecutable: HELPER });
         send({ type: 'agent:start', agentRunId, transcript: instruction });
       } else if (event.type === 'approval:requested' && event.agentRunId === agentRunId) {
