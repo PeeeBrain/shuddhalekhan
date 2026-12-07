@@ -5,22 +5,26 @@
 // Spawns processes, so it runs only with SHUDDHALEKHAN_TEST_CU_BENCH=1 (Linux).
 import { expect, it } from 'bun:test';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { COMPUTER_USE_VERSION } from '../../src/shared/computer-use';
 
 const enabled = process.env.SHUDDHALEKHAN_TEST_CU_BENCH === '1' && process.platform === 'linux';
 const BENCH = resolve(import.meta.dir, '../cu-bench/bench.ts');
+const RESULTS = resolve(import.meta.dir, '../../../.cache/cu-bench');
 
 const fakeSidecar = `#!${process.execPath}
-import { appendFileSync, rmSync } from 'node:fs';
+import { appendFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 const scenario = process.env.CU_BENCH_FAKE;
 const runDir = process.env.SHUDDHALEKHAN_AUDIT_DIR;
 const readers = [];
+// The bench starts this sidecar in its own process group; the test reaps that group whatever happens.
+writeFileSync(process.env.CU_BENCH_FAKE_PID, String(process.pid));
 const emit = event => process.stdout.write(JSON.stringify(event) + '\\n');
 // The bench's next write to this file blocks until the reader opens it, a second from now; the reader then puts the
 // written text back as a plain file for the bench's later writes and reads.
@@ -44,7 +48,8 @@ createInterface({ input: process.stdin }).on('line', line => {
   } else if (scenario === 'approval') {
     slow('events.jsonl');
     emit({ type: 'approval:requested', agentRunId, approvalId: 'a1' });
-    setTimeout(() => emit({ type: 'agent:cancelled', agentRunId }), 1500);
+    // Once the bench has logged the request (and so decided on it), end the run the way the sidecar does on cancel.
+    Promise.all(readers).then(() => setTimeout(() => emit({ type: 'agent:cancelled', agentRunId }), 200));
   }
 }).on('close', () => Promise.all(readers).then(() => process.exit(0)));
 `;
@@ -59,12 +64,17 @@ async function trial(scenario: 'chunk' | 'ready' | 'approval') {
   mkdirSync(dirname(helper), { recursive: true });
   writeFileSync(join(bin, 'bun'), fakeSidecar, { mode: 0o700 });
   writeFileSync(helper, '#!/bin/sh\necho \'{"data":[]}\'\n', { mode: 0o700 });
-  chmodSync(helper, 0o700);
   writeFileSync(join(profile, 'shuddhalekhan-config.json'), JSON.stringify({ agent: { provider: { kind: 'openai-compatible', model: 'fake', reasoning: 'low' } } }));
-  writeFileSync(join(root, 'clock.ts'), 'const real = performance.now.bind(performance); const t0 = real(); performance.now = () => t0 + (real() - t0) * 100;\n');
+  // The fast clock, and a lock of its own: the bench's per-user lock is named by uid, and this run must neither wait
+  // on nor block a real bench of the same user.
+  writeFileSync(join(root, 'clock.ts'), `const real = performance.now.bind(performance); const t0 = real(); performance.now = () => t0 + (real() - t0) * 100;
+process.getuid = () => ${JSON.stringify(randomUUID())};
+`);
   writeFileSync(log, '');
-  const child = spawn(process.execPath, ['--preload', join(root, 'clock.ts'), BENCH, 'run', '--task', 'kwrite-launch', '--trials', '1', '--timeout-min', '1', '--label', `test-${scenario}-${process.pid}`], {
-    env: { ...process.env, HOME: join(root, 'home'), CU_BENCH_APP_PROFILE: profile, PATH: `${bin}:${process.env.PATH}`, CU_BENCH_FAKE: scenario, CU_BENCH_FAKE_LOG: log },
+  const label = `test-${scenario}-${randomUUID()}`;
+  const pidFile = join(root, 'sidecar.pid');
+  const child = spawn(process.execPath, ['--preload', join(root, 'clock.ts'), BENCH, 'run', '--task', 'kwrite-launch', '--trials', '1', '--timeout-min', '1', '--label', label], {
+    env: { ...process.env, HOME: join(root, 'home'), CU_BENCH_APP_PROFILE: profile, PATH: `${bin}:${process.env.PATH}`, CU_BENCH_FAKE: scenario, CU_BENCH_FAKE_LOG: log, CU_BENCH_FAKE_PID: pidFile },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -74,14 +84,20 @@ async function trial(scenario: 'chunk' | 'ready' | 'approval') {
   const stuck = setTimeout(() => child.kill('SIGKILL'), 20_000);
   const code = await new Promise(done => child.once('exit', done));
   clearTimeout(stuck);
-  const out = output.match(/results in (\S+)/)?.[1];
+  // Only this run's folder: the bench names it <timestamp>-<label>, and the label is unique.
+  const out = (existsSync(RESULTS) ? readdirSync(RESULTS) : []).filter(name => name.endsWith(`-${label}`)).map(name => join(RESULTS, name));
+  const lines = (path: string) => existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
   try {
-    expect({ code, results: !!out && existsSync(join(out, 'results.jsonl')), output: code ? output : '' }).toEqual({ code: 0, results: true, output: '' });
-    const { terminal } = JSON.parse(readFileSync(join(out!, 'results.jsonl'), 'utf8'));
-    const received = readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line).type as string);
-    return { terminal, received };
+    expect({ code, runs: out.length, output: code ? output : '' }).toEqual({ code: 0, runs: 1, output: '' });
+    const [{ terminal }] = lines(join(out[0], 'results.jsonl'));
+    return {
+      terminal,
+      received: lines(log).map(message => message.type as string),
+      logged: lines(join(out[0], 'kwrite-launch.1', 'events.jsonl')).map(event => event.type as string),
+    };
   } finally {
-    if (out) rmSync(out, { recursive: true, force: true });
+    try { process.kill(-Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* exited, or never started */ }
+    for (const dir of out) rmSync(dir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
 }
@@ -96,6 +112,8 @@ it.skipIf(!enabled)('never starts a trial whose ready line is logged past the de
 }, 30_000);
 
 it.skipIf(!enabled)('leaves an approval that is logged past the deadline unanswered, and grades the run a timeout', async () => {
-  const { terminal, received } = await trial('approval');
-  expect({ terminal, answered: received.includes('approval:decision') }).toEqual({ terminal: 'timeout', answered: false });
+  // The pipe replaced the events log after the ready line, so the log holds what came after it.
+  const { terminal, received, logged } = await trial('approval');
+  expect({ terminal, logged, answered: received.includes('approval:decision') })
+    .toEqual({ terminal: 'timeout', logged: ['approval:requested', 'agent:cancelled'], answered: false });
 }, 30_000);
