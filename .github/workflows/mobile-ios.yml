@@ -70,6 +70,10 @@ jobs:
 
       - name: Verify Expo native dependencies
         working-directory: mobile
+        # Skips only "packages match versions required by installed Expo SDK": it fails
+        # every PR whenever Expo publishes a newer patch. Bump with `bunx expo install --check`.
+        env:
+          EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK: "1"
         run: bunx expo-doctor
 
       - name: Export iOS JavaScript bundle
