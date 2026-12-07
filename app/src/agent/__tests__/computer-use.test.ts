@@ -48,7 +48,13 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
     expect(await run.call('desktop_list_windows')).toMatch(/^INVALID_RESULT:/);
     const target = { app: 'Fixture', window_id: '1' };
     await run.call('desktop_snapshot', target);
-    await run.call('desktop_snapshot', target);
+    // The model never sees closed menus, keeps off-screen rows it can scroll to, and sees a toolkit id only as an unnamed control's label.
+    expect(await run.call('desktop_snapshot', target)).toBe([
+      '"" window "":',
+      'window "Fixture" @snap2:e1',
+      ' cell "far-down.txt" (hidden)',
+      ' textfield placeholder="First name" @snap2:e2 id="FirstName"',
+    ].join('\n'));
     expect(await run.call('desktop_click', { ref_id: '@snap1:e1' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_click', { ref_id: '@snap2:e99' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_launch', { app: 'Fixture', args: ['unexpected'] })).toMatch(/^INVALID_INPUT:/);

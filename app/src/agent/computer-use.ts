@@ -23,7 +23,7 @@ const window = { app: appName, window_id: identifier };
 const inputs = {
   desktop_list_apps: appFilter,
   desktop_list_windows: appFilter,
-  desktop_snapshot: z.strictObject({ ...window, max_depth: z.number().int().min(1).max(12).optional() }),
+  desktop_snapshot: z.strictObject(window),
   desktop_find: z.strictObject({ ...window, role: identifier.optional(), name: identifier.optional(), text: identifier.optional() }),
   desktop_get: ref.extend({ property: z.enum(['text', 'value', 'title', 'role', 'states']).optional() }),
   desktop_is: ref.extend({ property: z.enum(['visible', 'enabled', 'checked', 'focused', 'expanded', 'selected']) }),
@@ -66,8 +66,46 @@ const envelopeSchema = z.discriminatedUnion('ok', [
 const resultSchema = z.object({ content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) });
 const snapshotSchema = z.object({ snapshot_id: z.string(), tree: z.unknown() });
 const nodeSchema = z.object({ ref_id: refId.optional(), children: z.array(z.unknown()).optional() });
+// Off-screen rows are hidden too, but desktop_scroll_to can bring them into view.
+const listItemRoles = new Set(['cell', 'row', 'option', 'listitem', 'treeitem']);
+
+/**
+ * What the model reads of a snapshot: no hidden subtrees (closed menus, inactive tabs), and toolkit object ids only
+ * where they are an actionable element's sole label. agent-desktop refuses to act on hidden elements, and they and
+ * the ids were most of every snapshot.
+ */
+function prune(node: unknown): unknown {
+  if (typeof node !== 'object' || node === null || Array.isArray(node)) return node;
+  const { children, ...rest } = node as Record<string, unknown>;
+  if (rest.name || !rest.ref_id) delete rest.native_id;
+  const kept = Array.isArray(children) ? children.map(prune).filter(child => child !== undefined) : [];
+  const hidden = Array.isArray(rest.states) && rest.states.includes('hidden') && !listItemRoles.has(String(rest.role));
+  if (hidden && !kept.length) return undefined;
+  return kept.length ? { ...rest, children: kept } : rest;
+}
+
+/**
+ * A snapshot as the model reads it: one element per line, indented by depth. About half the size of the JSON tree.
+ * Fields without a short form print as key=value, so a field the helper adds later (or only sends on Windows) still shows.
+ */
+function outline(node: unknown, depth = 0, lines: string[] = []) {
+  if (typeof node !== 'object' || node === null || Array.isArray(node)) return lines;
+  const { role, name, value, ref_id, states, available_actions, native_id, children_count, children, ...rest } = node as Record<string, unknown>;
+  const list = (items: unknown) => Array.isArray(items) && items.length ? items.join(' ') : '';
+  const label = (text: unknown) => typeof text === 'string' && text ? JSON.stringify(text) : '';
+  lines.push(' '.repeat(depth) + [
+    typeof role === 'string' ? role : 'unknown', label(name), value !== undefined && value !== null && value !== '' && `value=${JSON.stringify(value)}`,
+    ...Object.entries(rest).filter(([, field]) => field !== undefined && field !== null && field !== '').map(([key, field]) => `${key}=${JSON.stringify(field)}`),
+    typeof ref_id === 'string' && ref_id, list(states) && `(${list(states)})`, list(available_actions) && `[${list(available_actions)}]`,
+    typeof native_id === 'object' && native_id !== null && 'value' in native_id && `id=${JSON.stringify(native_id.value)}`,
+    !(Array.isArray(children) && children.length) && typeof children_count === 'number' && children_count > 0 && `+${children_count} children not shown`,
+  ].filter(Boolean).join(' '));
+  for (const child of Array.isArray(children) ? children : []) outline(child, depth + 1, lines);
+  return lines;
+}
+
 const maxResultBytes = 64 * 1024;
-const truncationNote = '\n[Computer Use result truncated at 64 KiB. Use a shallower snapshot or a narrower query.]';
+const truncationNote = '\n[Computer Use result truncated at 64 KiB. Use desktop_find to reach the part you need.]';
 
 /** A non-JSON result is one bad call, not a reason to stop Computer Use for the run. */
 function parseJson(text: string): unknown {
@@ -185,7 +223,8 @@ export function createComputerUseRun(options: {
         name,
         arguments: {
           ...args,
-          ...(name === 'desktop_snapshot' ? { compact: true } : {}),
+          // A fixed depth: models asked for shallow reads to save tokens and missed the editor they needed.
+          ...(name === 'desktop_snapshot' ? { compact: true, max_depth: 12 } : {}),
           ...(name === 'desktop_find' ? { limit: 30 } : {}),
           ...(name === 'desktop_wait' && !('timeout' in args) ? { timeout: 5000 } : {}),
           ...(name === 'desktop_clipboard_get' ? { format: 'text' } : {}),
@@ -198,10 +237,10 @@ export function createComputerUseRun(options: {
       if (!decoded.success) {
         return fail('INVALID_RESULT', 'Computer Use returned an unexpected result.');
       }
-      const [{ text }] = decoded.data.content;
-      const output = Buffer.from(text);
-      resultBytes = output.length;
-      const envelope = envelopeSchema.safeParse(parseJson(text));
+      let [{ text }] = decoded.data.content;
+      resultBytes = Buffer.byteLength(text);
+      const json = parseJson(text);
+      const envelope = envelopeSchema.safeParse(json);
       if (!envelope.success) return fail('INVALID_RESULT', 'Computer Use returned an unexpected result.');
       if (!envelope.data.ok) errorCode = envelope.data.error.code;
       if (name === 'desktop_snapshot' && envelope.data.ok) {
@@ -215,11 +254,21 @@ export function createComputerUseRun(options: {
           if (ref_id?.startsWith(`@${snapshot.data.snapshot_id}:e`)) refs.add(ref_id);
           for (const child of children ?? []) nodes.push(child);
         }
+        const { app, complete, identity_unproven, window } = z.object({
+          app: z.string().optional(), complete: z.boolean().optional(), identity_unproven: z.boolean().optional(),
+          window: z.object({ title: z.string().optional() }).optional(),
+        }).safeParse(envelope.data.data).data ?? {};
+        const header = `${JSON.stringify(app ?? '')} window ${JSON.stringify(window?.title ?? '')}${complete === false ? ', incomplete tree' : ''}`
+          + `${identity_unproven ? ', some refs may be refused until the window is read again' : ''}:`;
+        text = [header, ...outline(prune(snapshot.data.tree))].join('\n');
       }
+      const output = Buffer.from(text);
       if (output.length <= maxResultBytes) return text;
       const limit = maxResultBytes - Buffer.byteLength(truncationNote);
       let end = limit;
       while ((output[end] & 0xc0) === 0x80) end--;
+      // An outline is cut at a whole line, so no ref is left half-printed.
+      if (name === 'desktop_snapshot' && envelope.data.ok) end = Math.max(output.lastIndexOf(10, end), 0);
       return output.toString('utf8', 0, end) + truncationNote;
     } catch {
       await close().catch(() => undefined);
@@ -234,7 +283,8 @@ export function createComputerUseRun(options: {
   const windows = process.platform === 'win32';
   for (const { name, label } of COMPUTER_USE_TOOLS) {
     if (policy(name) === 'disabled' || (windows && COMPUTER_USE_HEADED_ON_WINDOWS.has(name))) continue;
-    const guidance = name === 'desktop_snapshot' ? ' Pass app_name and id from List windows as app and window_id.'
+    const guidance = name === 'desktop_snapshot'
+      ? ' Pass app_name and id from List windows as app and window_id. Returns one element per line, indented by nesting: role "name" value= @ref (states) [actions].'
       : name === 'desktop_find' ? ' Use Read a window to obtain refs for actions.'
       : name === 'desktop_launch' ? (windows
         ? ' Pass a program name from the Windows folder such as notepad, or the full path of any other program, such as C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe.'
