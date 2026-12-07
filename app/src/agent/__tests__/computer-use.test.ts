@@ -198,3 +198,18 @@ it.skipIf(!linux)('fails closed when the MCP catalog is missing even a curated t
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it.skipIf(!linux)("keeps a desktop call's result when cu-bench's trace cannot be written", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'native-mcp-fixture-'));
+  const path = join(dir, 'server');
+  writeFileSync(path, `#!${process.execPath}\nimport ${JSON.stringify(fixture)};\n`, { mode: 0o700 });
+  const run = withAdapter(path);
+  process.env.SHUDDHALEKHAN_CU_TRACE = dir; // a directory: every append fails
+  try {
+    expect(await run.call('desktop_list_apps')).toContain('"ok":true');
+  } finally {
+    delete process.env.SHUDDHALEKHAN_CU_TRACE;
+    await run.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -13,21 +13,22 @@
 // Other providers need their API key in the environment variable their settings name.
 //
 // The runs use your real desktop session (Linux/KDE for now): keep hands off while it runs, and run one bench at a
-// time (a per-user abstract-socket lock enforces it). After each run, teardown kills the apps that run started: the ones
-// the bench opened and the ones the agent launched through agent-desktop. Anything else, running before or not, is never touched.
+// time (a per-user abstract-socket lock enforces it), with KWrite, Dolphin and LibreOffice closed: a trial will not start
+// while one has a window. After each trial, teardown kills the apps that trial started: the ones the bench opened and the
+// ones the agent launched through agent-desktop. Anything else, running before or not, is never touched.
 // Each run keeps under <run>/<task>.<trial>/:
 // tools.jsonl (every desktop call and the exact result the model saw, for reading only), steps.json (assistant text per step),
 // events.jsonl, sidecar.log and agent-audit.sqlite (token usage, desktop calls and error codes: the report counts from it).
 import { spawn, spawnSync } from 'node:child_process';
 import { Database } from 'bun:sqlite';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { ChatGptAuth } from '../../src/main/chatgpt-auth';
 import { COMPUTER_USE_TOOLS, COMPUTER_USE_VERSION } from '../../src/shared/computer-use';
-import { BENCH_OWNER, createContext, tasks, WORK, type Task } from './tasks';
+import { createContext, TASK_APPS, tasks, windows, WORK, type Task } from './tasks';
 
 const APP = resolve(import.meta.dir, '../..');
 const STATE = join(homedir(), '.config', 'shuddhalekhan-cu-bench');
@@ -62,6 +63,7 @@ async function accessToken(validForMs: number) {
   if (account?.tokens && account.tokens.expiresAt - Date.now() < validForMs) {
     account.tokens.expiresAt = 0; // ChatGptAuth refreshes a token this close to expiry
     writeFileSync(CREDENTIALS, JSON.stringify({ ...records, 'chatgpt-account': JSON.stringify(account) }, null, 2), { mode: 0o600 });
+    chmodSync(CREDENTIALS, 0o600);
   }
   const token = await chatGpt().getAccessToken();
   const expiresAt = JSON.parse(JSON.parse(readFileSync(CREDENTIALS, 'utf8'))['chatgpt-account']).tokens.expiresAt;
@@ -74,16 +76,18 @@ function lock() {
   // A per-user Linux abstract socket as the lock: the kernel frees it however the bench dies, so no stale lock exists.
   try { Bun.serve({ unix: `\0cu-bench-${process.getuid?.()}`, fetch: () => new Response('cu-bench') }).unref(); }
   catch { fail('Another cu-bench of yours is running.'); }
-  // Ctrl-C: stop the agent and close what this run opened before letting go of the lock.
-  process.on('SIGINT', () => {
-    if (active?.sidecar) { try { process.kill(-active.sidecar, 'SIGKILL'); } catch { /* gone */ } }
-    if (active) teardown(active.before);
-    process.exit(130);
-  });
+  // Ctrl-C or kill: stop the agent and close what this run opened before letting go of the lock.
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
+    process.on(signal, () => {
+      if (active?.sidecar) { try { process.kill(-active.sidecar, 'SIGKILL'); } catch { /* gone */ } }
+      if (active) teardown(active.before, active.owner);
+      process.exit(code);
+    });
+  }
 }
 
-/** The run in progress, for Ctrl-C. */
-let active: { before: Set<number>; sidecar?: number } | null = null;
+/** The run in progress, for Ctrl-C and kill. */
+let active: { before: Set<number>; owner: string; sidecar?: number } | null = null;
 
 function appConfig(options: { model?: string; reasoning?: string }) {
   const config = JSON.parse(readFileSync(join(PROFILE, 'shuddhalekhan-config.json'), 'utf8'));
@@ -102,12 +106,13 @@ function appConfig(options: { model?: string; reasoning?: string }) {
 type Outcome = { terminal: 'completed' | 'failed' | 'cancelled' | 'timeout' | 'crashed'; response: string; error?: string; toolSummary?: string[] };
 
 /** One sidecar per run: no reply history, no shared helper state. */
-function drive(options: { runDir: string; config: unknown; apiKey?: string; instruction: string; timeoutMs: number }): Promise<Outcome> {
-  const { runDir, config, apiKey, instruction, timeoutMs } = options;
+function drive(options: { runDir: string; owner: string; config: unknown; apiKey?: string; instruction: string; timeoutMs: number }): Promise<Outcome> {
+  const { runDir, owner, config, apiKey, instruction, timeoutMs } = options;
   const agentRunId = crypto.randomUUID();
   const child = spawn('bun', [join(APP, 'src', 'agent', 'index.ts')], {
     cwd: APP, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, SHUDDHALEKHAN_AUDIT_DIR: runDir, SHUDDHALEKHAN_CU_TRACE: join(runDir, 'tools.jsonl') },
+    // The sidecar makes agent-desktop's home in TMPDIR, and every app the agent launches inherits that path.
+    env: { ...process.env, TMPDIR: owner, SHUDDHALEKHAN_AUDIT_DIR: runDir, SHUDDHALEKHAN_CU_TRACE: join(runDir, 'tools.jsonl') },
   });
   if (active) active.sidecar = child.pid;
   child.stderr.on('data', chunk => appendFileSync(join(runDir, 'sidecar.log'), chunk));
@@ -159,17 +164,18 @@ function drive(options: { runDir: string; config: unknown; apiKey?: string; inst
 
 const allPids = () => new Set(spawnSync('ps', ['-eo', 'pid='], { encoding: 'utf8' }).stdout.split('\n').filter(line => line.trim()).map(Number));
 
-// Apps the bench opens carry BENCH_OWNER; apps the agent launches carry agent-desktop's own launch marker. Children inherit both.
-const owned = (pid: number) => {
+// Only this trial's apps carry its owner directory: as CU_BENCH_OWNER when the bench opened them, as agent-desktop's
+// home when the agent launched them. Their children inherit it.
+const owned = (pid: number, owner: string) => {
   try {
-    const environ = readFileSync(`/proc/${pid}/environ`, 'latin1').split('\0');
-    return environ.includes(BENCH_OWNER) || environ.includes('AGENT_DESKTOP_LAUNCHED=1');
+    return readFileSync(`/proc/${pid}/environ`, 'latin1').split('\0')
+      .some(entry => entry === `CU_BENCH_OWNER=${owner}` || entry.startsWith(`AGENT_DESKTOP_HOME=${owner}/`));
   } catch { return false; } // exited, or another user's
 };
 
-/** Kills apps this run started, so runs don't pile up open apps. An app it cannot attribute to itself is never touched. */
-function teardown(before: Set<number>) {
-  for (const pid of allPids()) if (!before.has(pid) && pid !== process.pid && owned(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* exited */ } }
+/** Kills apps this trial started, so runs don't pile up open apps. An app it cannot attribute to the trial is never touched. */
+function teardown(before: Set<number>, owner: string) {
+  for (const pid of allPids()) if (!before.has(pid) && owned(pid, owner)) { try { process.kill(pid, 'SIGKILL'); } catch { /* exited */ } }
 }
 
 function summarize(runDir: string) {
@@ -180,20 +186,21 @@ function summarize(runDir: string) {
   const dbPath = join(runDir, 'agent-audit.sqlite');
   if (existsSync(dbPath)) {
     const db = new Database(dbPath, { readonly: true });
-    // Every desktop call is audited with its error code, so the counts hold even if the trace could not be written.
-    for (const { payload_json } of db.query<{ payload_json: string }, []>("SELECT payload_json FROM agent_audit_events WHERE event_type = 'computer_use_tool_execute'").all()) {
-      const { errorCode } = JSON.parse(payload_json);
-      toolCalls++;
-      if (errorCode) errors[errorCode] = (errors[errorCode] ?? 0) + 1;
-    }
-    for (const { payload_json } of db.query<{ payload_json: string }, []>("SELECT payload_json FROM agent_audit_events WHERE event_type = 'provider_usage'").all()) {
-      const usage = JSON.parse(payload_json);
-      modelSteps++;
-      tokens.input += usage.inputTokens ?? 0;
-      tokens.output += usage.outputTokens ?? 0;
-      tokens.cacheRead += usage.cacheReadTokens ?? 0;
-    }
-    db.close();
+    try {
+      // Every desktop call is audited with its error code, so the counts hold even if the trace could not be written.
+      for (const { payload_json } of db.query<{ payload_json: string }, []>("SELECT payload_json FROM agent_audit_events WHERE event_type = 'computer_use_tool_execute'").all()) {
+        const { errorCode } = JSON.parse(payload_json);
+        toolCalls++;
+        if (errorCode) errors[errorCode] = (errors[errorCode] ?? 0) + 1;
+      }
+      for (const { payload_json } of db.query<{ payload_json: string }, []>("SELECT payload_json FROM agent_audit_events WHERE event_type = 'provider_usage'").all()) {
+        const usage = JSON.parse(payload_json);
+        modelSteps++;
+        tokens.input += usage.inputTokens ?? 0;
+        tokens.output += usage.outputTokens ?? 0;
+        tokens.cacheRead += usage.cacheReadTokens ?? 0;
+      }
+    } finally { db.close(); }
   }
   const steps: Array<{ tools: string[] }> = existsSync(join(runDir, 'steps.json')) ? JSON.parse(readFileSync(join(runDir, 'steps.json'), 'utf8')) : [];
   return { modelSteps: modelSteps || steps.length, toolCalls, errors, tokens };
@@ -216,7 +223,8 @@ async function run(values: Record<string, string | undefined>) {
   if (!existsSync(HELPER)) fail(`agent-desktop ${COMPUTER_USE_VERSION} is not installed at ${HELPER}. Install Computer Use in the app's Settings first.`);
   const config = appConfig({ model: values.model, reasoning: values.reasoning });
   const provider = config.agent.provider;
-  if (provider.kind === 'chatgpt' && chatGpt().getStatus().state !== 'signed-in') fail('Run `bun scripts/cu-bench/bench.ts login` first.');
+  const status = provider.kind === 'chatgpt' ? chatGpt().getStatus() : null;
+  if (status && (status.state !== 'signed-in' || !status.planUsage)) fail('Run `bun scripts/cu-bench/bench.ts login` first, and allow plan usage.');
   const auth = provider.kind === 'chatgpt' ? accessToken : null;
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -252,23 +260,27 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
   rmSync(WORK, { recursive: true, force: true });
   mkdirSync(WORK, { recursive: true });
   writeFileSync(marker, '');
+  const open = windows(HELPER).filter(window => TASK_APPS.has(window.app_name)).map(window => window.app_name);
+  if (open.length) fail(`Close ${[...new Set(open)].join(', ')} first: a task could edit or save the wrong document.`);
+  const owner = mkdtempSync(join(tmpdir(), 'cu-bench-'));
   const before = allPids();
-  active = { before };
-  const ctx = createContext({ helper: HELPER, stateDir: STATE });
+  active = { before, owner };
+  const ctx = createContext({ helper: HELPER, stateDir: STATE, owner });
   const startedAt = Date.now();
   let outcome: Outcome = { terminal: 'crashed', response: '' };
   let detail: true | string;
   try {
     await task.setup(ctx);
     const apiKey = auth ? await auth(timeoutMs + 5 * 60_000) : undefined;
-    outcome = await drive({ runDir, config, apiKey, instruction: task.instruction, timeoutMs });
+    outcome = await drive({ runDir, owner, config, apiKey, instruction: task.instruction, timeoutMs });
     ctx.response = outcome.response;
     // Only a finished run is graded: a timed-out run that already saved its file did not complete the task.
     detail = outcome.terminal === 'completed' ? task.check(ctx) : `agent ${outcome.terminal}${outcome.error ? `: ${outcome.error}` : ''}`;
   } catch (error) {
     detail = `harness error: ${error instanceof Error ? error.message : String(error)}`;
   } finally {
-    teardown(before);
+    teardown(before, owner);
+    rmSync(owner, { recursive: true, force: true });
     active = null;
   }
   // An unreadable audit log costs this run its counts, not the rest of the bench.

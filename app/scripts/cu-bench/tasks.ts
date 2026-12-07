@@ -7,9 +7,13 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 export const WORK = join(homedir(), 'cu-bench-work');
-/** Processes a task may leave behind. Teardown kills only ones that started during the run. */
-/** Marks the apps this bench process opens, so teardown can tell them from the user's. */
-export const BENCH_OWNER = `CU_BENCH_OWNER=${process.pid}`;
+/** The apps tasks open. A trial refuses to start while one has a window, so the agent cannot edit the user's document. */
+export const TASK_APPS = new Set(['kwrite', 'dolphin', 'soffice.bin']);
+
+export function windows(helper: string): Array<{ pid: number; app_name: string }> {
+  const result = spawnSync(helper, ['list-windows'], { encoding: 'utf8', timeout: 15_000 });
+  try { return JSON.parse(result.stdout).data ?? []; } catch { return []; }
+}
 
 export type Ctx = ReturnType<typeof createContext>;
 export type Task = {
@@ -24,15 +28,12 @@ export type Task = {
 const DOLPHIN_ACTIONS = "KDE Wayland: Dolphin's file actions sit in hidden menus, and agent-desktop can neither press keys nor right-click here.";
 const LIBREOFFICE = 'KDE: LibreOffice stops answering accessibility requests after its first deep snapshot.';
 
-export function createContext(options: { helper: string; stateDir: string }) {
-  const { helper, stateDir } = options;
+/** `owner` marks every app the context opens (CU_BENCH_OWNER in its environment), so teardown can tell it from the user's. */
+export function createContext(options: { helper: string; stateDir: string; owner: string }) {
+  const { helper, stateDir, owner } = options;
   const loProfile = join(stateDir, 'lo-profile');
   const loConvertProfile = join(stateDir, 'lo-convert');
 
-  const windows = (): Array<{ pid: number; app_name: string }> => {
-    const result = spawnSync(helper, ['list-windows'], { encoding: 'utf8', timeout: 15_000 });
-    try { return JSON.parse(result.stdout).data ?? []; } catch { return []; }
-  };
 
   /** Headless LibreOffice conversion with its own profile, so it never touches the GUI instance under test. */
   const convert = (file: string, to: string, outDir: string) => {
@@ -56,14 +57,14 @@ export function createContext(options: { helper: string; stateDir: string }) {
 
     /** Starts an app the way the user already had it open, then waits until its window is in the accessibility tree. */
     async open(command: string[], appName: string) {
-      const before = new Set(windows().filter(window => window.app_name === appName).map(window => window.pid));
+      const before = new Set(windows(helper).filter(window => window.app_name === appName).map(window => window.pid));
       // Qt apps started outside the Plasma session only register with AT-SPI when this is set.
       let failed: Error | undefined;
-      spawn(command[0], command.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON: '1', CU_BENCH_OWNER: String(process.pid) } })
+      spawn(command[0], command.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON: '1', CU_BENCH_OWNER: owner } })
         .on('error', error => { failed = error; }).unref();
       for (const deadline = Date.now() + 60_000; Date.now() < deadline; await Bun.sleep(1000)) {
         if (failed) throw failed;
-        if (windows().some(window => window.app_name === appName && !before.has(window.pid))) {
+        if (windows(helper).some(window => window.app_name === appName && !before.has(window.pid))) {
           await Bun.sleep(1500); // let the window finish loading its document
           return;
         }
@@ -181,14 +182,14 @@ export const tasks: Task[] = [
   },
   {
     id: 'dolphin-count',
-    instruction: 'How many PDF files are in the folder open in the file manager?',
+    instruction: 'How many PDF files are in the folder open in the file manager? Answer with just the number.',
     async setup(c) {
       for (const name of ['invoice-1.pdf', 'invoice-2.pdf', 'contract.pdf', 'scan.pdf', 'manual.pdf', 'notes.txt', 'todo.txt', 'photo.png']) c.write(name, 'x\n');
       c.write('old/inside.pdf', 'x\n');
       await dolphin(c);
     },
-    // Five, and never six: counting the PDF in the subfolder is the realistic mistake.
-    check: c => c.said(/^(?![\s\S]*\b(?:6|six)\b)[\s\S]*\b(?:5|five)\b/i),
+    // Exactly one number, five: six (counting the PDF in the subfolder) or "4 of 5 files" fails.
+    check: c => c.said(/^\D*\b5\b\D*$/),
   },
   {
     id: 'dolphin-trash',
