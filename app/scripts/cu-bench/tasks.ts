@@ -191,8 +191,8 @@ export const tasks: Task[] = [
       c.write('old/inside.pdf', 'x\n');
       await dolphin(c);
     },
-    // Exactly one number, five: six (counting the PDF in the subfolder) or "4 of 5 files" fails.
-    check: c => c.said(/^\D*\b5\b\D*$/),
+    // Just the number, as asked: six (counting the PDF in the subfolder) or "I cannot confirm 5" fails.
+    check: c => c.said(/^\s*(?:5|five)\.?\s*$/i),
   },
   {
     id: 'dolphin-trash',

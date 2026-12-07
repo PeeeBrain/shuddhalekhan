@@ -36,7 +36,10 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
   try {
     expect(existsSync(log)).toBe(false);
     expect(run.tools['native-computer__desktop_clipboard_get']).toBeUndefined();
+    // cu-bench's trace must never cost the model a result: here every append fails, as the path is a directory.
+    process.env.SHUDDHALEKHAN_CU_TRACE = dir;
     const result = await run.call('desktop_list_apps');
+    delete process.env.SHUDDHALEKHAN_CU_TRACE;
     const { home, pid, secretInherited } = z.object({
       data: z.object({ home: z.string(), pid: z.number(), secretInherited: z.boolean() }),
     }).parse(JSON.parse(result)).data;
@@ -194,21 +197,6 @@ it.skipIf(!linux)('fails closed when the MCP catalog is missing even a curated t
     expect(await run.call('desktop_list_windows')).toMatch(/^CATALOG_MISMATCH:/);
     expect(existsSync(path + '.calls')).toBe(false);
   } finally {
-    await run.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-it.skipIf(!linux)("keeps a desktop call's result when cu-bench's trace cannot be written", async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'native-mcp-fixture-'));
-  const path = join(dir, 'server');
-  writeFileSync(path, `#!${process.execPath}\nimport ${JSON.stringify(fixture)};\n`, { mode: 0o700 });
-  const run = withAdapter(path);
-  process.env.SHUDDHALEKHAN_CU_TRACE = dir; // a directory: every append fails
-  try {
-    expect(await run.call('desktop_list_apps')).toContain('"ok":true');
-  } finally {
-    delete process.env.SHUDDHALEKHAN_CU_TRACE;
     await run.close();
     rmSync(dir, { recursive: true, force: true });
   }

@@ -128,9 +128,11 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
       const escalate = setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }, 30_000);
       child.once('exit', () => clearTimeout(escalate));
     }, timeoutMs);
-    const finish = (outcome: Outcome) => {
+    const finish = (result: Outcome) => {
       if (settled) return;
       settled = true;
+      // Past the deadline, any ending is a timeout: a completion that raced the cancel did not finish in time.
+      const outcome: Outcome = timedOut ? { terminal: 'timeout', response: '' } : result;
       clearTimeout(timer);
       if (child.exitCode !== null || child.signalCode !== null) return resolveOutcome(outcome);
       child.stdin.end();
@@ -138,7 +140,7 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
       const kill = setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }, 10_000);
       child.once('exit', () => { clearTimeout(kill); resolveOutcome(outcome); });
     };
-    child.once('exit', code => finish(timedOut ? { terminal: 'timeout', response: '' } : { terminal: 'crashed', response: '', error: `sidecar exited with ${code}` }));
+    child.once('exit', code => finish({ terminal: 'crashed', response: '', error: `sidecar exited with ${code}` }));
     child.once('error', error => { settled = true; clearTimeout(timer); resolveOutcome({ terminal: 'crashed', response: '', error: error.message }); });
     child.stdin.on('error', () => { /* the exit handler reports it */ });
     createInterface({ input: child.stdout }).on('line', line => {
@@ -156,7 +158,7 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
       } else if (event.agentRunId === agentRunId && event.type === 'agent:failed') {
         finish({ terminal: 'failed', response: '', error: String(event.error) });
       } else if (event.agentRunId === agentRunId && event.type === 'agent:cancelled') {
-        finish({ terminal: timedOut ? 'timeout' : 'cancelled', response: '' });
+        finish({ terminal: 'cancelled', response: '' });
       }
     });
   });
@@ -254,16 +256,17 @@ async function run(values: Record<string, string | undefined>) {
 async function runOne(task: Task, trial: number, out: string, config: ReturnType<typeof appConfig>, auth: typeof accessToken | null, timeoutMs: number) {
   const runDir = join(out, `${task.id}.${trial}`);
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  // Checked before the work folder is reset, so a refused trial leaves the previous trial's files alone.
+  let open: string[] = [];
+  try { open = windows(HELPER).filter(window => TASK_APPS.has(window.app_name)).map(window => window.app_name); }
+  catch (error) { fail(`Cannot check for open task apps: ${error instanceof Error ? error.message : String(error)}`); }
+  if (open.length) fail(`Close ${[...new Set(open)].join(', ')} first: a task could edit or save the wrong document.`);
   // Only ever delete a work folder this bench created: it carries the marker.
   const marker = join(WORK, '.cu-bench-owned');
   if (existsSync(WORK) && !existsSync(marker)) fail(`${WORK} exists and was not created by cu-bench; move it away first.`);
   rmSync(WORK, { recursive: true, force: true });
   mkdirSync(WORK, { recursive: true });
   writeFileSync(marker, '');
-  let open: string[] = [];
-  try { open = windows(HELPER).filter(window => TASK_APPS.has(window.app_name)).map(window => window.app_name); }
-  catch (error) { fail(`Cannot check for open task apps: ${error instanceof Error ? error.message : String(error)}`); }
-  if (open.length) fail(`Close ${[...new Set(open)].join(', ')} first: a task could edit or save the wrong document.`);
   const owner = mkdtempSync(join(tmpdir(), 'cu-bench-'));
   const before = allPids();
   active = { before, owner };
