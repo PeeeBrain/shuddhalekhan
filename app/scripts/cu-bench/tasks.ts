@@ -95,7 +95,8 @@ export function createContext(options: { helper: string; stateDir: string }) {
       try {
         convert(ctx.path(rel), to, out);
         const [file] = readdirSync(out);
-        return file ? readFileSync(join(out, file), 'utf8') : null;
+        if (!file) throw new Error(`soffice wrote nothing for ${rel}`);
+        return readFileSync(join(out, file), 'utf8');
       } finally { rmSync(out, { recursive: true, force: true }); }
     },
   };
