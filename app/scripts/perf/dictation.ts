@@ -64,7 +64,10 @@ function clip(): Uint8Array {
   return wav;
 }
 
-/** The Tk text box Dictation pastes into. Prints every change with its CLOCK_MONOTONIC time; reads focus/clear commands. */
+/**
+ * The Tk text box Dictation pastes into. Prints every change with its CLOCK_MONOTONIC time; reads focus, clear,
+ * copy <text> (take the clipboard, as a user who copied something) and clipboard (print what it holds) commands.
+ */
 const TARGET = `
 import json, sys, time, tkinter as tk
 root = tk.Tk(); root.title('perf-target'); root.geometry('640x60+0+0')
@@ -75,6 +78,10 @@ def command(*_):
     line = sys.stdin.readline().strip()
     if line == 'clear': text.set('')
     if line == 'focus': root.focus_force(); entry.focus_set(); root.update(); emit(focused=True)
+    if line.startswith('copy '): root.clipboard_clear(); root.clipboard_append(line[5:]); root.update(); emit(copied=line[5:])
+    if line == 'clipboard':
+        try: emit(clipboard=root.clipboard_get())
+        except tk.TclError: emit(clipboard=None)
 root.tk.createfilehandler(sys.stdin, tk.READABLE, command)
 root.after(0, lambda: emit(ready=True))
 root.mainloop()
@@ -157,10 +164,10 @@ void (async () => {
     }
   }
 })();
-const tell = async (command: 'focus' | 'clear') => {
+const tell = async (command: string, reply: (line: Record<string, string>) => unknown) => {
   const seen = targetLines.length;
   target.stdin.write(`${command}\n`);
-  await until(() => targetLines.slice(seen).find((line) => (command === 'focus' ? line.focused : line.text === '')), `target ${command}`);
+  return until(() => targetLines.slice(seen).find(reply), `target ${command}`);
 };
 
 const electron: string = createRequire(join(appDir, 'package.json'))('electron');
@@ -185,8 +192,11 @@ try {
   const clocks: ClipClock[] = [];
   const cpuBefore = usage(app.pid).cpuMs;
   for (let i = 0; i < CLIPS; i++) {
-    await tell('focus');
-    await tell('clear');
+    await tell('focus', (line) => line.focused);
+    await tell('clear', (line) => line.text === '');
+    // Dictation pastes through the clipboard; what the user copied must survive it.
+    const copied = `copied before clip ${i + 1}`;
+    await tell(`copy ${copied}`, (line) => line.copied === copied);
     const seen = targetLines.length;
     const press = now();
     await run('xdotool', 'key', 'F2');
@@ -196,6 +206,8 @@ try {
     await run('xdotool', 'key', 'F2');
     const observed = await until(() => targetLines.slice(seen).find((line) => line.text === TEXT), `clip ${i + 1} text in the target`);
     await until(markAfter('clipboard-restored', release), `clip ${i + 1} clipboard restore`);
+    const { clipboard } = await tell('clipboard', (line) => 'clipboard' in line);
+    if (clipboard !== copied) throw new Error(`Clip ${i + 1} left ${JSON.stringify(clipboard)} on the clipboard, not ${JSON.stringify(copied)}.`);
     clocks.push({ id: String(i + 1), pressNs: String(press), releaseNs: String(release), observedNs: observed.ns });
   }
   const cpuPerDictationMs = (usage(app.pid).cpuMs - cpuBefore) / CLIPS;
