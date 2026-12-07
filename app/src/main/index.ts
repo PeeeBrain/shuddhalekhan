@@ -77,6 +77,7 @@ import { createRemoteDesktopKeyboard } from './desktop/remote-desktop-keyboard';
 import { BEST_EFFORT_DISCLOSURE, KdeWaylandDelivery } from './kde-wayland-delivery';
 import { captureForegroundTarget } from './native/target';
 import { resolvePasteStrategy } from './paste-strategy';
+import { markTiming } from './eval-timing';
 
 let desktopShortcuts: DesktopStatus['shortcuts'] = process.platform === 'win32'
   ? { backend: 'windows' } : { backend: 'initializing' };
@@ -953,6 +954,7 @@ if (!gotSingleInstanceLock) {
     }
     keyboardHook.setLinuxShortcutStatusListener(status => {
       desktopShortcuts = status;
+      if (status.backend === 'x11' || status.backend === 'portal') markTiming('shortcuts-ready');
       publishDesktopStatus();
       publishWarmMicrophone();
       if (status.backend === 'unavailable') {

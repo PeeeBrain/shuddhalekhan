@@ -1,0 +1,123 @@
+name: Perf
+
+# Runs the built app from main and from the PR on the same runner and compares them: Agent Mode and MCP bytes and
+# counts gate the PR; Dictation and sidecar times, CPU and memory are reported. See app/scripts/perf/.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'app/**'
+      - 'packages/shared/**'
+      - 'bun.lock'
+      - 'package.json'
+      - '.github/workflows/perf.yml'
+
+concurrency:
+  group: perf-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    name: Perf check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Start an X11 display
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb xdotool x11-utils python3-tk libxcb1 libxcb-xfixes0 libxcb-xtest0
+          Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
+          for i in $(seq 50); do DISPLAY=:99 xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
+          echo DISPLAY=:99 >> "$GITHUB_ENV"
+
+      # The PR's rig measures both builds, so base needs only its app. HEAD^1 is main as GitHub merged it.
+      - name: Build main and the PR
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          for tree in "$RUNNER_TEMP/base" "$GITHUB_WORKSPACE"; do
+            (cd "$tree" && bun install --frozen-lockfile && cd app && bun x install-electron && bun run build)
+          done
+
+      - name: Check the reporter
+        working-directory: app
+        run: bun test scripts/perf
+        env:
+          SHUDDHALEKHAN_PERF: '1'
+
+      # Alternating rounds spread runner noise over both sides. A base that cannot run is reported, not compared;
+      # a PR that cannot run fails the check.
+      - name: Measure
+        run: |
+          results="$RUNNER_TEMP/perf"
+          mkdir -p "$results"
+          for round in 1 2 3; do
+            for layer in agent dictation; do
+              bun app/scripts/perf/$layer.ts "$RUNNER_TEMP/base/app" "$results/base-$layer-$round.json" \
+                || echo "::warning::main could not run the $layer layer (round $round)."
+              bun app/scripts/perf/$layer.ts app "$results/pr-$layer-$round.json"
+            done
+          done
+
+      - name: Report
+        id: report
+        run: |
+          set +e
+          bun app/scripts/perf/report.ts "$RUNNER_TEMP/perf" "$RUNNER_TEMP/perf.md"
+          code=$?
+          cat "$RUNNER_TEMP/perf.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # 3 is a gated regression, decided in the last step; anything else is a crash.
+          [ "$code" = 0 ] || [ "$code" = 3 ]
+
+      - name: Keep the raw results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-results
+          path: ${{ runner.temp }}/perf
+          if-no-files-found: ignore
+
+      # Best effort: fork and Dependabot tokens cannot comment, and the job summary has the same report.
+      - name: Post the report on the PR
+        if: steps.report.outcome == 'success' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- shuddhalekhan-perf -->"))) | .id' | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/perf.md" >/dev/null
+          else
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/perf.md"
+          fi
+
+      # Labels are read now, not from the event, so adding the label and re-running this job is enough.
+      - name: Fail on a gated regression
+        if: steps.report.outputs.code == '3'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qx perf-regression-accepted; then
+            echo "::notice::A gated metric grew; the perf-regression-accepted label accepts it."
+          else
+            echo "::error::The Perf gate failed. See the job summary or the Perf check comment."
+            exit 1
+          fi

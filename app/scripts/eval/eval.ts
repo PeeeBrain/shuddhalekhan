@@ -28,10 +28,8 @@
 // counters; wakeups need ETW tracing and are not measured. The e2e layer covers Dictation active.
 // A/B: build base and head in two worktrees, alternate base/head/base/head runs with the same profile and --out
 // files, and compare a head run with --baseline <base run>. The rig saves and restores your clipboard.
-// Linux: no rig yet. The marks work unchanged (CLOCK_MONOTONIC). By hand on X11:
-// `pactl load-module module-null-sink sink_name=eval` and pick "Monitor of eval" as the microphone, then per clip
-// `xdotool key F2; paplay --device=eval clip.wav; xdotool key F2` into a focused editor. X11 pastes through the
-// same clipboard transaction; KDE Wayland delivery types through the portal and has no dispatch mark.
+// Linux: scripts/perf/dictation.ts is the X11 rig (stub transcriber, Chromium's fake microphone). KDE Wayland delivery
+// types through the portal and has no dispatch mark.
 import { createHash } from 'crypto';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { cpus, tmpdir } from 'os';
