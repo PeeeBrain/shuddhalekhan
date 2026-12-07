@@ -13,8 +13,8 @@
 // Other providers need their API key in the environment variable their settings name.
 //
 // The runs use your real desktop session (Linux/KDE for now): keep hands off while it runs, and run one bench at a
-// time (a per-user abstract-socket lock enforces it). After each run, teardown kills task apps (tasks.ts TASK_PROCESSES)
-// that started during the run; anything already running before the run, and any other app, is never touched.
+// time (a per-user abstract-socket lock enforces it). After each run, teardown kills the apps that run started: the ones
+// the bench opened and the ones the agent launched through agent-desktop. Anything else, running before or not, is never touched.
 // Each run keeps under <run>/<task>.<trial>/:
 // tools.jsonl (every desktop call and the exact result the model saw, for reading only), steps.json (assistant text per step),
 // events.jsonl, sidecar.log and agent-audit.sqlite (token usage, desktop calls and error codes: the report counts from it).
@@ -27,7 +27,7 @@ import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { ChatGptAuth } from '../../src/main/chatgpt-auth';
 import { COMPUTER_USE_TOOLS, COMPUTER_USE_VERSION } from '../../src/shared/computer-use';
-import { createContext, TASK_PROCESSES, tasks, WORK, type Task } from './tasks';
+import { BENCH_OWNER, createContext, tasks, WORK, type Task } from './tasks';
 
 const APP = resolve(import.meta.dir, '../..');
 const STATE = join(homedir(), '.config', 'shuddhalekhan-cu-bench');
@@ -157,14 +157,19 @@ function drive(options: { runDir: string; config: unknown; apiKey?: string; inst
   });
 }
 
-const taskPids = () => new Set(spawnSync('ps', ['-eo', 'pid=,comm='], { encoding: 'utf8' }).stdout.split('\n')
-  .map(line => line.trim().split(/\s+/)).filter(([, comm]) => TASK_PROCESSES.has(comm)).map(([pid]) => Number(pid)));
-
 const allPids = () => new Set(spawnSync('ps', ['-eo', 'pid='], { encoding: 'utf8' }).stdout.split('\n').filter(line => line.trim()).map(Number));
 
-/** Kills task apps that started during the run, so runs don't pile up open apps. Other apps are the user's: never touched. */
+// Apps the bench opens carry BENCH_OWNER; apps the agent launches carry agent-desktop's own launch marker. Children inherit both.
+const owned = (pid: number) => {
+  try {
+    const environ = readFileSync(`/proc/${pid}/environ`, 'latin1').split('\0');
+    return environ.includes(BENCH_OWNER) || environ.includes('AGENT_DESKTOP_LAUNCHED=1');
+  } catch { return false; } // exited, or another user's
+};
+
+/** Kills apps this run started, so runs don't pile up open apps. An app it cannot attribute to itself is never touched. */
 function teardown(before: Set<number>) {
-  for (const pid of taskPids()) if (!before.has(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* exited */ } }
+  for (const pid of allPids()) if (!before.has(pid) && pid !== process.pid && owned(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* exited */ } }
 }
 
 function summarize(runDir: string) {
@@ -195,7 +200,9 @@ function summarize(runDir: string) {
 }
 
 async function run(values: Record<string, string | undefined>) {
-  const selected = values.task ? values.task.split(',').map(id => tasks.find(task => task.id === id) ?? fail(`unknown task ${id}`))
+  const ids = values.task?.split(',');
+  if (ids && new Set(ids).size !== ids.length) fail('--task names a task twice');
+  const selected = ids ? ids.map(id => tasks.find(task => task.id === id) ?? fail(`unknown task ${id}`))
     : tasks.filter(task => !task.blocked);
   for (const task of tasks) if (task.blocked && !selected.includes(task)) console.log(`skip ${task.id}: ${task.blocked}`);
   // setTimeout holds at most 2^31 - 1 ms, about 35791 minutes.

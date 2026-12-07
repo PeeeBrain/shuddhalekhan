@@ -8,7 +8,8 @@ import { basename, join } from 'node:path';
 
 export const WORK = join(homedir(), 'cu-bench-work');
 /** Processes a task may leave behind. Teardown kills only ones that started during the run. */
-export const TASK_PROCESSES = new Set(['kwrite', 'kate', 'dolphin', 'soffice.bin', 'oosplash', 'kcalc', 'konsole']);
+/** Marks the apps this bench process opens, so teardown can tell them from the user's. */
+export const BENCH_OWNER = `CU_BENCH_OWNER=${process.pid}`;
 
 export type Ctx = ReturnType<typeof createContext>;
 export type Task = {
@@ -58,7 +59,7 @@ export function createContext(options: { helper: string; stateDir: string }) {
       const before = new Set(windows().filter(window => window.app_name === appName).map(window => window.pid));
       // Qt apps started outside the Plasma session only register with AT-SPI when this is set.
       let failed: Error | undefined;
-      spawn(command[0], command.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON: '1' } })
+      spawn(command[0], command.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON: '1', CU_BENCH_OWNER: String(process.pid) } })
         .on('error', error => { failed = error; }).unref();
       for (const deadline = Date.now() + 60_000; Date.now() < deadline; await Bun.sleep(1000)) {
         if (failed) throw failed;
