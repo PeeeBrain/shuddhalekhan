@@ -1,0 +1,101 @@
+// cu-bench grades a trial by when the sidecar's answer arrived, and sends nothing that would act after the deadline.
+// Runs the real CLI against a fake sidecar (a `bun` on PATH) and a fake agent-desktop, with HOME and the app profile in a
+// temp folder. A preload runs the bench's clock 100x fast, so the one-minute minimum timeout is 600 ms of real time; the
+// fake sidecar makes one of the bench's own file writes slow (a named pipe read after a second) to carry it past the deadline.
+// Spawns processes, so it runs only with SHUDDHALEKHAN_TEST_CU_BENCH=1 (Linux).
+import { expect, it } from 'bun:test';
+import { spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { COMPUTER_USE_VERSION } from '../../src/shared/computer-use';
+
+const enabled = process.env.SHUDDHALEKHAN_TEST_CU_BENCH === '1' && process.platform === 'linux';
+const BENCH = resolve(import.meta.dir, '../cu-bench/bench.ts');
+
+const fakeSidecar = `#!${process.execPath}
+import { appendFileSync, rmSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+const scenario = process.env.CU_BENCH_FAKE;
+const runDir = process.env.SHUDDHALEKHAN_AUDIT_DIR;
+const readers = [];
+const emit = event => process.stdout.write(JSON.stringify(event) + '\\n');
+// The bench's next write to this file blocks until the reader opens it, a second from now; the reader then puts the
+// written text back as a plain file for the bench's later writes and reads.
+const slow = name => {
+  const path = join(runDir, name);
+  rmSync(path, { force: true });
+  spawnSync('mkfifo', [path]);
+  const reader = spawn('sh', ['-c', 'sleep 1; cat "$0" > "$0.tmp" && mv "$0.tmp" "$0"', path], { stdio: 'ignore' });
+  readers.push(new Promise(done => reader.once('exit', done)));
+};
+if (scenario === 'ready') slow('events.jsonl');
+emit({ type: 'sidecar:ready' });
+createInterface({ input: process.stdin }).on('line', line => {
+  appendFileSync(process.env.CU_BENCH_FAKE_LOG, line + '\\n');
+  const message = JSON.parse(line);
+  if (message.type !== 'agent:start') return;
+  const { agentRunId } = message;
+  if (scenario === 'chunk') {
+    slow('steps.json');
+    process.stdout.write(JSON.stringify({ type: 'agent:steps', steps: [] }) + '\\n' + JSON.stringify({ type: 'agent:completed', agentRunId, response: 'done' }) + '\\n');
+  } else if (scenario === 'approval') {
+    slow('events.jsonl');
+    emit({ type: 'approval:requested', agentRunId, approvalId: 'a1' });
+    setTimeout(() => emit({ type: 'agent:cancelled', agentRunId }), 1500);
+  }
+}).on('close', () => Promise.all(readers).then(() => process.exit(0)));
+`;
+
+async function trial(scenario: 'chunk' | 'ready' | 'approval') {
+  const root = mkdtempSync(join(tmpdir(), 'cu-bench-test-'));
+  const bin = join(root, 'bin');
+  const profile = join(root, 'profile');
+  const helper = join(profile, 'computer-use', `agent-desktop-v${COMPUTER_USE_VERSION}`, 'agent-desktop');
+  const log = join(root, 'received.jsonl');
+  mkdirSync(bin);
+  mkdirSync(dirname(helper), { recursive: true });
+  writeFileSync(join(bin, 'bun'), fakeSidecar, { mode: 0o700 });
+  writeFileSync(helper, '#!/bin/sh\necho \'{"data":[]}\'\n', { mode: 0o700 });
+  chmodSync(helper, 0o700);
+  writeFileSync(join(profile, 'shuddhalekhan-config.json'), JSON.stringify({ agent: { provider: { kind: 'openai-compatible', model: 'fake', reasoning: 'low' } } }));
+  writeFileSync(join(root, 'clock.ts'), 'const real = performance.now.bind(performance); const t0 = real(); performance.now = () => t0 + (real() - t0) * 100;\n');
+  writeFileSync(log, '');
+  const child = spawn(process.execPath, ['--preload', join(root, 'clock.ts'), BENCH, 'run', '--task', 'kwrite-launch', '--trials', '1', '--timeout-min', '1', '--label', `test-${scenario}-${process.pid}`], {
+    env: { ...process.env, HOME: join(root, 'home'), CU_BENCH_APP_PROFILE: profile, PATH: `${bin}:${process.env.PATH}`, CU_BENCH_FAKE: scenario, CU_BENCH_FAKE_LOG: log },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk; });
+  child.stderr.on('data', chunk => { output += chunk; });
+  // A bench stuck on a pipe ignores SIGTERM; never leave one behind.
+  const stuck = setTimeout(() => child.kill('SIGKILL'), 20_000);
+  const code = await new Promise(done => child.once('exit', done));
+  clearTimeout(stuck);
+  const out = output.match(/results in (\S+)/)?.[1];
+  try {
+    expect({ code, results: !!out && existsSync(join(out, 'results.jsonl')), output: code ? output : '' }).toEqual({ code: 0, results: true, output: '' });
+    const { terminal } = JSON.parse(readFileSync(join(out!, 'results.jsonl'), 'utf8'));
+    const received = readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line).type as string);
+    return { terminal, received };
+  } finally {
+    if (out) rmSync(out, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+it.skipIf(!enabled)('keeps an on-time completion that shares its stdout chunk with a slow steps write', async () => {
+  expect((await trial('chunk')).terminal).toBe('completed');
+}, 30_000);
+
+it.skipIf(!enabled)('never starts a trial whose ready line is logged past the deadline', async () => {
+  const { terminal, received } = await trial('ready');
+  expect({ terminal, started: received.includes('agent:start') }).toEqual({ terminal: 'timeout', started: false });
+}, 30_000);
+
+it.skipIf(!enabled)('leaves an approval that is logged past the deadline unanswered, and grades the run a timeout', async () => {
+  const { terminal, received } = await trial('approval');
+  expect({ terminal, answered: received.includes('approval:decision') }).toEqual({ terminal: 'timeout', answered: false });
+}, 30_000);
