@@ -93,13 +93,18 @@ function prune(node: unknown): unknown {
  * A snapshot as the model reads it: one element per line, indented by depth. About half the size of the JSON tree.
  * Fields without a short form print as key=value, so a field the helper adds later (or only sends on Windows) still shows.
  */
+const maxValueChars = 16 * 1024;
+
 function outline(node: unknown, depth = 0, lines: string[] = []) {
   if (typeof node !== 'object' || node === null || Array.isArray(node)) return lines;
   const { role, name, value, ref_id, states, available_actions, native_id, children_count, children, ...rest } = node as Record<string, unknown>;
   const list = (items: unknown) => Array.isArray(items) && items.length ? items.join(' ') : '';
   const label = (text: unknown) => typeof text === 'string' && text ? JSON.stringify(text) : '';
+  // A long document keeps its ref: the output cut drops whole lines, so one line must stay well under it.
+  const shown = typeof value === 'string' && value.length > maxValueChars
+    ? `${JSON.stringify(value.slice(0, maxValueChars))} +${value.length - maxValueChars} chars not shown` : JSON.stringify(value);
   lines.push(' '.repeat(depth) + [
-    typeof role === 'string' ? role : 'unknown', label(name), value !== undefined && value !== null && value !== '' && `value=${JSON.stringify(value)}`,
+    typeof role === 'string' ? role : 'unknown', label(name), value !== undefined && value !== null && value !== '' && `value=${shown}`,
     ...Object.entries(rest).filter(([, field]) => field !== undefined && field !== null && field !== '').map(([key, field]) => `${key}=${JSON.stringify(field)}`),
     typeof ref_id === 'string' && ref_id, list(states) && `(${list(states)})`, list(available_actions) && `[${list(available_actions)}]`,
     typeof native_id === 'object' && native_id !== null && 'value' in native_id && `id=${JSON.stringify(native_id.value)}`,

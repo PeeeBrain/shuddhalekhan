@@ -207,9 +207,13 @@ async function run(values: Record<string, string | undefined>) {
   const selected = values.task ? values.task.split(',').map(id => tasks.find(task => task.id === id) ?? fail(`unknown task ${id}`))
     : tasks.filter(task => !task.blocked);
   for (const task of tasks) if (task.blocked && !selected.includes(task)) console.log(`skip ${task.id}: ${task.blocked}`);
-  const trials = Number(values.trials ?? 3);
-  const maxSteps = values['max-steps'] ? Number(values['max-steps']) : Infinity;
-  const timeoutMs = Number(values['timeout-min'] ?? 20) * 60_000;
+  const positive = (flag: string, fallback: number) => {
+    const value = values[flag] === undefined ? fallback : Number(values[flag]);
+    return value > 0 ? value : fail(`--${flag} must be a positive number`);
+  };
+  const trials = positive('trials', 3);
+  const maxSteps = positive('max-steps', Infinity);
+  const timeoutMs = positive('timeout-min', 20) * 60_000;
   lock();
   if (!existsSync(HELPER)) fail(`agent-desktop ${COMPUTER_USE_VERSION} is not installed at ${HELPER}. Install Computer Use in the app's Settings first.`);
   const config = appConfig({ model: values.model, reasoning: values.reasoning });

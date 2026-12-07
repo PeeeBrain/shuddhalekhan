@@ -30,6 +30,7 @@ input.on('line', line => {
         { role: 'menu', name: 'File', states: ['hidden'], children: [{ role: 'menuitem', name: 'Rename', states: ['hidden'] }] },
         { role: 'cell', name: 'far-down.txt', states: ['hidden'] },
         { ref_id: `@${id}:e2`, role: 'textfield', placeholder: 'First name', native_id: { kind: 'automation_id', value: 'FirstName' } },
+        { ref_id: `@${id}:e3`, role: 'document', value: 'x'.repeat(70_000) },
       ] } });
     } else if (params.name === 'desktop_click' && params.arguments?.ref_id === '@snap2:e2') {
       const error = { code: 'TIMEOUT', disposition: { delivery: 'delivery_uncertain', retry: 'unsafe' } };
