@@ -40,6 +40,29 @@ input.on('line', line => {
         { ref_id: `@${id}:e11`, role: 'button', name: 'Below', states: ['hidden', 'offscreen'] },
         ...[1, 2, 3].map(row => ({ ref_id: `@${id}:e${5 + row}`, role: 'row', name: `row ${row}`, value: 'r'.repeat(20_000) })),
       ] } });
+    } else if (params.name === 'desktop_click' && params.arguments?.ref_id === '@snap2:e2') {
+      const error = { code: 'TIMEOUT', disposition: { delivery: 'delivery_uncertain', retry: 'unsafe' } };
+      send({ content: [{ type: 'text', text: JSON.stringify({ command: 'click', error, ok: false }) }] });
+    } else if (params.name === 'desktop_click' && params.arguments?.ref_id === '@snap2:e5') {
+      const error = { code: 'ACTION_FAILED', disposition: { retry: 'safe' } };
+      send({ content: [{ type: 'text', text: JSON.stringify({ command: 'click', error, ok: false }) }] });
+    } else if (params.name === 'desktop_find' && params.arguments?.name === 'Orphan') {
+      output({ matches: [{ ref_id: '@find4:e1', role: 'button', name: 'Orphan' }], total_matches: 1 });
+    } else if (params.name === 'desktop_find' && params.arguments?.role === 'slider') {
+      output({ snapshot_id: 'find2', matches: [], total_matches: 0, roles_present: ['button', 'textfield'] });
+    } else if (params.name === 'desktop_find' && params.arguments?.name === 'Item') {
+      // The helper stops at the 30 the sidecar asks for; 30 lines of 3 KB still pass 64 KiB.
+      const matches = Array.from({ length: 30 }, (_, index) => ({ ref_id: `@find3:e${index + 1}`, role: 'listitem', name: `Item ${index + 1}`, value: 'i'.repeat(3000) }));
+      output({ snapshot_id: 'find3', matches, total_matches: 45, truncated: true });
+    } else if (params.name === 'desktop_find') {
+      output({ snapshot_id: 'find1', matches: [
+        { ref_id: null, role: 'document', value: 'v'.repeat(200_000) },
+        { ref_id: null, role: 'menu', name: 'File' },
+        { ref_id: null, role: 'static_text', name: 's'.repeat(2048) },
+        { ref_id: '@find1:e1', role: 'menuitem', name: 'Rename', states: ['hidden'] },
+        { ref_id: '@find1:e2', role: 'textfield', name: 'Search' },
+        { ref_id: '@find1:e3', role: 'button', name: 'Scrolled away', states: ['offscreen'] },
+      ] });
     } else if (params.name === 'desktop_list_windows') {
       send({ content: [{ type: 'text', text: 'agent-desktop panicked' }] });
     } else if (params.name === 'desktop_wait') {

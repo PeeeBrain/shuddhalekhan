@@ -78,6 +78,30 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
     expect(await run.call('desktop_click', { ref_id: '@snap2:e1' })).toMatch(/^COMPUTER_USE_DISABLED:/);
     run.config.toolPolicies.desktop_click = 'alwaysAllow';
     expect(await run.call('desktop_click', { ref_id: '@snap2:e1' })).toContain('"ok":true');
+    // Save As and other dialog openers time out while the dialog is open; the model is told where to look.
+    expect(await run.call('desktop_click', { ref_id: '@snap2:e2' })).toContain('List windows and check the result before clicking again');
+    // Any other failure keeps its own code and gets no dialog hint, whatever disposition the helper sends.
+    const failed = await run.call('desktop_click', { ref_id: '@snap2:e5' });
+    expect(failed).toContain('"code":"ACTION_FAILED"');
+    expect(failed).not.toContain('List windows');
+    // A find match the model was shown is actionable, even after a huge ref-less context match. A ref-less match
+    // shows up to 16 KiB of text, since find is the only way to read it. The helper decides what it can scroll to.
+    const found = await run.call('desktop_find', { ...target, name: 'Search' });
+    expect(found).toContain(`\nstatic_text ${JSON.stringify('s'.repeat(2048))}\n`);
+    expect(found).toContain('\ntextfield "Search" @find1:e2\n');
+    expect(await run.call('desktop_scroll_to', { ref_id: '@find1:e3' })).toContain('"ok":true');
+    expect(await run.call('desktop_click', { ref_id: '@find1:e2' })).toContain('"ok":true');
+    // The model learns that more matches exist, and a match the 64 KiB cut dropped cannot be acted on.
+    const many = await run.call('desktop_find', { ...target, name: 'Item' });
+    expect(many).toStartWith('30 of 45 matches (narrow the search with role, name or text for the rest):\n');
+    expect(many).toEndWith('\n[Computer Use result truncated at 64 KiB. Narrow the search with role, name or text.]');
+    expect(many).toContain(' @find3:e21\n');
+    expect(await run.call('desktop_click', { ref_id: '@find3:e21' })).toContain('"ok":true');
+    expect(await run.call('desktop_click', { ref_id: '@find3:e22' })).toMatch(/^STALE_REF:/);
+    // Without a snapshot id the matches still read as lines, but no ref can be trusted.
+    expect(await run.call('desktop_find', { ...target, name: 'Orphan' })).toBe('1 matches:\nbutton "Orphan" @find4:e1');
+    expect(await run.call('desktop_click', { ref_id: '@find4:e1' })).toMatch(/^STALE_REF:/);
+    expect(await run.call('desktop_find', { ...target, role: 'slider' })).toBe('0 matches. Roles in this window: button textfield');
 
     const watching = watch(log);
     try {
@@ -92,7 +116,7 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
       expect(await pending).toMatch(/^COMPUTER_USE_FAILED:/);
       await run.close();
       expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual([
-        'desktop_list_apps', 'desktop_list_windows', 'desktop_snapshot', 'desktop_snapshot', 'desktop_scroll_to', 'desktop_click', 'desktop_wait', 'cancelled',
+        'desktop_list_apps', 'desktop_list_windows', 'desktop_snapshot', 'desktop_snapshot', 'desktop_scroll_to', 'desktop_click', 'desktop_click', 'desktop_click', 'desktop_find', 'desktop_scroll_to', 'desktop_click', 'desktop_find', 'desktop_click', 'desktop_find', 'desktop_find', 'desktop_wait', 'cancelled',
       ]);
       expect(existsSync(dirname(home))).toBe(false);
       expect(() => process.kill(pid, 0)).toThrow();
