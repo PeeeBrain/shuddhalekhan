@@ -69,11 +69,12 @@ const snapshotSchema = z.object({ snapshot_id: z.string(), tree: z.unknown() });
 const listItemRoles = new Set(['cell', 'row', 'option', 'listitem', 'treeitem']);
 /**
  * Left out of what the model reads: hidden elements (closed menus, inactive tabs) and offscreen ones without a ref
- * (Windows marks collapsed content only offscreen). An offscreen element with a ref stays: desktop_scroll_to may reach it.
+ * (Windows marks collapsed content only offscreen). An offscreen element with a ref stays, even if also hidden: desktop_scroll_to may reach it.
  */
 function unreachable(node: Record<string, unknown>) {
   const states = Array.isArray(node.states) ? node.states : [];
-  return states.includes('hidden') ? !listItemRoles.has(String(node.role)) : states.includes('offscreen') && !node.ref_id;
+  if (states.includes('offscreen') && node.ref_id) return false;
+  return states.includes('hidden') ? !listItemRoles.has(String(node.role)) : states.includes('offscreen');
 }
 
 /**

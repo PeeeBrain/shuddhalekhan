@@ -63,6 +63,7 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
       ` textfield description=${JSON.stringify('d'.repeat(1024))} +${70_000 - 1024} chars not shown @snap2:e4`,
       ' button "OK" @snap2:e5',
       ' checkbox "Remember me" @snap2:e9 (offscreen)',
+      ' button "Below" @snap2:e11 (hidden offscreen)',
       row, row.replace('row 1', 'row 2').replace('e6', 'e7'),
     ].join('\n') + '\n[Computer Use result truncated at 64 KiB. Use desktop_find to reach the part you need.]');
     expect(await run.call('desktop_click', { ref_id: '@snap1:e1' })).toMatch(/^STALE_REF:/);
