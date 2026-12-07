@@ -214,7 +214,8 @@ async function run(values: Record<string, string | undefined>) {
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const out = resolve(APP, '..', '.cache', 'cu-bench', `${stamp}-${values.label ?? 'run'}`);
-  mkdirSync(out, { recursive: true });
+  // Traces hold what the model read on screen: keep them private like the credentials.
+  mkdirSync(out, { recursive: true, mode: 0o700 });
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: APP, encoding: 'utf8' }).stdout.trim();
   const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: APP, encoding: 'utf8' }).stdout.trim() !== '';
   writeFileSync(join(out, 'meta.json'), JSON.stringify({
@@ -237,7 +238,7 @@ async function run(values: Record<string, string | undefined>) {
 
 async function runOne(task: Task, trial: number, out: string, config: ReturnType<typeof appConfig>, auth: typeof accessToken | null, timeoutMs: number) {
   const runDir = join(out, `${task.id}.${trial}`);
-  mkdirSync(runDir, { recursive: true });
+  mkdirSync(runDir, { recursive: true, mode: 0o700 });
   // Only ever delete a work folder this bench created: it carries the marker.
   const marker = join(WORK, '.cu-bench-owned');
   if (existsSync(WORK) && !existsSync(marker)) fail(`${WORK} exists and was not created by cu-bench; move it away first.`);
@@ -262,9 +263,14 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
     teardown(before);
     active = null;
   }
+  // An unreadable audit log costs this run its counts, not the rest of the bench.
+  let usage: ReturnType<typeof summarize> = { modelSteps: 0, toolCalls: 0, errors: {}, tokens: { input: 0, output: 0, cacheRead: 0 } };
+  try { usage = summarize(runDir); } catch (error) {
+    detail = `harness error: audit log unreadable: ${error instanceof Error ? error.message : String(error)}`;
+  }
   return {
     task: task.id, trial, pass: detail === true, detail: detail === true ? '' : detail, terminal: outcome.terminal,
-    ms: Date.now() - startedAt, response: outcome.response, toolSummary: outcome.toolSummary ?? [], ...summarize(runDir),
+    ms: Date.now() - startedAt, response: outcome.response, toolSummary: outcome.toolSummary ?? [], ...usage,
   };
 }
 
@@ -283,7 +289,11 @@ function report(dir: string) {
   // 95% interval from resampling tasks, not trials: trials of one task are not independent.
   const boot = Array.from({ length: 2000 }, () => mean(rates.map(() => rates[Math.floor(Math.random() * rates.length)]))).sort((a, b) => a - b);
   const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
-  const median = (values: number[]) => values.length ? values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] : 0;
+  const median = (values: number[]) => {
+    const sorted = values.toSorted((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return !sorted.length ? 0 : sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  };
   const errors: Record<string, number> = {};
   for (const row of rows) for (const [code, count] of Object.entries(row.errors)) errors[code] = (errors[code] ?? 0) + count;
 
