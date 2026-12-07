@@ -8,6 +8,7 @@ tags and commit history, not from this file. Keep new entries under
 ## Unreleased
 
 - With Sign in with ChatGPT, Agent Mode keeps a command's model calls on one ChatGPT prompt cache, on Windows, Linux and iOS. Multi-step commands, Computer Use above all, hit the cache more often and use fewer plan credits.
+- Agent Mode's Computer Use on Windows and Linux can act on an element it found by search without reading the whole window again, and after a click that opens a dialog (such as Save As) it looks for the dialog instead of clicking again.
 - Agent Mode's Computer Use on Windows and Linux reads a window as a compact outline, about half the size of before, and always reads 12 levels deep instead of sometimes choosing a shallow read that missed the field it needed. Closed menus and inactive tabs are left out, and a very long text field is shortened instead of pushing the rest of the window out of view.
 - On Linux X11, starting a Dictation no longer crashes the app.
 - A new Output script setting writes Hindi and Marathi in everyday Latin letters ("tu kasa aahes") instead of Devanagari, on Windows, Linux, and iOS, for Dictation and Agent Mode. The agent is asked to answer in the script you spoke in. Sarvam writes it itself; other providers' Devanagari is converted on your device. Sarvam's Transliterate and Code-mixed modes moved into this setting, and saved choices carry over.

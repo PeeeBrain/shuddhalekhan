@@ -24,7 +24,10 @@ const inputs = {
   desktop_list_apps: appFilter,
   desktop_list_windows: appFilter,
   desktop_snapshot: z.strictObject(window),
-  desktop_find: z.strictObject({ ...window, role: identifier.optional(), name: identifier.optional(), text: identifier.optional() }),
+  desktop_find: z.strictObject({
+    ...window, role: identifier.describe('A role as snapshots print it, such as textfield, document, button or menuitem.').optional(),
+    name: identifier.optional(), text: identifier.optional(),
+  }),
   desktop_get: ref.extend({ property: z.enum(['text', 'value', 'title', 'role', 'states']).optional() }),
   desktop_is: ref.extend({ property: z.enum(['visible', 'enabled', 'checked', 'focused', 'expanded', 'selected']) }),
   desktop_wait: z.strictObject({
@@ -61,10 +64,15 @@ const sessionVariables = new Set([
 ]);
 const envelopeSchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), data: z.unknown() }),
-  z.object({ ok: z.literal(false), error: z.object({ code: z.string().regex(/^[A-Z_0-9]{1,64}$/) }) }),
+  z.object({ ok: z.literal(false), error: z.object({ code: z.string().regex(/^[A-Z_0-9]{1,64}$/), disposition: z.object({ delivery: z.string().nullish() }).nullish() }) }),
 ]);
 const resultSchema = z.object({ content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) });
 const snapshotSchema = z.object({ snapshot_id: z.string(), tree: z.unknown() });
+// A context-only match has no ref; it must not cost the model the refs of the other matches.
+const findSchema = z.object({
+  snapshot_id: z.string().optional(), matches: z.array(z.record(z.string(), z.unknown())),
+  total_matches: z.number().optional(), roles_present: z.array(z.string()).optional(),
+});
 // Scrolled-away rows can be hidden, but desktop_scroll_to can bring them into view.
 const listItemRoles = new Set(['cell', 'row', 'option', 'listitem', 'treeitem']);
 /**
@@ -114,11 +122,11 @@ function clip(field: unknown, bytes: number) {
  * A snapshot as the model reads it: one element per line, indented by depth. About half the size of the JSON tree.
  * Fields without a short form print as key=value, so a field the helper adds later (or only sends on Windows) still shows.
  */
-function outline(node: unknown, depth = 0, lines: Array<{ text: string; ref?: string }> = []) {
+function outline(node: unknown, depth = 0, lines: Array<{ text: string; ref?: string }> = [], nameBytes = maxFieldBytes) {
   if (typeof node !== 'object' || node === null || Array.isArray(node)) return lines;
   const { role, name, value, ref_id, states, available_actions, native_id, children_count, children, ...rest } = node as Record<string, unknown>;
   const list = (items: unknown) => Array.isArray(items) && items.length ? items.join(' ') : '';
-  const label = (text: unknown) => typeof text === 'string' && text ? clip(text, maxFieldBytes) : '';
+  const label = (text: unknown) => typeof text === 'string' && text ? clip(text, nameBytes) : '';
   lines.push({ ref: typeof ref_id === 'string' ? ref_id : undefined, text: ' '.repeat(depth) + [
     typeof role === 'string' ? role : 'unknown', label(name),
     value !== undefined && value !== null && value !== '' && `value=${clip(value, maxValueBytes)}`,
@@ -133,28 +141,30 @@ function outline(node: unknown, depth = 0, lines: Array<{ text: string; ref?: st
 
 const maxResultBytes = 64 * 1024;
 const truncationNote = '\n[Computer Use result truncated at 64 KiB. Use desktop_find to reach the part you need.]';
+const findTruncationNote = '\n[Computer Use result truncated at 64 KiB. Narrow the search with role, name or text.]';
 
 /** A result cut to 64 KiB at a whole character, or for an outline at a whole line, so no ref is left half-printed. */
-function cut(text: string, wholeLines: boolean) {
+function cut(text: string, wholeLines: boolean, note = truncationNote) {
   const output = Buffer.from(text);
   if (output.length <= maxResultBytes) return text;
-  let end = maxResultBytes - Buffer.byteLength(truncationNote);
+  let end = maxResultBytes - Buffer.byteLength(note);
   while ((output[end] & 0xc0) === 0x80) end--;
   if (wholeLines) end = Math.max(output.lastIndexOf(10, end), 0);
-  return output.toString('utf8', 0, end) + truncationNote;
+  return output.toString('utf8', 0, end) + note;
 }
 
 /**
  * A header and outline lines cut to fit, and the refs on the lines kept. Refs come from each element's own line,
  * never from text, so an element pruned or cut off must be found again, not guessed at.
  */
-function fit(header: string, lines: Array<{ text: string; ref?: string }>, snapshotId: string) {
+function fit(header: string, lines: Array<{ text: string; ref?: string }>, snapshotId: string | undefined, note = truncationNote) {
   const text = [header, ...lines.map(line => line.text)].join('\n');
-  const shown = cut(text, true);
+  const shown = cut(text, true, note);
   // Counted by length, so a raw newline in helper text cannot make a cut line look kept.
-  const body = shown === text ? text : shown.slice(0, -truncationNote.length);
+  const body = shown === text ? text : shown.slice(0, -note.length);
   let end = header.length;
   const kept = lines.findIndex(line => (end += 1 + line.text.length) > body.length);
+  if (!snapshotId) return { shown, refs: [] };
   return { shown, refs: lines.slice(0, kept === -1 ? lines.length : kept).flatMap(({ ref }) => ref?.startsWith(`@${snapshotId}:e`) ? [ref] : []) };
 }
 
@@ -173,7 +183,7 @@ type ComputerUseAudit = { toolName: ComputerUseToolName; durationMs: number; res
 /** System prompt section for runs that offer the desktop tools. */
 export const COMPUTER_USE_INSTRUCTIONS = `<computer_use>
 The ${COMPUTER_USE_SOURCE_ID}__desktop_* tools operate apps on the user's desktop through their accessibility trees, as a screen reader does. They cannot take screenshots, move the pointer, or press keys.
-- Locate before acting: list windows, then read the target window with desktop_snapshot. Act only on refs from the latest snapshot, and read the window again after any action that changes it.
+- Locate before acting: list windows, then read the target window with desktop_snapshot. Act only on refs from the latest snapshot or a later find, and read the window again after any action that changes it.
 - Judge each action by what the window shows, not by what you expect. Read the window again to confirm the result before reporting success.
 - Fill text fields with desktop_set_value. Without key presses, submit by clicking the window's own button.
 - These tools can start a browser but cannot open a web address in it. When a request needs that, say so instead of trying.
@@ -293,7 +303,26 @@ export function createComputerUseRun(options: {
       const json = parseJson(text);
       const envelope = envelopeSchema.safeParse(json);
       if (!envelope.success) return fail('INVALID_RESULT', 'Computer Use returned an unexpected result.');
-      if (!envelope.data.ok) errorCode = envelope.data.error.code;
+      if (!envelope.data.ok) {
+        errorCode = envelope.data.error.code;
+        // A button that opens a modal dialog holds the accessibility call until the dialog closes, so the click times out.
+        if (name === 'desktop_click' && errorCode === 'TIMEOUT' && envelope.data.error.disposition?.delivery === 'delivery_uncertain') {
+          return cut(`${text}\n[The click may have opened a dialog or window. List windows and check the result before clicking again.]`, false);
+        }
+      }
+      const found = name === 'desktop_find' && envelope.data.ok ? findSchema.safeParse(envelope.data.data).data : undefined;
+      if (found) {
+        // Matches print one per line like a snapshot, so a long value in one match cannot push the others out of the result.
+        const { matches, total_matches: total = matches.length, roles_present: roles } = found;
+        const header = !matches.length && roles?.length ? `0 matches. Roles in this window: ${roles.join(' ')}`
+          : total > matches.length ? `${matches.length} of ${total} matches (narrow the search with role, name or text for the rest):`
+          : `${matches.length} matches:`;
+        // A match without a ref can only be read here, so its name gets a value's budget.
+        const lines = matches.flatMap(match => outline({ ...match, children: undefined }, 0, [], match.ref_id ? maxFieldBytes : maxValueBytes));
+        const { shown, refs: kept } = fit(header, lines, found.snapshot_id, findTruncationNote);
+        for (const ref of kept) refs.add(ref);
+        return shown;
+      }
       if (name !== 'desktop_snapshot' || !envelope.data.ok) return cut(text, false);
       const snapshot = snapshotSchema.safeParse(envelope.data.data);
       if (!snapshot.success) return fail('INVALID_RESULT', 'Computer Use did not return a window snapshot.');
@@ -321,7 +350,7 @@ export function createComputerUseRun(options: {
     if (policy(name) === 'disabled' || (windows && COMPUTER_USE_HEADED_ON_WINDOWS.has(name))) continue;
     const guidance = name === 'desktop_snapshot'
       ? ' Pass app_name and id from List windows as app and window_id. Returns one element per line, indented by nesting: role "name" value= @ref (states) [actions].'
-      : name === 'desktop_find' ? ' Use Read a window to obtain refs for actions.'
+      : name === 'desktop_find' ? ' Returns one match per line, in the same form as Read a window. A match marked offscreen or hidden may need desktop_scroll_to first.'
       : name === 'desktop_launch' ? (windows
         ? ' Pass a program name from the Windows folder such as notepad, or the full path of any other program, such as C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe.'
         : ' Pass a program name from PATH.')
