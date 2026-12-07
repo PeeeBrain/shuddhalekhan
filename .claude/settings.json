@@ -11,17 +11,6 @@
       "Write(/app/eval-data/**)",
       "Bash(pkill:*)",
       "Bash(killall:*)"
-    ],
-    "ask": [
-      "Bash(bun run build*)",
-      "Bash(bun run dist*)",
-      "Bash(bun run --cwd * build*)",
-      "Bash(bun run --cwd * dist*)",
-      "Bash(bun run check)",
-      "Bash(bun run typecheck)",
-      "Bash(bun run lint)",
-      "Bash(bun run test)",
-      "Bash(bun test)"
     ]
   },
   "enabledMcpjsonServers": [
