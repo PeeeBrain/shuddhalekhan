@@ -19,8 +19,10 @@ function run(fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Re
 
 test('every plan request goes to the ChatGPT endpoint with a freshly read token and no redirects', async () => {
   const requests: Array<{ url: string; authorization: string | null; redirect?: RequestRedirect }> = [];
+  const sessions = new Set<string | null>();
   const { text } = await run(async (input, init) => {
     requests.push({ url: String(input), authorization: new Headers(init?.headers).get('authorization'), redirect: init?.redirect });
+    sessions.add(new Headers(init?.headers).get('session_id'));
     return requests.length === 1
       ? rejection(400, { param: 'include', code: 'subscription_sharing_unsupported_capability' })
       : responsesReply('Final café answer.');
@@ -30,6 +32,13 @@ test('every plan request goes to the ChatGPT endpoint with a freshly read token 
     { url: 'https://api.openai.com/v1/responses', authorization: 'Bearer token-1', redirect: 'error' },
     { url: 'https://api.openai.com/v1/responses', authorization: 'Bearer token-2', redirect: 'error' },
   ]);
+  // One session per run keeps the run's calls on one prompt cache, and the next run starts its own.
+  expect([...sessions]).toEqual([expect.stringMatching(/^run-/)]);
+  await run(async (_input, init) => {
+    sessions.add(new Headers(init?.headers).get('session_id'));
+    return responsesReply('Second answer.');
+  });
+  expect(sessions.size).toBe(2);
 });
 
 test('does not retry unrelated 400s or retry include more than once', async () => {
