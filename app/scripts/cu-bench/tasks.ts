@@ -35,8 +35,9 @@ export function createContext(options: { helper: string; stateDir: string }) {
 
   /** Headless LibreOffice conversion with its own profile, so it never touches the GUI instance under test. */
   const convert = (file: string, to: string, outDir: string) => {
-    spawnSync('soffice', [`-env:UserInstallation=file://${loConvertProfile}`, '--headless', '--convert-to', to, '--outdir', outDir, file],
+    const result = spawnSync('soffice', [`-env:UserInstallation=file://${loConvertProfile}`, '--headless', '--convert-to', to, '--outdir', outDir, file],
       { stdio: 'ignore', timeout: 120_000 });
+    if (result.status !== 0) throw new Error(`soffice could not convert ${basename(file)} to ${to}`);
   };
 
   const ctx = {
@@ -56,8 +57,11 @@ export function createContext(options: { helper: string; stateDir: string }) {
     async open(command: string[], appName: string) {
       const before = new Set(windows().filter(window => window.app_name === appName).map(window => window.pid));
       // Qt apps started outside the Plasma session only register with AT-SPI when this is set.
-      spawn(command[0], command.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON: '1' } }).unref();
+      let failed: Error | undefined;
+      spawn(command[0], command.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON: '1' } })
+        .on('error', error => { failed = error; }).unref();
       for (const deadline = Date.now() + 60_000; Date.now() < deadline; await Bun.sleep(1000)) {
+        if (failed) throw failed;
         if (windows().some(window => window.app_name === appName && !before.has(window.pid))) {
           await Bun.sleep(1500); // let the window finish loading its document
           return;
@@ -80,6 +84,7 @@ export function createContext(options: { helper: string; stateDir: string }) {
     /** Builds an .ods or .odt fixture from text, e.g. office('budget.csv', 'ods'). */
     office(rel: string, to: 'ods' | 'odt') {
       convert(ctx.path(rel), to, join(ctx.path(rel), '..'));
+      if (!ctx.exists(rel.replace(/\.[^.]+$/, `.${to}`))) throw new Error(`soffice did not write ${rel} as ${to}`);
       rmSync(ctx.path(rel));
     },
 
@@ -180,7 +185,8 @@ export const tasks: Task[] = [
       c.write('old/inside.pdf', 'x\n');
       await dolphin(c);
     },
-    check: c => c.said(/\b(5|five)\b/i),
+    // Five, and never six: counting the PDF in the subfolder is the realistic mistake.
+    check: c => c.said(/^(?![\s\S]*\b(?:6|six)\b)[\s\S]*\b(?:5|five)\b/i),
   },
   {
     id: 'dolphin-trash',

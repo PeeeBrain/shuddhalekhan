@@ -366,7 +366,8 @@ export function createComputerUseRun(options: {
         const result = queue.then(() => execute(name, input, abortSignal)).then(output => {
           // cu-bench only: the exact call and the result the model saw, written as it happens so cancelled runs keep it.
           const trace = process.env.SHUDDHALEKHAN_CU_TRACE;
-          if (trace) appendFileSync(trace, `${JSON.stringify({ t: startedAt, ms: Date.now() - startedAt, tool: name, input, output })}\n`);
+          // A trace the bench cannot write must not fail the desktop call.
+          if (trace) try { appendFileSync(trace, `${JSON.stringify({ t: startedAt, ms: Date.now() - startedAt, tool: name, input, output })}\n`); } catch { /* trace lost */ }
           return output;
         });
         queue = result.then(() => undefined, () => undefined);
