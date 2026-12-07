@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- With Sign in with ChatGPT, Agent Mode keeps a command's model calls on one ChatGPT prompt cache, on Windows, Linux and iOS. Multi-step commands, Computer Use above all, hit the cache more often and use fewer plan credits.
 - On Linux X11, starting a Dictation no longer crashes the app.
 - A new Output script setting writes Hindi and Marathi in everyday Latin letters ("tu kasa aahes") instead of Devanagari, on Windows, Linux, and iOS, for Dictation and Agent Mode. The agent is asked to answer in the script you spoke in. Sarvam writes it itself; other providers' Devanagari is converted on your device. Sarvam's Transliterate and Code-mixed modes moved into this setting, and saved choices carry over.
 - The iOS keyboard is now a full typing keyboard, adapted from Hex's iPhone keyboard (only the iOS keyboard comes from Hex): suggestions, autocorrect, swipe typing, emoji, accents, and trackpad selection, with no session needed to type. The microphone key at the right end of its suggestion strip dictates and the agent key at the left end asks the agent, through the same keyboard session as before. Tap to start and ✓ to stop, or hold and let go. Slide from the microphone key to pick a dictation style. Its layout follows your keyboard languages; only the English typing model ships.

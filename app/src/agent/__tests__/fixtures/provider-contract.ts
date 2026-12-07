@@ -112,6 +112,8 @@ const chatgptProfile = { ...profile, kind: 'chatgpt' as const, baseUrl: 'https:/
 const chatgpt = await capture(chatgptProfile, 'plan-token');
 assert.equal(chatgpt.url, 'https://api.openai.com/v1/responses');
 assert.equal(chatgpt.headers.get('authorization'), 'Bearer plan-token');
+// One session per run keeps the run's calls on one prompt cache.
+assert.equal(chatgpt.headers.get('session_id'), 'contract-session');
 assert.equal(chatgpt.body.store, false);
 assert.equal(chatgpt.body.stream, true);
 const chatgptInput = z.array(z.object({ role: z.string().optional() })).parse(chatgpt.body.input);
