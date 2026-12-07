@@ -66,44 +66,59 @@ const envelopeSchema = z.discriminatedUnion('ok', [
 const resultSchema = z.object({ content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) });
 const snapshotSchema = z.object({ snapshot_id: z.string(), tree: z.unknown() });
 const nodeSchema = z.object({ ref_id: refId.optional(), children: z.array(z.unknown()).optional() });
-// Off-screen rows are hidden too, but desktop_scroll_to can bring them into view.
+// Off-screen rows are invisible too, but desktop_scroll_to can bring them into view.
 const listItemRoles = new Set(['cell', 'row', 'option', 'listitem', 'treeitem']);
+/** agent-desktop's own visibility rule: it refuses to act on hidden or offscreen elements (Windows sets only offscreen). */
+const invisible = (states: unknown) => Array.isArray(states) && (states.includes('hidden') || states.includes('offscreen'));
 
 /**
- * What the model reads of a snapshot: no hidden subtrees (closed menus, inactive tabs), and toolkit object ids only
- * where they are an actionable element's sole label. agent-desktop refuses to act on hidden elements, and they and
- * the ids were most of every snapshot.
+ * What the model reads of a snapshot: no invisible elements without visible descendants (closed menus, inactive
+ * tabs), and toolkit object ids only where they are an actionable element's sole label. They were most of every snapshot.
  */
 function prune(node: unknown): unknown {
   if (typeof node !== 'object' || node === null || Array.isArray(node)) return node;
   const { children, ...rest } = node as Record<string, unknown>;
   if (rest.name || !rest.ref_id) delete rest.native_id;
   const kept = Array.isArray(children) ? children.map(prune).filter(child => child !== undefined) : [];
-  const hidden = Array.isArray(rest.states) && rest.states.includes('hidden') && !listItemRoles.has(String(rest.role));
-  if (hidden && !kept.length) return undefined;
+  if (invisible(rest.states) && !listItemRoles.has(String(rest.role)) && !kept.length) return undefined;
   return kept.length ? { ...rest, children: kept } : rest;
+}
+
+// A value may fill a quarter of the 64 KiB result and any other field 1 KiB, counted after JSON escaping,
+// so one element's line always fits and keeps its ref, and the elements after it still have room.
+const maxValueBytes = 16 * 1024;
+const maxFieldBytes = 1024;
+
+/** A field as JSON, cut at a whole character to fit its byte budget. */
+function clip(field: unknown, bytes: number) {
+  const json = JSON.stringify(field);
+  if (Buffer.byteLength(json) <= bytes) return json;
+  const text = typeof field === 'string' ? field : json;
+  let used = 0;
+  let end = 0;
+  for (const char of text) {
+    used += Buffer.byteLength(typeof field === 'string' ? JSON.stringify(char).slice(1, -1) : char);
+    if (used > bytes) break;
+    end += char.length;
+  }
+  return typeof field === 'string' ? `${JSON.stringify(text.slice(0, end))} +${text.length - end} chars not shown` : `${text.slice(0, end)}…`;
 }
 
 /**
  * A snapshot as the model reads it: one element per line, indented by depth. About half the size of the JSON tree.
  * Fields without a short form print as key=value, so a field the helper adds later (or only sends on Windows) still shows.
  */
-// JSON escapes a control character to 6 bytes, so even an escaped value keeps its line under the 64 KiB cut.
-const maxValueChars = 10 * 1024;
-
 function outline(node: unknown, depth = 0, lines: string[] = []) {
   if (typeof node !== 'object' || node === null || Array.isArray(node)) return lines;
   const { role, name, value, ref_id, states, available_actions, native_id, children_count, children, ...rest } = node as Record<string, unknown>;
   const list = (items: unknown) => Array.isArray(items) && items.length ? items.join(' ') : '';
-  const label = (text: unknown) => typeof text === 'string' && text ? JSON.stringify(text) : '';
-  // A long document keeps its ref: the output cut drops whole lines, so one line must stay well under it.
-  const shown = typeof value === 'string' && value.length > maxValueChars
-    ? `${JSON.stringify(value.slice(0, maxValueChars))} +${value.length - maxValueChars} chars not shown` : JSON.stringify(value);
+  const label = (text: unknown) => typeof text === 'string' && text ? clip(text, maxFieldBytes) : '';
   lines.push(' '.repeat(depth) + [
-    typeof role === 'string' ? role : 'unknown', label(name), value !== undefined && value !== null && value !== '' && `value=${shown}`,
-    ...Object.entries(rest).filter(([, field]) => field !== undefined && field !== null && field !== '').map(([key, field]) => `${key}=${JSON.stringify(field)}`),
+    typeof role === 'string' ? role : 'unknown', label(name),
+    value !== undefined && value !== null && value !== '' && `value=${clip(value, maxValueBytes)}`,
+    ...Object.entries(rest).filter(([, field]) => field !== undefined && field !== null && field !== '').map(([key, field]) => `${key}=${clip(field, maxFieldBytes)}`),
     typeof ref_id === 'string' && ref_id, list(states) && `(${list(states)})`, list(available_actions) && `[${list(available_actions)}]`,
-    typeof native_id === 'object' && native_id !== null && 'value' in native_id && `id=${JSON.stringify(native_id.value)}`,
+    typeof native_id === 'object' && native_id !== null && 'value' in native_id && `id=${clip(native_id.value, maxFieldBytes)}`,
     !(Array.isArray(children) && children.length) && typeof children_count === 'number' && children_count > 0 && `+${children_count} children not shown`,
   ].filter(Boolean).join(' '));
   for (const child of Array.isArray(children) ? children : []) outline(child, depth + 1, lines);
@@ -264,7 +279,7 @@ export function createComputerUseRun(options: {
           app: z.string().optional(), complete: z.boolean().optional(), identity_unproven: z.boolean().optional(),
           window: z.object({ title: z.string().optional() }).optional(),
         }).safeParse(envelope.data.data).data ?? {};
-        const header = `${JSON.stringify(app ?? '')} window ${JSON.stringify(window?.title ?? '')}${complete === false ? ', incomplete tree' : ''}`
+        const header = `${clip(app ?? '', maxFieldBytes)} window ${clip(window?.title ?? '', maxFieldBytes)}${complete === false ? ', incomplete tree' : ''}`
           + `${identity_unproven ? ', some refs may be refused until the window is read again' : ''}:`;
         text = [header, ...outline(prune(snapshot.data.tree))].join('\n');
       }

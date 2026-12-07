@@ -2,7 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { COMPUTER_USE_TOOLS } from '../../../shared/computer-use';
 
-type RpcMessage = { id?: number; method: string; params: { name: string; protocolVersion: string } };
+type RpcMessage = { id?: number; method: string; params: { name: string; protocolVersion: string; arguments?: Record<string, unknown> } };
 const executable = process.argv[1];
 const home = process.env.AGENT_DESKTOP_HOME;
 const input = createInterface({ input: process.stdin });
@@ -24,13 +24,19 @@ input.on('line', line => {
     send({ tools: tools.map(({ name }) => ({ name, inputSchema: { type: 'object' } })) });
   } else if (method === 'tools/call') {
     appendFileSync(executable + '.calls', params.name + '\n');
-    if (params.name === 'desktop_snapshot') {
+    if (params.name === 'desktop_snapshot' && (params.arguments?.max_depth !== 12 || params.arguments.compact !== true)) {
+      send({ content: [{ type: 'text', text: JSON.stringify({ command: params.name, error: { code: 'UNEXPECTED_DEPTH' }, ok: false }) }] });
+    } else if (params.name === 'desktop_snapshot') {
       const id = `snap${++snapshot}`;
       output({ snapshot_id: id, tree: { ref_id: `@${id}:e1`, role: 'window', name: 'Fixture', native_id: { kind: 'ax_identifier', value: 'MainWindow' }, children: [
         { role: 'menu', name: 'File', states: ['hidden'], children: [{ role: 'menuitem', name: 'Rename', states: ['hidden'] }] },
+        { role: 'menu', name: 'Edit', states: ['offscreen'], children: [{ role: 'menuitem', name: 'Undo', states: ['offscreen'] }] },
         { role: 'cell', name: 'far-down.txt', states: ['hidden'] },
         { ref_id: `@${id}:e2`, role: 'textfield', placeholder: 'First name', native_id: { kind: 'automation_id', value: 'FirstName' } },
         { ref_id: `@${id}:e3`, role: 'document', value: '\u0001'.repeat(70_000) },
+        { ref_id: `@${id}:e4`, role: 'textfield', description: 'd'.repeat(70_000) },
+        { ref_id: `@${id}:e5`, role: 'button', name: 'OK' },
+        ...[1, 2, 3].map(row => ({ role: 'row', name: `row ${row}`, value: 'r'.repeat(20_000) })),
       ] } });
     } else if (params.name === 'desktop_list_windows') {
       send({ content: [{ type: 'text', text: 'agent-desktop panicked' }] });

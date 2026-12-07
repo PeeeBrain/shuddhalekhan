@@ -47,16 +47,23 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
     // A malformed result fails that call only; the session keeps working.
     expect(await run.call('desktop_list_windows')).toMatch(/^INVALID_RESULT:/);
     const target = { app: 'Fixture', window_id: '1' };
+    // The model cannot pick a shallow read; every read asks for depth 12.
+    expect(await run.call('desktop_snapshot', { ...target, max_depth: 3 })).toMatch(/^INVALID_INPUT:/);
     await run.call('desktop_snapshot', target);
-    // The model never sees closed menus, keeps off-screen rows it can scroll to, and sees a toolkit id only as an unnamed control's label.
-    // A document longer than the result budget, even one JSON must escape, still shows its ref.
+    // The model never sees closed menus (hidden on Linux, offscreen on Windows), keeps off-screen rows it can scroll to,
+    // and sees a toolkit id only as an unnamed control's label. A long field, even one JSON must escape, is cut inside its
+    // own line, so its element keeps its ref and the elements after it still show. A window past 64 KiB is cut at a whole line.
+    const row = ` row "row 1" value=${JSON.stringify('r'.repeat(16 * 1024))} +${20_000 - 16 * 1024} chars not shown`;
     expect(await run.call('desktop_snapshot', target)).toBe([
       '"" window "":',
       'window "Fixture" @snap2:e1',
       ' cell "far-down.txt" (hidden)',
       ' textfield placeholder="First name" @snap2:e2 id="FirstName"',
-      ` document value=${JSON.stringify('\u0001'.repeat(10 * 1024))} +${70_000 - 10 * 1024} chars not shown @snap2:e3`,
-    ].join('\n'));
+      ` document value=${JSON.stringify('\u0001'.repeat(2730))} +${70_000 - 2730} chars not shown @snap2:e3`,
+      ` textfield description=${JSON.stringify('d'.repeat(1024))} +${70_000 - 1024} chars not shown @snap2:e4`,
+      ' button "OK" @snap2:e5',
+      row, row.replace('row 1', 'row 2'),
+    ].join('\n') + '\n[Computer Use result truncated at 64 KiB. Use desktop_find to reach the part you need.]');
     expect(await run.call('desktop_click', { ref_id: '@snap1:e1' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_click', { ref_id: '@snap2:e99' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_launch', { app: 'Fixture', args: ['unexpected'] })).toMatch(/^INVALID_INPUT:/);
