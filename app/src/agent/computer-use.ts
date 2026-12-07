@@ -93,7 +93,8 @@ function prune(node: unknown): unknown {
  * A snapshot as the model reads it: one element per line, indented by depth. About half the size of the JSON tree.
  * Fields without a short form print as key=value, so a field the helper adds later (or only sends on Windows) still shows.
  */
-const maxValueChars = 16 * 1024;
+// JSON escapes a control character to 6 bytes, so even an escaped value keeps its line under the 64 KiB cut.
+const maxValueChars = 10 * 1024;
 
 function outline(node: unknown, depth = 0, lines: string[] = []) {
   if (typeof node !== 'object' || node === null || Array.isArray(node)) return lines;
