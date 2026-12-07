@@ -65,7 +65,6 @@ const envelopeSchema = z.discriminatedUnion('ok', [
 ]);
 const resultSchema = z.object({ content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) });
 const snapshotSchema = z.object({ snapshot_id: z.string(), tree: z.unknown() });
-const nodeSchema = z.object({ ref_id: refId.optional(), children: z.array(z.unknown()).optional() });
 // Scrolled-away rows can be hidden, but desktop_scroll_to can bring them into view.
 const listItemRoles = new Set(['cell', 'row', 'option', 'listitem', 'treeitem']);
 /**
@@ -114,19 +113,19 @@ function clip(field: unknown, bytes: number) {
  * A snapshot as the model reads it: one element per line, indented by depth. About half the size of the JSON tree.
  * Fields without a short form print as key=value, so a field the helper adds later (or only sends on Windows) still shows.
  */
-function outline(node: unknown, depth = 0, lines: string[] = []) {
+function outline(node: unknown, depth = 0, lines: Array<{ text: string; ref?: string }> = []) {
   if (typeof node !== 'object' || node === null || Array.isArray(node)) return lines;
   const { role, name, value, ref_id, states, available_actions, native_id, children_count, children, ...rest } = node as Record<string, unknown>;
   const list = (items: unknown) => Array.isArray(items) && items.length ? items.join(' ') : '';
   const label = (text: unknown) => typeof text === 'string' && text ? clip(text, maxFieldBytes) : '';
-  lines.push(' '.repeat(depth) + [
+  lines.push({ ref: typeof ref_id === 'string' ? ref_id : undefined, text: ' '.repeat(depth) + [
     typeof role === 'string' ? role : 'unknown', label(name),
     value !== undefined && value !== null && value !== '' && `value=${clip(value, maxValueBytes)}`,
     ...Object.entries(rest).filter(([, field]) => field !== undefined && field !== null && field !== '').map(([key, field]) => `${key}=${clip(field, maxFieldBytes)}`),
     typeof ref_id === 'string' && ref_id, list(states) && `(${list(states)})`, list(available_actions) && `[${list(available_actions)}]`,
     typeof native_id === 'object' && native_id !== null && 'value' in native_id && `id=${clip(native_id.value, maxFieldBytes)}`,
     !(Array.isArray(children) && children.length) && typeof children_count === 'number' && children_count > 0 && `+${children_count} children not shown`,
-  ].filter(Boolean).join(' '));
+  ].filter(Boolean).join(' ') });
   for (const child of Array.isArray(children) ? children : []) outline(child, depth + 1, lines);
   return lines;
 }
@@ -142,6 +141,17 @@ function cut(text: string, wholeLines: boolean) {
   while ((output[end] & 0xc0) === 0x80) end--;
   if (wholeLines) end = Math.max(output.lastIndexOf(10, end), 0);
   return output.toString('utf8', 0, end) + truncationNote;
+}
+
+/**
+ * A header and outline lines cut to fit, and the refs on the lines kept. Refs come from each element's own line,
+ * never from text, so an element pruned or cut off must be found again, not guessed at.
+ */
+function fit(header: string, lines: Array<{ text: string; ref?: string }>, snapshotId: string) {
+  const text = [header, ...lines.map(line => line.text)].join('\n');
+  const shown = cut(text, true);
+  const kept = shown === text ? lines.length : shown.slice(0, -truncationNote.length).split('\n').length - 1;
+  return { shown, refs: lines.slice(0, kept).flatMap(({ ref }) => ref?.startsWith(`@${snapshotId}:e`) ? [ref] : []) };
 }
 
 /** A non-JSON result is one bad call, not a reason to stop Computer Use for the run. */
@@ -283,24 +293,14 @@ export function createComputerUseRun(options: {
       if (name !== 'desktop_snapshot' || !envelope.data.ok) return cut(text, false);
       const snapshot = snapshotSchema.safeParse(envelope.data.data);
       if (!snapshot.success) return fail('INVALID_RESULT', 'Computer Use did not return a window snapshot.');
-      const treeRefs = new Set<string>();
-      const nodes = [snapshot.data.tree];
-      while (nodes.length) {
-        const node = nodeSchema.safeParse(nodes.pop());
-        if (!node.success) continue;
-        const { ref_id, children } = node.data;
-        if (ref_id?.startsWith(`@${snapshot.data.snapshot_id}:e`)) treeRefs.add(ref_id);
-        for (const child of children ?? []) nodes.push(child);
-      }
       const { app, complete, identity_unproven, window } = z.object({
         app: z.string().optional(), complete: z.boolean().optional(), identity_unproven: z.boolean().optional(),
         window: z.object({ title: z.string().optional() }).optional(),
       }).safeParse(envelope.data.data).data ?? {};
       const header = `${clip(app ?? '', maxFieldBytes)} window ${clip(window?.title ?? '', maxFieldBytes)}${complete === false ? ', incomplete tree' : ''}`
         + `${identity_unproven ? ', some refs may be refused until the window is read again' : ''}:`;
-      const shown = cut([header, ...outline(prune(snapshot.data.tree))].join('\n'), true);
-      // Only refs the model was shown: an element pruned or cut off must be found again, not guessed at.
-      for (const [ref] of shown.matchAll(/@[^\s:]+:e\d+(?=\s|$)/g)) if (treeRefs.has(ref)) refs.add(ref);
+      const { shown, refs: kept } = fit(header, outline(prune(snapshot.data.tree)), snapshot.data.snapshot_id);
+      for (const ref of kept) refs.add(ref);
       return shown;
     } catch {
       await close().catch(() => undefined);

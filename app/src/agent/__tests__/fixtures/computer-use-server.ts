@@ -32,7 +32,7 @@ input.on('line', line => {
         { ref_id: `@${id}:e10`, role: 'menu', name: 'File', states: ['hidden'], children: [{ role: 'menuitem', name: 'Rename', states: ['hidden'] }] },
         { role: 'menu', name: 'Edit', states: ['offscreen'], children: [{ role: 'menuitem', name: 'Undo', states: ['offscreen'] }] },
         { role: 'cell', name: 'far-down.txt', states: ['hidden'] },
-        { ref_id: `@${id}:e2`, role: 'textfield', placeholder: 'First name', native_id: { kind: 'automation_id', value: 'FirstName' } },
+        { ref_id: `@${id}:e2`, role: 'textfield', value: `See @${id}:e10 here`, placeholder: 'First name', native_id: { kind: 'automation_id', value: 'FirstName' } },
         { ref_id: `@${id}:e3`, role: 'document', value: '\u0001'.repeat(70_000) },
         { ref_id: `@${id}:e4`, role: 'textfield', description: 'd'.repeat(70_000) },
         { ref_id: `@${id}:e5`, role: 'button', name: 'OK' },

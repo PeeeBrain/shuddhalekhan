@@ -58,7 +58,7 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
       '"" window "":',
       'window "Fixture" @snap2:e1',
       ' cell "far-down.txt" (hidden)',
-      ' textfield placeholder="First name" @snap2:e2 id="FirstName"',
+      ' textfield value="See @snap2:e10 here" placeholder="First name" @snap2:e2 id="FirstName"',
       ` document value=${JSON.stringify('\u0001'.repeat(2730))} +${70_000 - 2730} chars not shown @snap2:e3`,
       ` textfield description=${JSON.stringify('d'.repeat(1024))} +${70_000 - 1024} chars not shown @snap2:e4`,
       ' button "OK" @snap2:e5',
@@ -67,7 +67,7 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
     ].join('\n') + '\n[Computer Use result truncated at 64 KiB. Use desktop_find to reach the part you need.]');
     expect(await run.call('desktop_click', { ref_id: '@snap1:e1' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_click', { ref_id: '@snap2:e99' })).toMatch(/^STALE_REF:/);
-    // Refs the model was not shown are refused: a closed menu's, and one on a line the 64 KiB cut dropped.
+    // Refs the model was not shown are refused: a closed menu's (even when a field's text names it), and one on a line the 64 KiB cut dropped.
     expect(await run.call('desktop_click', { ref_id: '@snap2:e10' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_click', { ref_id: '@snap2:e8' })).toMatch(/^STALE_REF:/);
     // An offscreen control the helper may scroll into view keeps its ref.
