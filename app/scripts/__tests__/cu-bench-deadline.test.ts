@@ -5,7 +5,7 @@
 // Spawns processes, so it runs only with SHUDDHALEKHAN_TEST_CU_BENCH=1 (Linux).
 import { expect, it } from 'bun:test';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -74,7 +74,7 @@ process.getuid = () => ${JSON.stringify(randomUUID())};
   const label = `test-${scenario}-${randomUUID()}`;
   const pidFile = join(root, 'sidecar.pid');
   const child = spawn(process.execPath, ['--preload', join(root, 'clock.ts'), BENCH, 'run', '--task', 'kwrite-launch', '--trials', '1', '--timeout-min', '1', '--label', label], {
-    env: { ...process.env, HOME: join(root, 'home'), CU_BENCH_APP_PROFILE: profile, PATH: `${bin}:${process.env.PATH}`, CU_BENCH_FAKE: scenario, CU_BENCH_FAKE_LOG: log, CU_BENCH_FAKE_PID: pidFile },
+    env: { ...process.env, HOME: join(root, 'home'), CU_BENCH_APP_PROFILE: profile, PATH: `${bin}:${process.env.PATH}`, CU_BENCH_FAKE: scenario, CU_BENCH_FAKE_LOG: log, CU_BENCH_FAKE_PID: pidFile, TMPDIR: root },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -86,9 +86,10 @@ process.getuid = () => ${JSON.stringify(randomUUID())};
   clearTimeout(stuck);
   // Only this run's folder: the bench names it <timestamp>-<label>, and the label is unique.
   const out = (existsSync(RESULTS) ? readdirSync(RESULTS) : []).filter(name => name.endsWith(`-${label}`)).map(name => join(RESULTS, name));
-  const lines = (path: string) => existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
+  // Never read a pipe the fake left behind: with no writer, the read would block forever.
+  const lines = (path: string) => existsSync(path) && statSync(path).isFile() ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
   try {
-    expect({ code, runs: out.length, output: code ? output : '' }).toEqual({ code: 0, runs: 1, output: '' });
+    expect({ code, runs: out.length, output: code === 0 ? '' : output }).toEqual({ code: 0, runs: 1, output: '' });
     const [{ terminal }] = lines(join(out[0], 'results.jsonl'));
     return {
       terminal,
@@ -96,7 +97,9 @@ process.getuid = () => ${JSON.stringify(randomUUID())};
       logged: lines(join(out[0], 'kwrite-launch.1', 'events.jsonl')).map(event => event.type as string),
     };
   } finally {
-    try { process.kill(-Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* exited, or never started */ }
+    // A pid file caught mid-write reads as 0, and -0 would signal this runner's own group.
+    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0;
+    if (Number.isInteger(pid) && pid > 0) { try { process.kill(-pid, 'SIGKILL'); } catch { /* already exited */ } }
     for (const dir of out) rmSync(dir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
