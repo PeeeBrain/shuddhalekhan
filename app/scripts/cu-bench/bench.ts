@@ -152,12 +152,14 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
       if (event.type === 'agent:steps') { writeFileSync(join(runDir, 'steps.json'), JSON.stringify(event.steps, null, 2)); return; }
       appendFileSync(join(runDir, 'events.jsonl'), `${JSON.stringify({ t: Date.now(), ...event })}\n`);
       if (event.type === 'sidecar:ready') {
-        // Logging took time too: never start a run once the deadline has passed.
-        if (performance.now() >= deadline) return finish({ terminal: 'timeout', response: '' }, at);
         send({ type: 'config:update', config, ...(apiKey ? { agentApiKey: apiKey } : {}), computerUseExecutable: HELPER });
-        send({ type: 'agent:start', agentRunId, transcript: instruction });
+        // Logging and the config write take time too: never start a run once the deadline has passed.
+        const start = `${JSON.stringify({ type: 'agent:start', agentRunId, transcript: instruction })}\n`;
+        if (performance.now() >= deadline) return finish({ terminal: 'timeout', response: '' });
+        child.stdin.write(start);
       } else if (event.type === 'approval:requested' && event.agentRunId === agentRunId) {
-        send({ type: 'approval:decision', agentRunId, approvalId: event.approvalId, decision: 'approved' });
+        // Past the deadline the cancel is coming; approving would only let the run act after time ran out.
+        if (performance.now() < deadline) send({ type: 'approval:decision', agentRunId, approvalId: event.approvalId, decision: 'approved' });
       } else if (event.agentRunId === agentRunId && event.type === 'agent:completed') {
         finish({ terminal: 'completed', response: String(event.response), toolSummary: event.toolSummary as string[] }, at);
       } else if (event.agentRunId === agentRunId && event.type === 'agent:failed') {
