@@ -80,7 +80,7 @@ function lock() {
   for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
     process.on(signal, () => {
       if (active?.sidecar) { try { process.kill(-active.sidecar, 'SIGKILL'); } catch { /* gone */ } }
-      if (active) teardown(active.before, active.owner);
+      if (active) { teardown(active.before, active.owner); rmSync(active.owner, { recursive: true, force: true }); }
       process.exit(code);
     });
   }
@@ -260,7 +260,9 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
   rmSync(WORK, { recursive: true, force: true });
   mkdirSync(WORK, { recursive: true });
   writeFileSync(marker, '');
-  const open = windows(HELPER).filter(window => TASK_APPS.has(window.app_name)).map(window => window.app_name);
+  let open: string[] = [];
+  try { open = windows(HELPER).filter(window => TASK_APPS.has(window.app_name)).map(window => window.app_name); }
+  catch (error) { fail(`Cannot check for open task apps: ${error instanceof Error ? error.message : String(error)}`); }
   if (open.length) fail(`Close ${[...new Set(open)].join(', ')} first: a task could edit or save the wrong document.`);
   const owner = mkdtempSync(join(tmpdir(), 'cu-bench-'));
   const before = allPids();
@@ -283,10 +285,10 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
     rmSync(owner, { recursive: true, force: true });
     active = null;
   }
-  // An unreadable audit log costs this run its counts, not the rest of the bench.
+  // An unreadable audit log costs this run its counts, not its grade (graded from disk) or the rest of the bench.
   let usage: ReturnType<typeof summarize> = { modelSteps: 0, toolCalls: 0, errors: {}, tokens: { input: 0, output: 0, cacheRead: 0 } };
   try { usage = summarize(runDir); } catch (error) {
-    detail = `harness error: audit log unreadable: ${error instanceof Error ? error.message : String(error)}`;
+    console.warn(`${task.id}#${trial}: audit log unreadable, counts are zero: ${error instanceof Error ? error.message : String(error)}`);
   }
   return {
     task: task.id, trial, pass: detail === true, detail: detail === true ? '' : detail, terminal: outcome.terminal,

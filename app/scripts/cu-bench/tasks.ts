@@ -11,8 +11,11 @@ export const WORK = join(homedir(), 'cu-bench-work');
 export const TASK_APPS = new Set(['kwrite', 'dolphin', 'soffice.bin']);
 
 export function windows(helper: string): Array<{ pid: number; app_name: string }> {
+  // Fails loudly: an empty list on a helper error would let a trial start over the user's open document.
   const result = spawnSync(helper, ['list-windows'], { encoding: 'utf8', timeout: 15_000 });
-  try { return JSON.parse(result.stdout).data ?? []; } catch { return []; }
+  const data = result.status === 0 ? (() => { try { return JSON.parse(result.stdout).data; } catch { return undefined; } })() : undefined;
+  if (!Array.isArray(data)) throw new Error(`agent-desktop list-windows failed: ${result.error?.message ?? result.stderr.slice(0, 300)}`);
+  return data;
 }
 
 export type Ctx = ReturnType<typeof createContext>;
