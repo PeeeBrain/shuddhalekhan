@@ -84,7 +84,8 @@ export function createAgentModel(provider: AgentModelProvider, { apiKey, fetch: 
     ? { 'x-opencode-session': sessionId, 'User-Agent': 'shuddhalekhan-agent/1.0' }
     : hostname === 'openrouter.ai'
       ? OPENROUTER_HEADERS
-      : undefined;
+      // Measured: without it, Sign in with ChatGPT misses the prompt cache on about half of a run's calls.
+      : provider.kind === 'chatgpt' && sessionId ? { session_id: sessionId } : undefined;
   const settings = {
     // The SDK types this as the runtime's whole `fetch` object but only ever calls it.
     baseURL: provider.baseUrl, apiKey: apiKey ?? 'unused', headers, fetch: authenticatedFetch as typeof globalThis.fetch,

@@ -48,7 +48,13 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
     expect(await run.call('desktop_list_windows')).toMatch(/^INVALID_RESULT:/);
     const target = { app: 'Fixture', window_id: '1' };
     await run.call('desktop_snapshot', target);
-    await run.call('desktop_snapshot', target);
+    // The model never sees closed menus, keeps off-screen rows it can scroll to, and sees a toolkit id only as an unnamed control's label.
+    expect(await run.call('desktop_snapshot', target)).toBe([
+      '"" window "":',
+      'window "Fixture" @snap2:e1',
+      ' cell "far-down.txt" (hidden)',
+      ' textfield placeholder="First name" @snap2:e2 id="FirstName"',
+    ].join('\n'));
     expect(await run.call('desktop_click', { ref_id: '@snap1:e1' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_click', { ref_id: '@snap2:e99' })).toMatch(/^STALE_REF:/);
     expect(await run.call('desktop_launch', { app: 'Fixture', args: ['unexpected'] })).toMatch(/^INVALID_INPUT:/);
@@ -56,6 +62,12 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
     expect(await run.call('desktop_click', { ref_id: '@snap2:e1' })).toMatch(/^COMPUTER_USE_DISABLED:/);
     run.config.toolPolicies.desktop_click = 'alwaysAllow';
     expect(await run.call('desktop_click', { ref_id: '@snap2:e1' })).toContain('"ok":true');
+    // Save As and other dialog openers time out while the dialog is open; the model is told where to look.
+    expect(await run.call('desktop_click', { ref_id: '@snap2:e2' })).toContain('List windows and check the result before clicking again');
+    // A visible find match is actionable even beside a ref-less context match; a hidden one is not.
+    await run.call('desktop_find', { ...target, name: 'Search' });
+    expect(await run.call('desktop_click', { ref_id: '@find1:e1' })).toMatch(/^STALE_REF:/);
+    expect(await run.call('desktop_click', { ref_id: '@find1:e2' })).toContain('"ok":true');
 
     const watching = watch(log);
     try {
@@ -70,7 +82,7 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
       expect(await pending).toMatch(/^COMPUTER_USE_FAILED:/);
       await run.close();
       expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual([
-        'desktop_list_apps', 'desktop_list_windows', 'desktop_snapshot', 'desktop_snapshot', 'desktop_click', 'desktop_wait', 'cancelled',
+        'desktop_list_apps', 'desktop_list_windows', 'desktop_snapshot', 'desktop_snapshot', 'desktop_click', 'desktop_click', 'desktop_find', 'desktop_click', 'desktop_wait', 'cancelled',
       ]);
       expect(existsSync(dirname(home))).toBe(false);
       expect(() => process.kill(pid, 0)).toThrow();

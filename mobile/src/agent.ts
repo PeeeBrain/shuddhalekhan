@@ -55,7 +55,9 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
   const client = createAgentModel({
     kind: settings.agentProvider, baseUrl: endpoint, model: settings.agentModel, apiMode: chatgpt ? 'responses' : settings.agentApiMode,
     auth: chatgpt ? 'none' : settings.agentAuth, reasoning: settings.agentReasoning, cacheBreakpoints: settings.agentCache,
-  }, { apiKey: settings.agentKey || undefined, fetch: modelFetch });
+  }, { apiKey: settings.agentKey || undefined, fetch: modelFetch,
+    // Routes the run's calls to one ChatGPT prompt cache; it only needs to be unique per run. Other providers get none, as before.
+    ...(chatgpt ? { sessionId: `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` } : {}) });
 
   const connections: MCPConnection[] = [];
   const approvals = new Map<string, { serverName: string; toolName: string }>();
