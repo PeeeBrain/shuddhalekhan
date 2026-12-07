@@ -1,0 +1,70 @@
+name: Bundle budget
+
+# Builds main and the PR, then fails when any shipped JS file (renderer, preload, main, agent sidecar, local STT,
+# iOS Hermes bundle) grows past scripts/bundle-budget.ts's budget. To accept growth on purpose, add the
+# bundle-growth label; the table stays in the job summary either way.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+# No concurrency group: label events arrive in bursts, and a cancelled run reports as a failed check.
+jobs:
+  budget:
+    name: Bundle budget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BASE: ${{ runner.temp }}/base
+    steps:
+      # HEAD is the PR merged onto main and HEAD^1 is the main it was built on. A fresh fetch of main
+      # can hold growth the PR never saw, which would be charged to the PR.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Test the budget script
+        run: bun test scripts/__tests__/bundle-budget.test.ts
+
+      - name: Build and measure main
+        run: |
+          git worktree add "$BASE" HEAD^1
+          cd "$BASE"
+          bun install --frozen-lockfile --ignore-scripts
+          bun run --cwd app build
+          bun run --cwd mobile export:ios
+          bun "$GITHUB_WORKSPACE/scripts/bundle-budget.ts" measure . > "$RUNNER_TEMP/base.json"
+
+      - name: Build and measure PR
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run --cwd app build
+          bun run --cwd mobile export:ios
+          bun scripts/bundle-budget.ts measure . > "$RUNNER_TEMP/pr.json"
+
+      - name: Compare with main
+        env:
+          ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'bundle-growth') }}
+        run: |
+          status=0
+          bun scripts/bundle-budget.ts compare "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/report.md" || status=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/report.md"
+          if [ "$status" = 1 ] && [ "$ACCEPTED" = true ]; then
+            echo "Growth accepted by the bundle-growth label." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$status" = 1 ]; then
+            echo "::error::A shipped bundle grew past its budget (see the job summary). Find the import that pulled it in, or add the bundle-growth label to accept it."
+            exit 1
+          elif [ "$status" != 0 ]; then
+            exit "$status"
+          fi
