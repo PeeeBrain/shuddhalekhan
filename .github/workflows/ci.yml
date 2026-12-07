@@ -67,6 +67,9 @@ jobs:
         run: bun install --frozen-lockfile --ignore-scripts
       - name: Check capture and desktop protocol contracts
         run: bun test app/src/main/desktop/__tests__ app/src/main/native/__tests__/linux-input.test.ts app/src/main/__tests__/audio-spool.test.ts app/src/main/__tests__/keyboard.test.ts app/src/renderer/__tests__/audio-capture.test.ts app/src/renderer/__tests__/audio-capture-worklet.test.ts app/src/main/__tests__/managed-local-model.test.ts
+      - name: Install Electron, which the native X11 checks also run inside
+        run: bun x install-electron
+        working-directory: app
       - name: Check native X11 focus, ownership and paste
         run: bun test app/src/main/native/__tests__/x11-target.integration.test.ts app/src/main/desktop/__tests__/x11-shortcuts.integration.test.ts
         env:
