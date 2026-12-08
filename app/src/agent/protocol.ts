@@ -103,6 +103,8 @@ export type ConfigUpdateMessage = {
   agentApiKey?: string;
   computerUseExecutable?: string;
   computerUseCloseRequestId?: string;
+  /** The pinned agent-browser and the agent's own Chrome profile; both or neither. */
+  browserUse?: { executable: string; profileDirectory: string };
 };
 
 export type AgentStartMessage = {
@@ -181,9 +183,11 @@ export function parseElectronMessage(line: string): ElectronToSidecarMessage | n
       return result.success ? result.data : null;
     }
     case 'config:update': {
+      const absolutePath = z.string().max(4096).refine(path => isAbsolute(path) && !path.includes('\0'));
       const fields = z.object({
-        computerUseExecutable: z.string().max(4096).refine(path => isAbsolute(path) && !path.includes('\0')).optional(),
+        computerUseExecutable: absolutePath.optional(),
         computerUseCloseRequestId: z.string().uuid().optional(),
+        browserUse: z.object({ executable: absolutePath, profileDirectory: absolutePath }).optional(),
       }).safeParse(parsed);
       if (!fields.success || (fields.data.computerUseExecutable && fields.data.computerUseCloseRequestId)
         || !parsed.config?.agent) return null;

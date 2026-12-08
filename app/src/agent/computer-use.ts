@@ -53,7 +53,8 @@ const inputs = {
   desktop_clipboard_clear: z.strictObject({}),
 } satisfies Record<ComputerUseToolName, z.ZodType>;
 
-const sessionVariables = new Set([
+/** The desktop session's variables a native helper (and the apps or browser it starts) may inherit; nothing else. */
+export const sessionVariables = new Set([
   'HOME', 'USER', 'LOGNAME', 'PATH', 'LANG', 'DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR',
   'XDG_DATA_HOME', 'XDG_DATA_DIRS',
   'XDG_SESSION_TYPE', 'XDG_CURRENT_DESKTOP', 'DBUS_SESSION_BUS_ADDRESS', 'AT_SPI_BUS_ADDRESS',

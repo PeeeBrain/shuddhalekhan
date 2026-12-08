@@ -4,6 +4,7 @@
 //   bun scripts/cu-bench/bench.ts login      # once: Sign in with ChatGPT for the bench; the session is reused by every worktree
 //   bun scripts/cu-bench/bench.ts run [--task id,id] [--trials 3] [--label baseline] [--model slug] [--reasoning high]
 //                                     [--timeout-min 20]
+//   bun scripts/cu-bench/bench.ts run --suite web [--observation hybrid|text] [...]   # browser use, any OS
 //   bun scripts/cu-bench/bench.ts report .cache/cu-bench/<run>
 //
 // Provider: the installed app's Agent provider (~/.config/Shuddhalekhan), so the bench uses the same model and reasoning
@@ -19,6 +20,9 @@
 // Each run keeps under <run>/<task>.<trial>/:
 // tools.jsonl (every desktop call and the exact result the model saw, for reading only), steps.json (assistant text per step),
 // events.jsonl, sidecar.log and agent-audit.sqlite (token usage, desktop calls and error codes: the report counts from it).
+//
+// The web suite (web-tasks.ts) runs browser use alone, desktop tools off, against a local site on 127.0.0.1:47811, in the
+// agent's own headless Chrome with a fresh profile per trial. It needs no task apps closed and runs on Linux and Windows.
 import { spawn, spawnSync } from 'node:child_process';
 import { Database } from 'bun:sqlite';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,13 +30,17 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
+import { installBrowserUse } from '../../src/main/browser-use';
 import { ChatGptAuth } from '../../src/main/chatgpt-auth';
+import { BROWSER_USE_TOOLS } from '../../src/shared/browser-use';
 import { COMPUTER_USE_TOOLS, COMPUTER_USE_VERSION } from '../../src/shared/computer-use';
 import { createContext, TASK_APPS, tasks, windows, WORK, type Task } from './tasks';
+import { startWebFixture, webTasks, type WebTask } from './web-tasks';
 
 const APP = resolve(import.meta.dir, '../..');
 const STATE = join(homedir(), '.config', 'shuddhalekhan-cu-bench');
-const PROFILE = process.env.CU_BENCH_APP_PROFILE || join(homedir(), '.config', 'Shuddhalekhan');
+const PROFILE = process.env.CU_BENCH_APP_PROFILE
+  || (process.platform === 'win32' ? join(process.env.APPDATA ?? homedir(), 'Shuddhalekhan') : join(homedir(), '.config', 'Shuddhalekhan'));
 const HELPER = join(PROFILE, 'computer-use', `agent-desktop-v${COMPUTER_USE_VERSION}`, 'agent-desktop');
 const CREDENTIALS = join(STATE, 'credentials.json');
 
@@ -49,7 +57,8 @@ function chatGpt() {
     vault, fetch, now: Date.now,
     openBrowser: async url => {
       console.log(`Opening the ChatGPT sign-in page. If no browser opens, visit:\n${url}`);
-      spawn('xdg-open', [url], { stdio: 'ignore', detached: true }).unref();
+      if (process.platform === 'win32') spawn('rundll32', ['url.dll,FileProtocolHandler', url], { stdio: 'ignore', detached: true }).unref();
+      else spawn('xdg-open', [url], { stdio: 'ignore', detached: true }).unref();
     },
     getHostId: () => load()['host-id'],
     setHostId: id => { vault.save('host-id', id); },
@@ -74,7 +83,8 @@ async function accessToken(validForMs: number) {
 /** One bench at a time: runs share the desktop, the work folder and the refresh token, which rotates on use. */
 function lock() {
   // A per-user Linux abstract socket as the lock: the kernel frees it however the bench dies, so no stale lock exists.
-  try { Bun.serve({ unix: `\0cu-bench-${process.getuid?.()}`, fetch: () => new Response('cu-bench') }).unref(); }
+  // ponytail: no lock off Linux; on Windows run one bench at a time by hand.
+  if (process.platform === 'linux') try { Bun.serve({ unix: `\0cu-bench-${process.getuid?.()}`, fetch: () => new Response('cu-bench') }).unref(); }
   catch { fail('Another cu-bench of yours is running.'); }
   // Ctrl-C or kill: stop the agent and close what this run opened before letting go of the lock.
   for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
@@ -89,7 +99,7 @@ function lock() {
 /** The run in progress, for Ctrl-C and kill. */
 let active: { before: Set<number>; owner: string; sidecar?: number } | null = null;
 
-function appConfig(options: { model?: string; reasoning?: string }) {
+function appConfig(options: { model?: string; reasoning?: string; observation?: 'hybrid' | 'text' }) {
   const config = JSON.parse(readFileSync(join(PROFILE, 'shuddhalekhan-config.json'), 'utf8'));
   const provider = { ...config.agent.provider, ...(options.model ? { model: options.model } : {}), ...(options.reasoning ? { reasoning: options.reasoning } : {}) };
   config.agent = {
@@ -100,14 +110,20 @@ function appConfig(options: { model?: string; reasoning?: string }) {
       toolPolicies: Object.fromEntries(COMPUTER_USE_TOOLS.map(({ name, defaultPolicy }) => [name, defaultPolicy === 'disabled' ? 'disabled' : 'alwaysAllow'])),
     },
   };
+  // The web suite: browser use alone, so every call and token is the browser's.
+  if (options.observation) {
+    config.agent.computerUse.enabled = false;
+    config.agent.browserUse = { enabled: true, observation: options.observation, toolPolicies: Object.fromEntries(BROWSER_USE_TOOLS.map(({ name }) => [name, 'alwaysAllow'])) };
+  }
   return config;
 }
 
 type Outcome = { terminal: 'completed' | 'failed' | 'cancelled' | 'timeout' | 'crashed'; response: string; error?: string; toolSummary?: string[] };
 
 /** One sidecar per run: no reply history, no shared helper state. */
-function drive(options: { runDir: string; owner: string; config: unknown; apiKey?: string; instruction: string; timeoutMs: number }): Promise<Outcome> {
-  const { runDir, owner, config, apiKey, instruction, timeoutMs } = options;
+function drive(options: { runDir: string; owner: string; config: unknown; apiKey?: string; instruction: string; timeoutMs: number;
+  browserUse?: { executable: string; profileDirectory: string } }): Promise<Outcome> {
+  const { runDir, owner, config, apiKey, instruction, timeoutMs, browserUse } = options;
   const agentRunId = crypto.randomUUID();
   const child = spawn('bun', [join(APP, 'src', 'agent', 'index.ts')], {
     cwd: APP, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
@@ -152,7 +168,7 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
       if (event.type === 'agent:steps') { writeFileSync(join(runDir, 'steps.json'), JSON.stringify(event.steps, null, 2)); return; }
       appendFileSync(join(runDir, 'events.jsonl'), `${JSON.stringify({ t: Date.now(), ...event })}\n`);
       if (event.type === 'sidecar:ready') {
-        send({ type: 'config:update', config, ...(apiKey ? { agentApiKey: apiKey } : {}), computerUseExecutable: HELPER });
+        send({ type: 'config:update', config, ...(apiKey ? { agentApiKey: apiKey } : {}), ...(browserUse ? { browserUse } : { computerUseExecutable: HELPER }) });
         // Logging and the config write take time too: never start a run once the deadline has passed.
         const start = `${JSON.stringify({ type: 'agent:start', agentRunId, transcript: instruction })}\n`;
         if (performance.now() >= deadline) return finish({ terminal: 'timeout', response: '' });
@@ -197,7 +213,7 @@ function summarize(runDir: string) {
     const db = new Database(dbPath, { readonly: true });
     try {
       // Every desktop call is audited with its error code, so the counts hold even if the trace could not be written.
-      for (const { payload_json } of db.query<{ payload_json: string }, []>("SELECT payload_json FROM agent_audit_events WHERE event_type = 'computer_use_tool_execute'").all()) {
+      for (const { payload_json } of db.query<{ payload_json: string }, []>("SELECT payload_json FROM agent_audit_events WHERE event_type IN ('computer_use_tool_execute', 'browser_use_tool_execute')").all()) {
         const { errorCode } = JSON.parse(payload_json);
         toolCalls++;
         if (errorCode) errors[errorCode] = (errors[errorCode] ?? 0) + 1;
@@ -216,11 +232,6 @@ function summarize(runDir: string) {
 }
 
 async function run(values: Record<string, string | undefined>) {
-  const ids = values.task?.split(',');
-  if (ids && new Set(ids).size !== ids.length) fail('--task names a task twice');
-  const selected = ids ? ids.map(id => tasks.find(task => task.id === id) ?? fail(`unknown task ${id}`))
-    : tasks.filter(task => !task.blocked);
-  for (const task of tasks) if (task.blocked && !selected.includes(task)) console.log(`skip ${task.id}: ${task.blocked}`);
   // setTimeout holds at most 2^31 - 1 ms, about 35791 minutes.
   const whole = (flag: string, fallback: number, max: number) => {
     const value = values[flag] === undefined ? fallback : Number(values[flag]);
@@ -228,6 +239,13 @@ async function run(values: Record<string, string | undefined>) {
   };
   const trials = whole('trials', 3, 100);
   const timeoutMs = whole('timeout-min', 20, 35_000) * 60_000;
+  if (values.suite === 'web') return runWeb(values, trials, timeoutMs);
+  if (values.suite && values.suite !== 'desktop') fail('--suite is desktop or web');
+  const ids = values.task?.split(',');
+  if (ids && new Set(ids).size !== ids.length) fail('--task names a task twice');
+  const selected = ids ? ids.map(id => tasks.find(task => task.id === id) ?? fail(`unknown task ${id}`))
+    : tasks.filter(task => !task.blocked);
+  for (const task of tasks) if (task.blocked && !selected.includes(task)) console.log(`skip ${task.id}: ${task.blocked}`);
   lock();
   if (!existsSync(HELPER)) fail(`agent-desktop ${COMPUTER_USE_VERSION} is not installed at ${HELPER}. Install Computer Use in the app's Settings first.`);
   const config = appConfig({ model: values.model, reasoning: values.reasoning });
@@ -308,6 +326,68 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
 
 type Row = Awaited<ReturnType<typeof runOne>>;
 
+async function runWeb(values: Record<string, string | undefined>, trials: number, timeoutMs: number) {
+  const observation = values.observation ?? 'hybrid';
+  if (observation !== 'hybrid' && observation !== 'text') fail('--observation is hybrid or text');
+  const ids = values.task?.split(',');
+  const selected = ids ? ids.map(id => webTasks.find(task => task.id === id) ?? fail(`unknown web task ${id}`)) : webTasks;
+  lock();
+  const executable = await installBrowserUse(STATE, AbortSignal.timeout(300_000)) ?? fail(`agent-browser has no release for ${process.platform}-${process.arch}.`);
+  const config = appConfig({ model: values.model, reasoning: values.reasoning, observation });
+  const provider = config.agent.provider;
+  const status = provider.kind === 'chatgpt' ? chatGpt().getStatus() : null;
+  if (status && (status.state !== 'signed-in' || !status.planUsage)) fail('Run `bun scripts/cu-bench/bench.ts login` first, and allow plan usage.');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const out = resolve(APP, '..', '.cache', 'cu-bench', `${stamp}-${values.label ?? `web-${observation}`}`);
+  mkdirSync(out, { recursive: true, mode: 0o700 });
+  const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: APP, encoding: 'utf8' }).stdout.trim();
+  writeFileSync(join(out, 'meta.json'), JSON.stringify({
+    label: values.label, suite: 'web', observation, commit, provider: { kind: provider.kind, model: provider.model, reasoning: provider.reasoning },
+    trials, timeoutMs, tasks: selected.map(task => task.id), platform: process.platform, startedAt: new Date().toISOString(),
+  }, null, 2));
+  console.log(`cu-bench web (${observation}): ${selected.length} tasks x ${trials} trials, ${provider.model} (${provider.reasoning}), results in ${out}`);
+  const site = startWebFixture();
+  try {
+    for (let trial = 1; trial <= trials; trial++) {
+      for (const task of selected) {
+        const row = await runWebOne(task, trial, out, config, provider.kind === 'chatgpt', timeoutMs, executable, site);
+        appendFileSync(join(out, 'results.jsonl'), `${JSON.stringify(row)}\n`);
+        console.log(`${row.pass ? 'PASS' : 'FAIL'} ${task.id}#${trial} ${row.terminal} ${row.modelSteps} steps ${row.toolCalls} calls ${Math.round(row.ms / 1000)}s${row.pass ? '' : ` - ${row.detail}`}`);
+      }
+    }
+  } finally { site.stop(); }
+  report(out);
+}
+
+async function runWebOne(task: WebTask, trial: number, out: string, config: ReturnType<typeof appConfig>, chatgpt: boolean, timeoutMs: number,
+  executable: string, site: ReturnType<typeof startWebFixture>): Promise<Row> {
+  const runDir = join(out, `${task.id}.${trial}`);
+  mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  // Fresh cookies and history every trial. Short: the browser helper's socket lives under TMPDIR.
+  const owner = mkdtempSync(join(tmpdir(), 'cub-'));
+  site.reset();
+  const startedAt = Date.now();
+  let outcome: Outcome = { terminal: 'crashed', response: '' };
+  let detail: true | string;
+  try {
+    const apiKey = chatgpt ? await accessToken(timeoutMs + 5 * 60_000) : undefined;
+    outcome = await drive({ runDir, owner, config, apiKey, instruction: task.instruction, timeoutMs, browserUse: { executable, profileDirectory: join(owner, 'profile') } });
+    detail = outcome.terminal === 'completed' ? task.check(site.state, outcome.response) : `agent ${outcome.terminal}${outcome.error ? `: ${outcome.error}` : ''}`;
+  } catch (error) {
+    detail = `harness error: ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    rmSync(owner, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  }
+  let usage: ReturnType<typeof summarize> = { modelSteps: 0, toolCalls: 0, errors: {}, tokens: { input: 0, output: 0, cacheRead: 0 } };
+  try { usage = summarize(runDir); } catch (error) {
+    console.warn(`${task.id}#${trial}: audit log unreadable, counts are zero: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return {
+    task: task.id, trial, pass: detail === true, detail: detail === true ? '' : detail, terminal: outcome.terminal,
+    ms: Date.now() - startedAt, response: outcome.response, toolSummary: outcome.toolSummary ?? [], ...usage,
+  };
+}
+
 function report(dir: string) {
   const results = join(dir, 'results.jsonl');
   const rows: Row[] = (existsSync(results) ? readFileSync(results, 'utf8') : '').split('\n').filter(Boolean).map(line => JSON.parse(line));
@@ -334,6 +414,8 @@ function report(dir: string) {
     `${rows.length} runs, ${byTask.size} tasks. Success ${pct(mean(rates))} (95% CI ${pct(boot[50])}-${pct(boot[1949])}).`,
     k === 0 ? `pass^k: n/a, ${selected.filter(id => !byTask.has(id)).length} of ${selected.length} tasks never ran.` : `pass^${k} (all ${k} trials passed): ${pct(mean(firstK.map(group => group.every(row => row.pass) ? 1 : 0)))}. pass@${k} (at least one passed): ${pct(mean(firstK.map(group => group.some(row => row.pass) ? 1 : 0)))}.`,
     `Median model steps: passes ${median(rows.filter(row => row.pass).map(row => row.modelSteps))}, failures ${median(rows.filter(row => !row.pass).map(row => row.modelSteps))}.`,
+    // The browser variant decision's cost: cached input billed at about a tenth of fresh input.
+    `Median cost tokens per pass (cached input at 10%): ${Math.round(median(rows.filter(row => row.pass).map(row => row.tokens.input - 0.9 * row.tokens.cacheRead + row.tokens.output))).toLocaleString()}.`,
     `Tokens: ${rows.reduce((sum, row) => sum + row.tokens.input, 0).toLocaleString()} in (${rows.reduce((sum, row) => sum + row.tokens.cacheRead, 0).toLocaleString()} cached), ${rows.reduce((sum, row) => sum + row.tokens.output, 0).toLocaleString()} out.`,
     `Terminal states: ${JSON.stringify(Object.fromEntries([...Map.groupBy(rows, row => row.terminal)].map(([state, group]) => [state, group.length])))}`,
     `Tool errors: ${JSON.stringify(errors)}`,
@@ -355,7 +437,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     task: { type: 'string' }, trials: { type: 'string' }, label: { type: 'string' }, model: { type: 'string' },
-    reasoning: { type: 'string' }, 'timeout-min': { type: 'string' },
+    reasoning: { type: 'string' }, 'timeout-min': { type: 'string' }, suite: { type: 'string' }, observation: { type: 'string' },
   },
 });
 const [command, target] = positionals;

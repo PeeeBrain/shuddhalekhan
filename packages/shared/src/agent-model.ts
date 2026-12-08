@@ -30,6 +30,8 @@ export type AgentModelClient = {
   providerOptions: NonNullable<Parameters<typeof streamText>[0]['providerOptions']>;
   cacheMessageOptions?: SystemModelMessage['providerOptions'];
   prepareStep?: (options: { messages: ModelMessage[] }) => { messages: ModelMessage[] };
+  /** The Responses API takes images inside tool results; Chat Completions adapters turn them into base64 text. */
+  toolResultImages?: boolean;
 };
 
 /**
@@ -135,19 +137,19 @@ export function createAgentModel(provider: AgentModelProvider, { apiKey, fetch: 
 
   switch (provider.kind) {
     case 'chatgpt': {
-      return { model: createOpenAI(settings).responses(provider.model),
+      return { model: createOpenAI(settings).responses(provider.model), toolResultImages: true,
         providerOptions: { openai: { ...reasoning, store: false, systemMessageMode: 'developer' } } };
     }
     case 'openai': {
       const client = createOpenAI(settings);
       return provider.apiMode === 'responses'
-        ? { model: client.responses(provider.model), providerOptions: { openai: responses }, ...cache }
+        ? { model: client.responses(provider.model), providerOptions: { openai: responses }, toolResultImages: true, ...cache }
         : { model: client.chat(provider.model), providerOptions: { openai: nativeOptions }, ...cache };
     }
     case 'azure-openai': {
       const client = createAzure(settings);
       return provider.apiMode === 'responses'
-        ? { model: client.responses(provider.model), providerOptions: { azure: responses }, ...cache }
+        ? { model: client.responses(provider.model), providerOptions: { azure: responses }, toolResultImages: true, ...cache }
         : { model: client.chat(provider.model), providerOptions: { openai: nativeOptions }, ...cache };
     }
     case 'openrouter': {

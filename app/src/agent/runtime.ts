@@ -9,6 +9,8 @@ import { providerDiagnostic, redactProviderText } from "./provider-diagnostic";
 import type { AgentMemoryCommitResult, AgentMemoryUpdate, AgentRunContext } from '../shared/agent-context';
 import { COMPUTER_USE_SOURCE_ID } from '../shared/computer-use';
 import { COMPUTER_USE_INSTRUCTIONS } from './computer-use';
+import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
+import { browserUseInstructions } from './browser-use';
 import { createSkillTools } from './skills';
 import { learnAgentMemory } from './memory';
 
@@ -105,8 +107,10 @@ export async function runAgent(
     const toolSummary: string[] = skillNotice ? [skillNotice] : [];
     const loop = await runAgentLoop({
       client,
-      instructions: buildSystemPrompt(config.agent.customInstructions,
-        Object.keys(runTools).some(name => name.startsWith(`${COMPUTER_USE_SOURCE_ID}__`)) ? [COMPUTER_USE_INSTRUCTIONS] : []),
+      instructions: buildSystemPrompt(config.agent.customInstructions, [
+        ...Object.keys(runTools).some(name => name.startsWith(`${COMPUTER_USE_SOURCE_ID}__`)) ? [COMPUTER_USE_INSTRUCTIONS] : [],
+        ...Object.keys(runTools).some(name => name.startsWith(`${BROWSER_USE_SOURCE_ID}__`)) ? [browserUseInstructions(config.agent.browserUse?.observation ?? 'hybrid')] : [],
+      ]),
       messages: [...history, command],
       tools: runTools,
       signal,

@@ -1,4 +1,4 @@
-import { isStepCount, streamText, toolSearch, type LanguageModelUsage, type ModelMessage, type SystemModelMessage, type Tool, type ToolCallPart } from 'ai';
+import { isStepCount, streamText, toolSearch, type FilePart, type LanguageModelUsage, type ModelMessage, type SystemModelMessage, type Tool, type ToolCallPart } from 'ai';
 import { z } from 'zod';
 import type { AgentModelClient } from './agent-model';
 import { humanizeName, parseModelToolName } from './mcp';
@@ -13,6 +13,9 @@ const TOOL_RESULT_CHAR_LIMIT = 100_000;
 // ponytail: counts tool-result characters only (roughly 100k tokens); spoken commands and answers are small. Count tokens if a provider overflows first.
 const CONTEXT_CHAR_BUDGET = 400_000;
 const CLEARED_RESULT = '[Earlier tool result removed to save context. Call the tool again if you still need it.]';
+// What an image costs against the character budget: about its token cost as text (a 1280x720 screenshot is about
+// 1.1k tokens), not its base64 length, which would clear the whole history for one screenshot.
+const IMAGE_CHARS = 4_500;
 const WRAP_UP: ModelMessage = {
   role: 'user',
   content: 'You have reached the maximum number of steps. Do not call tools. Give a concise final response describing what completed and what remains.',
@@ -88,6 +91,20 @@ function createCompactor() {
     const next = messages.map(message => message.role !== 'tool' ? message : { ...message, content: message.content.map(part => {
       if (part.type !== 'tool-result') return part;
       if (cleared.has(part.toolCallId)) return { ...part, output: { type: 'text' as const, value: CLEARED_RESULT } };
+      if (part.output.type === 'content') {
+        // Images stay whole; the text shares the same cap as a text result.
+        let room = TOOL_RESULT_CHAR_LIMIT;
+        let size = 0;
+        const value = part.output.value.map(item => {
+          if (item.type !== 'text') { size += IMAGE_CHARS; return item; }
+          const text = item.text.length <= room ? item.text : `${item.text.slice(0, room)}\n[Tool result truncated: it was ${item.text.length} characters long.]`;
+          room = Math.max(0, room - item.text.length);
+          size += Math.min(text.length, TOOL_RESULT_CHAR_LIMIT);
+          return text === item.text ? item : { ...item, text };
+        });
+        kept.push({ id: part.toolCallId, size });
+        return { ...part, output: { ...part.output, value } };
+      }
       const text = part.output.type === 'text' ? part.output.value : JSON.stringify(part.output);
       kept.push({ id: part.toolCallId, size: Math.min(text.length, TOOL_RESULT_CHAR_LIMIT) });
       return text.length <= TOOL_RESULT_CHAR_LIMIT ? part : { ...part, output: { type: 'text' as const,
@@ -96,14 +113,35 @@ function createCompactor() {
     let total = kept.reduce((sum, result) => sum + result.size, 0);
     if (total <= CONTEXT_CHAR_BUDGET) return next;
     // Always keep the newest result: the model has not read it yet.
+    const before = cleared.size;
     for (const result of kept.slice(0, -1)) {
       if (total <= CONTEXT_CHAR_BUDGET / 2) break;
       cleared.add(result.id);
       total -= result.size;
     }
-    return compact(messages);
+    return cleared.size === before ? next : compact(messages);
   };
   return compact;
+}
+
+/**
+ * For adapters that would send a tool result's image as base64 text (Chat Completions): the result keeps its text and
+ * the image follows in a user message, which every vision model accepts. Deterministic, so the cached prefix holds.
+ */
+function imagesAsUserMessages(messages: ModelMessage[]): ModelMessage[] {
+  return messages.flatMap((message): ModelMessage[] => {
+    if (message.role !== 'tool') return [message];
+    const images: FilePart[] = [];
+    const content = message.content.map(part => {
+      if (part.type !== 'tool-result' || part.output.type !== 'content') return part;
+      const files = part.output.value.flatMap(item => item.type === 'file' && item.mediaType.startsWith('image') ? [item] : []);
+      if (!files.length) return part;
+      images.push(...files.map(file => ({ type: 'file' as const, data: file.data, mediaType: file.mediaType })));
+      const text = part.output.value.flatMap(item => item.type === 'text' ? [item.text] : []).join('\n');
+      return { ...part, output: { type: 'text' as const, value: `${text}\n[The image is in the next message.]` } };
+    });
+    return images.length ? [{ ...message, content }, { role: 'user', content: [{ type: 'text', text: 'Image from the tool result above.' }, ...images] }] : [message];
+  });
 }
 
 /**
@@ -183,7 +221,8 @@ export async function runAgentLoop({ client, instructions, messages: initialMess
       providerOptions: client.providerOptions,
       prepareStep: ({ messages: stepMessages, stepNumber }) => {
         const lastStep = stepsBefore + stepNumber + 1 >= maxSteps;
-        const prepared = compact(lastStep ? [...stepMessages, WRAP_UP] : stepMessages);
+        const compacted = compact(lastStep ? [...stepMessages, WRAP_UP] : stepMessages);
+        const prepared = client.toolResultImages ? compacted : imagesAsUserMessages(compacted);
         return {
           messages: client.prepareStep?.({ messages: prepared }).messages ?? prepared,
           // `none` keeps the tool definitions in the request, so the cached prefix survives the final step.

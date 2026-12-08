@@ -3,6 +3,7 @@ import type { ManagedLocalSelection } from '../shared/managed-local-selection';
 import type { AgentToolApprovalPolicy } from '@shuddhalekhan/shared/mcp';
 import type { AgentMemorySnapshot, AgentSkillDocument, AgentSkillImport, AgentSkillSummary } from '../shared/agent-context';
 import type { DesktopStatus } from '../shared/desktop-status';
+import type { BrowserUseConfig } from '../shared/browser-use';
 import type { ComputerUseConfig, ComputerUseStatus } from '../shared/computer-use';
 import type { AgentProviderKind, TranscriptionProviderId } from '@shuddhalekhan/shared/providers';
 import type { AgentStep } from '@shuddhalekhan/shared/agent-loop';
@@ -682,6 +683,8 @@ export interface AppConfig {
     customInstructions?: string;
     /** Missing means off with default tool policies. */
     computerUse?: ComputerUseConfig;
+    /** Missing means off. Exploratory: set by hand or by cu-bench until Settings has a Browser section. */
+    browserUse?: BrowserUseConfig;
   };
 }
 

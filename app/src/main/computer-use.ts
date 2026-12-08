@@ -30,10 +30,11 @@ const origins = new Set([
 const release = releases[`${process.platform}-${process.arch}`] ?? null;
 const healthSchema = z.object({ ok: z.literal(true), data: z.object({ version: z.literal(COMPUTER_USE_VERSION) }) });
 
-async function download(url: URL, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+/** A GitHub release asset, following redirects only within GitHub's download hosts. */
+export async function download(url: URL, signal: AbortSignal, label = 'Computer Use'): Promise<ReadableStream<Uint8Array>> {
   for (let redirects = 0; redirects < 5; redirects++) {
     if (url.username || url.password || !origins.has(url.origin)) {
-      throw new Error('The Computer Use download redirected to an untrusted address.');
+      throw new Error(`The ${label} download redirected to an untrusted address.`);
     }
     const response = await fetch(url, { signal, redirect: 'manual' });
     const location = response.headers.get('location');
@@ -44,9 +45,9 @@ async function download(url: URL, signal: AbortSignal): Promise<ReadableStream<U
     }
     if (response.status === 200 && response.body) return response.body;
     await response.body?.cancel();
-    throw new Error(`The Computer Use download failed (HTTP ${response.status}).`);
+    throw new Error(`The ${label} download failed (HTTP ${response.status}).`);
   }
-  throw new Error('The Computer Use download redirected too many times.');
+  throw new Error(`The ${label} download redirected too many times.`);
 }
 
 /** Verify and stage one release on the same filesystem as its final directory. */

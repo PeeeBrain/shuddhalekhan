@@ -1,5 +1,7 @@
 import { COMPUTER_USE_SOURCE_ID, COMPUTER_USE_TOOLS, computerUseToolPolicy } from '../shared/computer-use';
 import { createComputerUseRun } from './computer-use';
+import { BROWSER_USE_SOURCE_ID, BROWSER_USE_TOOLS, browserUseToolPolicy } from '../shared/browser-use';
+import { createBrowserUseRun } from './browser-use';
 import { APPROVAL_TIMEOUT_MESSAGE } from '@shuddhalekhan/shared/agent-prompt';
 import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import { createInterface } from 'readline';
@@ -10,7 +12,7 @@ import { testAgentProvider } from './provider-test';
 import { failedProviderTest } from '../shared/agent-provider';
 import type { ModelMessage } from 'ai';
 import type { AppConfig } from '../types/ipc';
-import type { ApprovalDecisionMessage } from './protocol';
+import type { ApprovalDecisionMessage, ConfigUpdateMessage } from './protocol';
 import type { ToolApprovalDecision, ToolApprovalRequest } from './runtime';
 import { AgentAuditStore } from './audit';
 import { McpRegistry } from './mcp-registry';
@@ -27,6 +29,14 @@ let config: AppConfig | null = null;
 let agentApiKey: string | undefined;
 let computerUseExecutable: string | undefined;
 const computerUseRuns = new Set<ReturnType<typeof createComputerUseRun>>();
+let browserUse: ConfigUpdateMessage['browserUse'];
+const browserUseRuns = new Set<ReturnType<typeof createBrowserUseRun>>();
+
+/** The helper's daemon is not in this process group: a close that fails can only be logged; its idle timeout ends Chrome. */
+async function closeBrowserUseRuns(runs = [...browserUseRuns]): Promise<void> {
+  await Promise.all(runs.map(run => run.close().catch((error: unknown) => logSidecar('browser use did not close cleanly', error))
+    .finally(() => browserUseRuns.delete(run))));
+}
 
 async function closeComputerUseRuns(runs = [...computerUseRuns]): Promise<void> {
   await Promise.all(runs.map(run => run.close().then(() => computerUseRuns.delete(run)))).catch((error: unknown) => {
@@ -43,6 +53,7 @@ type AgentExecution = {
   phase: 'running' | 'completed' | 'failed' | 'cancelled';
   /** This execution's helper session; once closed, its calls are refused without asking. */
   native?: { readonly closed: boolean } | null;
+  browser?: { readonly closed: boolean } | null;
 };
 // The audit run id survives replies; this object identifies just one execution.
 let execution: AgentExecution | null = null;
@@ -155,9 +166,18 @@ function handleLine(line: string): void {
       if (!message.config.agent.enabled) lastConversation = null;
       const previousExecutable = computerUseExecutable;
       const previousComputerUse = config?.agent.computerUse;
+      const previousBrowserUse = JSON.stringify(browserUse);
+      const previousBrowserConfig = config?.agent.browserUse;
       config = message.config;
       computerUseExecutable = config.agent.enabled && config.agent.computerUse?.enabled
         ? message.computerUseExecutable : undefined;
+      browserUse = config.agent.enabled && config.agent.browserUse?.enabled ? message.browserUse : undefined;
+      // As for the desktop tools: an action that ran without asking stops once it would have to ask.
+      if (JSON.stringify(browserUse) !== previousBrowserUse || BROWSER_USE_TOOLS.some(({ name }) =>
+        browserUseToolPolicy(previousBrowserConfig, name) === 'alwaysAllow' && browserUseToolPolicy(config?.agent.browserUse, name) !== 'alwaysAllow')) {
+        if (pendingApproval?.serverId === BROWSER_USE_SOURCE_ID) rejectPendingApproval(pendingApproval.execution, 'Browser use is unavailable for this run.');
+        void closeBrowserUseRuns();
+      }
       // An action already running without asking must stop once it would have to ask.
       const lostAlwaysAllow = COMPUTER_USE_TOOLS.some(({ name }) =>
         computerUseToolPolicy(previousComputerUse, name) === 'alwaysAllow'
@@ -237,6 +257,7 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
   const currentConfig = config;
   const currentAgentApiKey = agentApiKey;
   const nativeExecutable = computerUseExecutable;
+  const browserPaths = browserUse;
   if (!currentConfig) {
     writeJsonLine({ type: 'agent:failed', agentRunId, error: 'No config available' });
     run.phase = 'failed';
@@ -256,6 +277,8 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
     // A replacement command must not open its native client while the
     // previous command's cancellation is still stopping a desktop action.
     if (nativeExecutable && computerUseRuns.size > 0) await closeComputerUseRuns();
+    // Chrome opens a profile once: the previous command's browser must be gone before this one starts.
+    if (browserPaths && browserUseRuns.size > 0) await closeBrowserUseRuns();
     if (!ownsExecution(run) || runController.signal.aborted) return;
 
     const reportTool = (serverId: string, name: string) => {
@@ -283,11 +306,27 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
     }) : null;
     if (native) computerUseRuns.add(native);
     run.native = native;
+    const browser = browserPaths && JSON.stringify(browserPaths) === JSON.stringify(browserUse) ? createBrowserUseRun({
+      ...browserPaths,
+      signal: runController.signal,
+      getConfig: () => JSON.stringify(browserUse) === JSON.stringify(browserPaths) ? config?.agent.browserUse : undefined,
+      onToolStarted: name => {
+        // Page content is as private as window content: the audit log and replies treat it the same.
+        run.audit.markComputerUseExecuted();
+        reportTool(BROWSER_USE_SOURCE_ID, name);
+      },
+      onToolFinished: metadata => {
+        run.audit.record('browser_use_tool_execute', metadata);
+        if (browser?.closed) void closeBrowserUseRuns([browser]);
+      },
+    }) : null;
+    if (browser) browserUseRuns.add(browser);
+    run.browser = browser;
 
     try {
       let finalAnswer = '';
       const messages = await runAgent(agentRunId, transcript, currentConfig, {
-        ...toolSnapshot.tools, ...native?.tools,
+        ...toolSnapshot.tools, ...native?.tools, ...browser?.tools,
       }, runController.signal, {
         onStatus: (status) => {
           if (!ownsExecution(run)) return;
@@ -328,17 +367,22 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
       // A newer run may have started while this one finished; only the latest answer can be replied to.
       if (messages && execution === run && run.phase === 'completed' && config?.agent.enabled) {
         const usedComputerUse = run.audit.usedComputerUse || previousConversation?.usedComputerUse === true;
-        lastConversation = {
+        const conversation = lastConversation = {
           agentRunId, provider, usedComputerUse,
-          messages: usedComputerUse ? [
-            { role: 'user', content: transcript }, { role: 'assistant', content: finalAnswer },
-          ] : messages,
+          messages: usedComputerUse ? [{ role: 'user', content: transcript }, { role: 'assistant', content: finalAnswer }] : messages,
         };
+        // A reply such as "open the second one" starts a new browser: it continues from the page this run ended on.
+        // Added once known, and only while no reply has taken this conversation yet.
+        const url = await browser?.currentUrl();
+        if (url && usedComputerUse && lastConversation === conversation) {
+          conversation.messages = [{ role: 'user', content: transcript }, { role: 'assistant', content: `${finalAnswer}\n\n[The agent's browser ended on ${url}]` }];
+        }
       }
     } finally {
       await Promise.all([
         toolSnapshot.close(),
         native && closeComputerUseRuns([native]),
+        browser && closeBrowserUseRuns([browser]),
       ]);
     }
   } catch (err) {
@@ -385,6 +429,10 @@ async function requestToolApproval(run: AgentExecution, request: ToolApprovalReq
   if (request.serverId === COMPUTER_USE_SOURCE_ID && (!computerUseExecutable || run.native?.closed !== false)) {
     releaseQueue();
     return { approved: false, message: 'Computer Use is unavailable for this run.' };
+  }
+  if (request.serverId === BROWSER_USE_SOURCE_ID && (!browserUse || run.browser?.closed !== false)) {
+    releaseQueue();
+    return { approved: false, message: 'Browser use is unavailable for this run.' };
   }
 
   return new Promise<ToolApprovalDecision>((resolve) => {
@@ -484,7 +532,7 @@ async function shutdown(): Promise<void> {
     new Promise<false>((resolve) => setTimeout(resolve, RUN_SETTLE_TIMEOUT_MS, false).unref()),
   ]);
   if (!settled && runningId) auditStore.record(runningId, 'run_interrupted', { reason: 'Agent Mode stopped before the run finished.' });
-  await Promise.all([mcpRegistry.close(), closeComputerUseRuns()]);
+  await Promise.all([mcpRegistry.close(), closeComputerUseRuns(), closeBrowserUseRuns()]);
   auditStore.close();
 }
 
