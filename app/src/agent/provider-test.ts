@@ -69,7 +69,7 @@ export async function testAgentProvider(
         ? { status: 'passed', message: 'The configured model returned streamed text.' }
         : { status: 'failed', message: 'The provider returned no streamed answer.' };
     if (result.streaming.status !== 'passed') return result;
-    if (result.warnings.length) result.streaming = { status: 'inconclusive', message: 'Text streamed, but the SDK reported ignored or unsupported settings. Review the warnings.' };
+    if (result.warnings.length) result.streaming = { status: 'inconclusive', message: 'The model replied, with warnings about some settings. Review the warnings.' };
 
     stage = 'tools';
     let executed = false;
@@ -90,7 +90,7 @@ export async function testAgentProvider(
           ? { status: 'passed', message: 'A harmless tool call executed and the model answered after receiving its result.' }
           : { status: 'failed', message: 'The tool executed, but the model returned no final answer.' };
     if (result.warnings.length && result.tools.status === 'passed') {
-      result.tools = { status: 'inconclusive', message: 'The tool round trip completed with SDK warnings. Review ignored settings before using Agent Mode.' };
+      result.tools = { status: 'inconclusive', message: 'The model called the test tool and replied, with warnings about some settings. Review the warnings before using Agent Mode.' };
     }
   } catch (error) {
     result[stage] = { status: 'failed', message: 'This check did not complete.' };

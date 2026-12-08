@@ -53,7 +53,7 @@ export function ShortcutsSettings(props: SettingsSectionProps) {
     { value: 'default', label: 'System default' },
     ...microphones
       .filter((device) => device.deviceId !== 'default')
-      .map((device) => ({ value: device.deviceId, label: device.label || `Device ${device.deviceId.slice(0, 8)}` })),
+      .map((device, index) => ({ value: device.deviceId, label: device.label || `Microphone ${index + 1}` })),
   ];
   // A chosen microphone that is unplugged still shows, so the select never lies about the saved value.
   if (!microphoneOptions.some((option) => option.value === selectedMicrophone)) {
@@ -134,7 +134,7 @@ export function ShortcutsSettings(props: SettingsSectionProps) {
           />
           <ToggleRow
             title="Keep microphone ready"
-            description="Starts recording instantly and keeps the half second before you press the Dictation shortcut, so your first word is not cut off (WhisperLiveKit's live previews start at the press). That half second is held only in memory and is sent only when you dictate. The microphone stays on between recordings: your system shows it in use, and Bluetooth headsets may stay in lower-quality call audio."
+            description="Starts recording right away and keeps the half second before you press the Dictation shortcut, so your first word is not cut off (when WhisperLiveKit shows live previews, recording starts at the press). That audio stays in memory and is sent only when you dictate. The microphone stays on between recordings: your system shows it in use, and Bluetooth headsets may stay in lower-quality call audio."
             checked={config.warmMicrophone}
             errorId="warm-microphone-error"
             error={persistence.fieldErrors['warm-microphone']}
@@ -259,7 +259,7 @@ function ShortcutRow({
     } catch {
       if (!ownsStart()) return;
       setFlow(IDLE_FLOW);
-      setMessage({ text: 'Could not suspend global shortcuts for capture. Try again.', tone: 'error' });
+      setMessage({ text: 'Could not start recording a new shortcut. Try again.', tone: 'error' });
     }
   };
 
@@ -340,7 +340,7 @@ function ShortcutRow({
           <h3 className="text-sm font-medium">{label}</h3>
           <p className="text-xs leading-5 text-muted-foreground">
             {dormant
-              ? 'Saved but dormant while Agent Mode is disabled.'
+              ? 'Saved. Works once Agent Mode is on.'
               : shortcut.activationMode === 'toggle'
                 ? 'Press once to start and again to stop.'
                 : 'Hold the shortcut to record; release it to stop.'}

@@ -1,6 +1,7 @@
 import { COMPUTER_USE_SOURCE_ID, COMPUTER_USE_TOOLS, computerUseToolPolicy } from '../shared/computer-use';
 import { createComputerUseRun } from './computer-use';
 import { APPROVAL_TIMEOUT_MESSAGE } from '@shuddhalekhan/shared/agent-prompt';
+import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import { createInterface } from 'readline';
 import { randomUUID } from 'crypto';
 import { logSidecar, parseElectronMessage, writeJsonLine } from './protocol';
@@ -259,8 +260,8 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
 
     const reportTool = (serverId: string, name: string) => {
       if (!ownsExecution(run)) return;
-      const status = `Using tool: ${serverId}.${name}`;
-      run.audit.record('status', { status });
+      const status = `Using ${humanizeName(name)}`;
+      run.audit.record('status', { status, tool: `${serverId}.${name}` });
       writeJsonLine({ type: 'agent:status', agentRunId, status });
     };
     const toolSnapshot = mcpRegistry.createRunSnapshot(
@@ -473,7 +474,7 @@ async function shutdown(): Promise<void> {
   const run = execution;
   if (run && ownsExecution(run)) {
     run.controller.abort();
-    rejectPendingApproval(run, 'Agent run was interrupted because the sidecar is shutting down.');
+    rejectPendingApproval(run, 'Agent Mode stopped before you answered.');
   }
   await configUpdateQueue.catch(() => undefined);
   // The aborted run records its own interruption; a tool that ignores the abort must not hold MCP cleanup hostage.
@@ -482,7 +483,7 @@ async function shutdown(): Promise<void> {
     Promise.allSettled(pendingRuns).then(() => true),
     new Promise<false>((resolve) => setTimeout(resolve, RUN_SETTLE_TIMEOUT_MS, false).unref()),
   ]);
-  if (!settled && runningId) auditStore.record(runningId, 'run_interrupted', { reason: 'sidecar_shutdown' });
+  if (!settled && runningId) auditStore.record(runningId, 'run_interrupted', { reason: 'Agent Mode stopped before the run finished.' });
   await Promise.all([mcpRegistry.close(), closeComputerUseRuns()]);
   auditStore.close();
 }

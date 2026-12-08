@@ -45,16 +45,14 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
       <Reveal key={step}>
         {step === 'welcome' ? (
           <Page
-            glyph={<View style={s.mic}><View style={s.micGlyph} /></View>}
-            title="Speak anywhere you type."
+            title="Set up Dictation"
             body="Dictate here or from the Shuddhalekhan keyboard in any app. Your words go to the speech service you choose, or stay on this iPhone."
           >
             <Button label="Continue" kind="primary" wide onPress={() => setStep('microphone')} />
           </Page>
         ) : step === 'microphone' ? (
           <Page
-            glyph={<View style={s.mic}><View style={[s.micGlyph, microphone === 'denied' && { backgroundColor: color.muted }]} /></View>}
-            title={microphone === 'denied' ? 'Microphone is off.' : 'Allow the microphone.'}
+            title={microphone === 'denied' ? 'Microphone access is off' : 'Microphone'}
             body={microphone === 'denied'
               ? 'Turn on Microphone for Shuddhalekhan in iOS Settings. You can do this later too.'
               : 'Shuddhalekhan listens only while you record or keep a keyboard session open, and iOS shows the microphone indicator whenever it does.'}
@@ -92,8 +90,7 @@ function ModelStep({ app, microphoneOff, onDownload, onDone }: { app: App; micro
 
   return (
     <Page
-      glyph={<View style={s.mic}><View style={[s.micGlyph, { backgroundColor: ready ? color.green : model.kind === 'ready' ? color.muted : color.blue }]} /></View>}
-      title={ready ? 'Ready when you are.' : model.kind === 'ready' ? 'Microphone is off.' : 'Transcribe on this iPhone.'}
+      title={ready ? 'Setup complete' : model.kind === 'ready' ? 'Microphone access is off' : 'On-device speech recognition'}
       body={detail}
     >
       {fraction !== null ? (
@@ -113,12 +110,11 @@ function ModelStep({ app, microphoneOff, onDownload, onDone }: { app: App; micro
   );
 }
 
-function Page({ glyph, title, body, children }: { glyph: ReactNode; title: string; body: string; children: ReactNode }) {
+function Page({ title, body, children }: { title: string; body: string; children: ReactNode }) {
   // Scrolls only when large text sizes outgrow the screen.
   return (
     <ScrollView contentContainerStyle={s.page} alwaysBounceVertical={false}>
       <View style={s.copy}>
-        {glyph}
         <Text style={type.largeTitle} accessibilityRole="header">{title}</Text>
         <Text style={[type.body, { color: color.muted }]}>{body}</Text>
       </View>
@@ -144,6 +140,4 @@ const s = StyleSheet.create({
   page: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 12, justifyContent: 'space-between' },
   copy: { flex: 1, justifyContent: 'center', gap: 14 },
   actions: { gap: 10 },
-  mic: { width: 72, height: 72, borderRadius: 36, borderWidth: 2, borderColor: color.blue, backgroundColor: color.card, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
-  micGlyph: { width: 22, height: 32, borderRadius: 11, backgroundColor: color.blue },
 });

@@ -286,6 +286,8 @@ describe('audit history model', () => {
   it('matches prompt or tool text case-insensitively and narrows by status', () => {
     expect(filterAuditRuns(runs, 'INBOX', 'all').map((r) => r.agentRunId)).toEqual(['a']);
     expect(filterAuditRuns(runs, 'search_threads', 'all').map((r) => r.agentRunId)).toEqual(['a']);
+    // The run list shows "Search threads", so that is what people type.
+    expect(filterAuditRuns(runs, 'Search threads', 'all').map((r) => r.agentRunId)).toEqual(['a']);
     expect(filterAuditRuns(runs, '', 'failed').map((r) => r.agentRunId)).toEqual(['b']);
     expect(filterAuditRuns(runs, 'inbox', 'failed')).toEqual([]);
   });

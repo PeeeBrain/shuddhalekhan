@@ -105,8 +105,8 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
               <Nav value="shortcuts" title="Shortcuts & Controls" icon="bolt" />
             </Section>
             <RecordingSounds unavailable={app.keyboardSession.active || app.keyboardSession.starting || app.phase !== 'idle'} />
-            <Section footer={<Text>One spoken command, one run. No chat history.</Text>}>
-              <Nav value="agent" title="Agent Mode" icon="sparkles" detail={draft.agentEnabled ? 'On' : 'Off'} />
+            <Section footer={<Text>Speak a command to an agent. To reply, record in the app while its answer is on screen.</Text>}>
+              <Nav value="agent" title="Agent Mode" icon="text.bubble" detail={draft.agentEnabled ? 'On' : 'Off'} />
             </Section>
             {draft.agentEnabled ? (
               <Section title="MCP servers" footer={<Text>{`HTTP servers only. ${LAN}`}</Text>}>
@@ -320,8 +320,9 @@ const remoteLanguages = [{ value: '', label: 'Auto-detect' }, ...speechLanguages
 const sarvamModes: Record<(typeof SARVAM_MODES)[number], string> = { transcribe: 'Transcribe', verbatim: 'Verbatim' };
 const scriptLabels: Record<TranscriptScript, string> = { native: 'Native script', roman: 'Roman', codemix: 'Code-mixed' };
 const transcriptionAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'header', label: 'Custom header' }];
-const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'api-key', label: 'api-key header' }];
-const reasoning = ['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'].map(value => ({ value, label: value === 'default' ? 'Provider default' : value }));
+const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'api-key', label: 'API key header' }];
+const reasoning = Object.entries({ default: 'Provider default', none: 'None', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' })
+  .map(([value, label]) => ({ value, label }));
 
 // Per-provider fields: only what the selected provider's request uses.
 function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; set: Set; setDraft: Update }) {
@@ -374,7 +375,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
         {provider === 'nvidia-speech-nim' ? (
           <>
             <Toggle label="Automatic Language" isOn={draft.nimAutoLanguage} onIsOnChange={v => set('nimAutoLanguage', v)} />
-            <Toggle label="Send Dictionary as Prompt" isOn={draft.nimDictionary} onIsOnChange={v => set('nimDictionary', v)} />
+            <Toggle label="Send Dictionary as Speech Hints" isOn={draft.nimDictionary} onIsOnChange={v => set('nimDictionary', v)} />
           </>
         ) : null}
       </Section>

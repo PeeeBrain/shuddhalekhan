@@ -88,7 +88,7 @@ export function useMobileApp() {
     const nativeRecorder: Recorder = {
       playCue: async (cue, signal) => { await playRecordingCue(cue, signal); },
       async requestPermission() {
-        if (Platform.OS !== 'ios') throw new Error('This build currently supports iOS recording.');
+        if (Platform.OS !== 'ios') throw new Error('Recording works only on iOS.');
         try { return (await AudioModule.requestRecordingPermissionsAsync()).granted; }
         catch { throw new Error('Could not request microphone access. Check iOS permissions.'); }
       },

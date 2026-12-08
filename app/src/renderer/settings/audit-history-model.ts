@@ -1,3 +1,4 @@
+import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import type { AuditRunSummary } from '../../types/ipc';
 
 export type StatusFilter = 'all' | AuditRunSummary['status'];
@@ -12,11 +13,16 @@ export const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
 ];
 
 /** Case-insensitive match over the prompt, response, error and tool names. */
+/** `mail.send_message` -> "Send message", as the run list shows it. */
+export function toolLabel(tool: string): string {
+  return humanizeName(tool.split('.').pop() ?? tool);
+}
+
 export function filterAuditRuns(runs: AuditRunSummary[], query: string, status: StatusFilter): AuditRunSummary[] {
   const needle = query.trim().toLowerCase();
   return runs.filter((run) =>
     (status === 'all' || run.status === status)
-    && (!needle || [run.transcript, run.response ?? '', run.error ?? '', ...run.tools]
+    && (!needle || [run.transcript, run.response ?? '', run.error ?? '', ...run.tools, ...run.tools.map(toolLabel)]
       .some((text) => text.toLowerCase().includes(needle))));
 }
 

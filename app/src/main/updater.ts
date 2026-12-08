@@ -102,7 +102,7 @@ export function setupUpdater(
       state: 'latest',
       currentVersion: app.getVersion(),
       latestVersion: info.version,
-      message: `You're on the latest version: Shuddhalekhan v${app.getVersion()}.`,
+      message: "You're on the latest version.",
       checkedAt: now(),
     });
   });
@@ -275,7 +275,7 @@ async function showManualCheckResult(status: UpdateStatus): Promise<void> {
     await dialog.showMessageBox({
       type: 'info',
       title: 'No Updates Available',
-      message: `You're on the latest version: Shuddhalekhan v${status.currentVersion}.`,
+      message: "You're on the latest version.",
       buttons: ['OK'],
     });
   } else if (status.state === 'downloaded') {

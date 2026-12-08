@@ -118,7 +118,6 @@ export function CommandPalette({ settingsIpc, onClose, onNavigate, onOpenRun }: 
             >
               {item.kind === 'run' ? <History aria-hidden="true" className="size-3.5 shrink-0" /> : null}
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              <span className="shrink-0 text-[11px] text-muted-foreground">{item.kind === 'run' ? 'Agent run' : 'Section'}</span>
               {index === current ? <CornerDownLeft aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" /> : null}
             </div>
           ))}

@@ -52,8 +52,8 @@ function normalizeFinalResponse(
   });
 
   return hadToolActivity
-    ? "The agent completed tool work but returned no final text."
-    : "The agent completed, but returned an empty response.";
+    ? "The agent didn't provide an answer. Check Agent History before trying again."
+    : "The agent didn't provide an answer.";
 }
 
 /**
@@ -134,7 +134,7 @@ export async function runAgent(
       },
     });
     if (loop.stepLimitReached) {
-      toolSummary.push("Max step guardrail reached");
+      toolSummary.push("The agent reached its step limit.");
       callbacks.onAudit?.("max_step_guardrail", { stepCount: AGENT_MAX_STEPS });
     }
     const finalResponse = normalizeFinalResponse(

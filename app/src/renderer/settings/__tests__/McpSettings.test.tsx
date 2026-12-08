@@ -196,7 +196,7 @@ describe('McpSettings tool policy collapse', () => {
     renderSettings([server]);
 
     expect(screen.queryByRole('combobox', { name: 'Approval policy for tool-a' })).toBeNull();
-    const toggle = screen.getByRole('button', { name: /^tools/i });
+    const toggle = screen.getByRole('button', { name: /^\d+ tools?$/i });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(toggle);

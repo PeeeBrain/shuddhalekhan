@@ -170,7 +170,7 @@ export class AgentSidecarManager {
     }));
     this.ensureGeneration();
     if (!this.generation) return Promise.resolve(failedProviderTest({
-      kind: 'provider', message: 'The Agent sidecar could not start.', action: 'Check runtime availability and try again.',
+      kind: 'provider', message: 'Couldn\'t start the model test.', action: 'Restart Shuddhalekhan and try again.',
     }));
     const requestId = randomUUID();
     return new Promise(resolve => {
@@ -313,7 +313,7 @@ export class AgentSidecarManager {
     if (generation.state.kind === 'stopping') generation.state.finish();
     generation.state = { kind: 'stopped' };
     if (this.generation === generation) {
-      this.finishProviderTest(failedProviderTest({ kind: 'provider', message: 'The Agent sidecar stopped during the model test.', action: 'Retry the model test.' }));
+      this.finishProviderTest(failedProviderTest({ kind: 'provider', message: 'The Agent runtime stopped during the model test.', action: 'Retry the model test.' }));
       this.computerUseClose?.finish(true);
       this.generation = null;
       this.process?.stop();

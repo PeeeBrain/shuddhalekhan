@@ -299,7 +299,7 @@ export async function checkTranscriptionReadiness(
     return {
       providerId: provider,
       state: error ? 'unavailable' as const : 'ready' as const,
-      message: error ?? 'Settings are complete. Provider connectivity has not been checked.',
+      message: error ?? 'Settings are complete. The connection hasn\'t been tested.',
       checkedAt: new Date().toISOString(),
     };
   }
@@ -307,7 +307,7 @@ export async function checkTranscriptionReadiness(
   const checking = {
     providerId: provider,
     state: 'checking' as const,
-    message: 'Checking WhisperLiveKit health and PCM WebSocket readiness...',
+    message: 'Checking WhisperLiveKit…',
     checkedAt: null,
   };
   onReadiness(checking);

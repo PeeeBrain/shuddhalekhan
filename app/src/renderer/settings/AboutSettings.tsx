@@ -14,7 +14,7 @@ export function AboutSettings({
   onUpdateStatusChange,
 }: SettingsSectionProps) {
   const [checkFailed, setCheckFailed] = useState(false);
-  const statusText = updateStatus?.message ?? 'Update status unavailable';
+  const statusText = updateStatus?.message ?? 'Unknown';
   const availableReleaseNotes =
     updateStatus?.state === 'available' ||
     updateStatus?.state === 'downloading' ||
@@ -30,10 +30,7 @@ export function AboutSettings({
 
   return (
     <div className="space-y-8">
-      <SectionHeader
-        title="About"
-        description="A local voice interface for dictation and one-off agent commands."
-      />
+      <SectionHeader title="About" />
       <SettingsCard>
           <ReadOnlyRow label="Version" value={appInfo?.version ?? 'Unknown'} />
           <ReadOnlyRow label="Update status" value={statusText} />

@@ -180,7 +180,7 @@ final class AgentActivityManager {
         task.updateTitle(current.phase == .completed ? "Agent finished" : "Agent stopped", subtitle: current.answerPreview ?? current.status)
       } else {
         let stage = current.status.hasPrefix("Connecting to ") ? "Connecting to tools…"
-          : current.status.hasPrefix("Running ") ? "Running an approved tool…" : "Waiting for the agent…"
+          : current.status.hasPrefix("Using ") ? "Using a tool…" : "Waiting for the agent…"
         task.updateTitle("Agent working", subtitle: stage)
       }
     }

@@ -109,7 +109,7 @@ async function googleAccessToken({ settings, signal, fetch, signGoogleJwt }: {
   settings: MobileSettings; signal: AbortSignal; fetch: Fetch; signGoogleJwt?: SignGoogleJwt;
 }): Promise<string> {
   if (!settings.googleServiceAccount) throw new Error('Paste your Google service-account JSON in Settings.');
-  if (!signGoogleJwt) throw new Error('Google service accounts require the updated native app build.');
+  if (!signGoogleJwt) throw new Error('Install the updated app to use a Google service account.');
   let raw: unknown;
   try { raw = JSON.parse(settings.googleServiceAccount); } catch { /* Reported below without echoing the secret. */ }
   const parsed = googleServiceAccountSchema.safeParse(raw);

@@ -166,7 +166,7 @@ export class MobileController {
       let transcript: string;
       const onDevice = operation.localOnly || this.state.settings.transcriptionSource === 'on-device';
       if (onDevice) {
-        if (!this.ports.transcribeOnDevice) throw new Error('On-device Parakeet is unavailable in this build.');
+        if (!this.ports.transcribeOnDevice) throw new Error('Install the updated app to use on-device Parakeet.');
         transcript = validateTranscript((await this.ports.transcribeOnDevice(active.signal, this.state.settings.language)).trim(), true);
       } else {
         transcript = await transcribe({ audio, settings: this.state.settings, fetch: this.ports.fetch, signal: active.signal, signGoogleJwt: this.ports.signGoogleJwt });
@@ -261,7 +261,7 @@ export class MobileController {
       if (this.keyboardRun) throw new Error('The agent could not start. Open Shuddhalekhan and try again.');
       this.update({ activityNotice: 'Live Activity unavailable. Keep Shuddhalekhan open to finish this run.' });
     }
-    if (this.keyboardRun && !this.activityStarted) throw new Error('Agent Mode requires the updated native app build.');
+    if (this.keyboardRun && !this.activityStarted) throw new Error('Install the updated app to use Agent Mode from the keyboard.');
     this.update({ runId });
     active.signal.throwIfAborted();
     if (this.backgrounded) await this.enterBackground();
@@ -280,7 +280,7 @@ export class MobileController {
       approve: async approval => {
         active.signal.throwIfAborted();
         const pending = { ...approval, runId, approvalId: `${runId}-${++this.sequence}` };
-        const activityUpdate = { runId, phase: 'awaitingApproval', status: 'Approval needed. Open Shuddhalekhan to review.', approvalId: pending.approvalId,
+        const activityUpdate = { runId, phase: 'awaitingApproval', status: '', approvalId: pending.approvalId,
           approvalTitle: `${approval.toolName} · ${approval.serverName}`, completedSteps: this.completedSteps } satisfies AgentActivityUpdate;
         let approvalNotified = false;
         // Commit the native wait before exposing approval, independently of queued display updates.
@@ -433,10 +433,10 @@ export class MobileController {
     if (this.operation !== operation) return;
     if (this.state.intent === 'agent' && this.state.runId) {
       const base = { runId: this.state.runId, completedSteps: this.completedSteps };
-      await this.publish(this.interrupted ? { ...base, phase: 'interrupted', status: 'Run interrupted. Tools already started may still finish.' }
-        : active.signal.aborted ? { ...base, phase: 'cancelled', status: 'Run cancelled. Tools already started may still finish.' }
-        : error ? { ...base, phase: 'failed', status: 'Agent could not finish. Open Shuddhalekhan for details.' }
-        : { ...base, phase: 'completed', status: 'Answer ready.', response: this.state.response.slice(0, 200_000) });
+      await this.publish(this.interrupted ? { ...base, phase: 'interrupted', status: 'Tools already started may still finish.' }
+        : active.signal.aborted ? { ...base, phase: 'cancelled', status: 'Tools already started may still finish.' }
+        : error ? { ...base, phase: 'failed', status: 'Open Shuddhalekhan for details.' }
+        : { ...base, phase: 'completed', status: '', response: this.state.response.slice(0, 200_000) });
     }
     this.operation = null;
     this.keyboardRun = false;

@@ -6,7 +6,7 @@ import { buttonStyle, controlSize, disabled as off, frame, labelStyle, tint } fr
 
 export const ReducedMotionContext = createContext(true);
 
-// Lampblack & Cinnabar tokens, shared with app/src/renderer/index.css. Blue = Dictation/interaction, Vermilion = Agent Mode only.
+// Shared with app/src/renderer/index.css. Blue = Dictation/interaction, Vermilion = Agent Mode only.
 export const color = {
   blue: '#719ed6',
   vermilion: '#e08652',
@@ -21,7 +21,7 @@ export const color = {
   red: '#d1616a',
   green: '#5eba8f',
   ochre: '#daa64e',
-  agentCard: '#211a15', // ~7% Vermilion mixed into Soot Card
+  agentCard: '#211a15', // ~7% vermilion mixed into card
   agentBorder: 'rgba(224,134,82,0.4)',
 };
 

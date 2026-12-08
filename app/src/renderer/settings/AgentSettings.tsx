@@ -200,15 +200,15 @@ export function AgentSettings({ config, persistence, settingsIpc }: SettingsSect
     issues.find((issue) => issue.field === field)?.message;
 
   const testBlockedReason = !agent.enabled
-    ? 'Turn on Agent Mode to test the model. Local checks run while it is off.'
+    ? 'Turn on Agent Mode to test the model.'
     : !currentValidation
       ? 'Checking settings…'
       : !currentValidation.value
         ? 'Could not check these settings.'
         : issues.length > 0
-          ? 'Fix the settings issues before testing.'
+          ? 'Fix the issues above first.'
           : credentials === 'missing'
-            ? isChatGpt ? 'Sign in with ChatGPT before testing.' : 'Add an API key before testing.'
+            ? isChatGpt ? 'Sign in with ChatGPT first.' : 'Add an API key first.'
             : null;
 
   const updateAgent = (next: AppConfig['agent']) =>
@@ -391,7 +391,7 @@ export function AgentSettings({ config, persistence, settingsIpc }: SettingsSect
               {agentProviderSupportsCacheBreakpoints(provider.kind) ? (
                 <ToggleRow
                   title="Use cache breakpoints"
-                  description="Automatic prompt caching applies either way. Only turn this on if your model supports cache breakpoints (GPT-5.6 or newer); on Azure, Standard pay-as-you-go deployments only. Older models and PTU deployments reject them, so run Test model after turning it on. Cache writes may cost extra."
+                  description="For GPT-5.6 or newer (on Azure, Standard pay-as-you-go deployments only). Other models reject requests with this on, so test the model after turning it on. Cache writes may cost extra. Supported models cache automatically even when this is off."
                   checked={provider.cacheBreakpoints}
                   errorId={cacheBreakpointsErrorId}
                   error={fieldErrors[FIELD_ID_CACHE_BREAKPOINTS]}
@@ -411,7 +411,7 @@ export function AgentSettings({ config, persistence, settingsIpc }: SettingsSect
               options={[
                 { value: 'none', label: 'None' },
                 { value: 'bearer', label: 'Bearer token' },
-                { value: 'api-key', label: 'api-key header' },
+                { value: 'api-key', label: 'API key header' },
               ]}
               errorId={authErrorId}
               error={fieldErrors[FIELD_ID_AUTH] ?? issueFor('auth')}
@@ -495,20 +495,20 @@ export function AgentSettings({ config, persistence, settingsIpc }: SettingsSect
         <SettingsPanel>
           <SettingsPanelHeader
             title="Check"
-            description={`Testing sends a short synthetic prompt and a built-in test tool, which ${isChatGpt ? 'counts toward your ChatGPT plan usage' : 'your provider may bill'}. Your MCP tools never run, and no voice or personal data is sent.`}
+            description={`Testing sends a short test prompt and a test tool, which ${isChatGpt ? 'counts toward your ChatGPT plan usage' : 'your provider may bill'}. Your MCP tools never run, and no voice or personal data is sent.`}
           />
           <SettingsCard>
             <div className="space-y-3 py-3.5">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <Tag tone={issues.length > 0 ? 'warning' : 'neutral'}>
-                  {!currentValidation
-                    ? 'Checking settings…'
-                    : issues.length > 0
-                      ? `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'} to fix`
-                      : currentValidation.value
-                        ? 'Settings look complete'
+                {!currentValidation || !currentValidation.value || issues.length > 0 ? (
+                  <Tag tone={issues.length > 0 ? 'warning' : 'neutral'}>
+                    {!currentValidation
+                      ? 'Checking settings…'
+                      : issues.length > 0
+                        ? `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'} to fix`
                         : 'Could not check settings'}
-                </Tag>
+                  </Tag>
+                ) : null}
                 {credentials === 'missing' ? (
                   <Tag tone="warning">
                     {isChatGpt
@@ -517,10 +517,6 @@ export function AgentSettings({ config, persistence, settingsIpc }: SettingsSect
                         ? 'No saved API key'
                         : `${provider.apiKeyEnvVar || 'The environment variable'} is not set`}
                   </Tag>
-                ) : credentials === 'available' ? (
-                  <Tag>{isChatGpt ? 'ChatGPT plan connected' : 'API key found'}</Tag>
-                ) : credentials === 'not-required' ? (
-                  <Tag>No API key needed</Tag>
                 ) : null}
               </div>
               {issues.length > 0 ? (
@@ -661,9 +657,7 @@ function ChatGptAccountPanel({ account }: { account: ReturnType<typeof useChatGp
             <p className="text-xs leading-5 text-muted-foreground">
               Sign in opens your browser. Shuddhalekhan never sees your ChatGPT password.
             </p>
-          ) : status.planUsage ? (
-            <Tag tone="success">Agent Mode uses your ChatGPT plan</Tag>
-          ) : (
+          ) : status.planUsage ? null : (
             <p className="text-xs leading-5 text-warning">
               You did not allow Shuddhalekhan to use your ChatGPT plan. Continue with ChatGPT and allow it to use Agent Mode.
             </p>

@@ -227,7 +227,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
     },
     model,
     // Agent Mode is optional; only shown when the user turned it on.
-    ...(app.settings.agentEnabled ? [{ title: 'Agent', ...(agentReady ? { status: 'Ready', state: 'ok' } : { status: 'Needs setup', state: 'problem' }) } satisfies Check] : []),
+    ...(app.settings.agentEnabled ? [{ title: 'Agent', ...(agentReady ? { status: 'Configured', state: 'ok' } : { status: 'Needs setup', state: 'problem' }) } satisfies Check] : []),
   ];
   const canInstall = model.state === 'problem' && (app.localModel.kind === 'missing' || app.localModel.kind === 'error') && isParakeetLanguage(app.settings.language);
   const canStart = model.state === 'ok' && app.phase === 'idle' && !session.starting;

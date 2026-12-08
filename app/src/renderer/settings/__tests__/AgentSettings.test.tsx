@@ -255,7 +255,7 @@ describe('AgentSettings provider checks', () => {
 
     expect(await screen.findAllByText('Enter the model identifier.')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Test model' })).toBeDisabled();
-    expect(screen.getByText('Fix the settings issues before testing.')).toBeInTheDocument();
+    expect(screen.getByText('Fix the issues above first.')).toBeInTheDocument();
   });
 
   it('reports a missing credential without testing and explains Agent Mode being off', async () => {
@@ -277,7 +277,7 @@ describe('AgentSettings provider checks', () => {
     await act(async () => first.resolve({ issues: [{ field: 'model', message: 'Stale issue' }], credentials: 'available' }));
 
     expect(screen.queryByText('Stale issue')).not.toBeInTheDocument();
-    expect(screen.getByText('Settings look complete')).toBeInTheDocument();
+    expect(screen.queryByText(/issue to fix/)).not.toBeInTheDocument();
   });
 
   it('runs an explicit test and shows separate streaming and tool results', async () => {

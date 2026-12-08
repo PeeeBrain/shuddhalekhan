@@ -169,7 +169,7 @@ describe('RuntimeShellSurface agent cards', () => {
 
     showCard({ kind: 'agent-completed', agentRunId: 'run-1', response: 'Found it.', toolSummary: [], steps, revision: 2 });
     expect(screen.queryByText('Let me search.')).toBeNull();
-    await user.click(screen.getByRole('button', { name: '1 step · web_search' }));
+    await user.click(screen.getByRole('button', { name: '1 step · Web search' }));
     expect(screen.getByText('Let me search.')).toBeTruthy();
   });
 
@@ -189,7 +189,7 @@ describe('RuntimeShellSurface agent cards', () => {
       expiresAt: new Date(Date.now() + 30000).toISOString(),
     });
 
-    await screen.findByText('mail:send_message');
+    await screen.findByText('Send message');
     await user.click(await screen.findByRole('button', { name: 'Deny' }));
 
     expect(invoke).toHaveBeenCalledWith(
@@ -199,6 +199,28 @@ describe('RuntimeShellSurface agent cards', () => {
       'denied',
       undefined,
     );
+  });
+
+  // Approving must not hide which argument is which: two keys that humanize alike keep their exact names.
+  it('keeps colliding argument names distinct and shows empty values', async () => {
+    mockElectronAPI();
+    render(<RuntimeShellSurface />);
+
+    showCard({
+      kind: 'agent-approval',
+      agentRunId: 'run-1',
+      approvalId: 'approval-args',
+      serverId: 'mail',
+      toolName: 'send_message',
+      modelToolName: 'mail__send_message',
+      arguments: { send_to: 'a@example.com', sendTo: 'b@example.com', note: '' },
+      expiresAt: new Date(Date.now() + 30000).toISOString(),
+    });
+
+    expect(await screen.findByText('send_to')).toBeInTheDocument();
+    expect(screen.getByText('sendTo')).toBeInTheDocument();
+    expect(screen.getByText('Note')).toBeInTheDocument();
+    expect(screen.getByText('(empty)')).toBeInTheDocument();
   });
 
   it('maps card shortcuts to decisions but leaves the denial note typeable', async () => {
@@ -285,7 +307,7 @@ describe('RuntimeShellSurface agent cards', () => {
     await user.click(await screen.findByRole('button', { name: 'Deny' }));
 
     expect(await screen.findByRole('button', { name: 'Deny' })).toBeEnabled();
-    expect(screen.queryByText('Feedback sent. Continuing…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sending…')).not.toBeInTheDocument();
   });
 
   it('keeps denial feedback drafts across preemption round-trips', async () => {
@@ -337,7 +359,7 @@ describe('RuntimeShellSurface agent cards', () => {
 describe('RuntimeShellSurface streaming preview', () => {
   afterEach(cleanup);
 
-  it('labels the preview provisional and shows the tentative tail once after committed words', () => {
+  it('shows the tentative tail once after committed words', () => {
     mockElectronAPI();
     render(<RuntimeShellSurface />);
 

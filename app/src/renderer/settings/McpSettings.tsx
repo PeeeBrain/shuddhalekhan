@@ -107,7 +107,7 @@ export function McpSettings({
             <McpServerForm server={draft} onChange={setDraft} />
             <div className="flex flex-wrap justify-end gap-2 border-t border-border/50 pt-4">
               <Button type="button" variant="ghost" size="sm" onClick={closeForm}>
-                {editingServerId ? 'Cancel Edit' : 'Cancel'}
+                {editingServerId ? 'Cancel' : 'Cancel'}
               </Button>
               <Button type="button" size="sm" onClick={saveDraft}>
                 {editingServerId ? 'Save Changes' : 'Save Server'}
@@ -118,17 +118,10 @@ export function McpSettings({
       ) : null}
 
       <section aria-labelledby="configured-mcp-heading" className="settings-panel">
-        <div className="flex items-baseline justify-between gap-4 px-1">
-          <h3 id="configured-mcp-heading" className="text-[13px] font-medium text-muted-foreground">Configured servers</h3>
-          <p className="text-xs text-muted-foreground">
-            {servers.length === 0 ? 'None yet' : `${servers.length} configured`}
-          </p>
-        </div>
-        {servers.length === 0 ? (
-          <SettingsCard className="py-8 text-center text-sm text-muted-foreground">
-            No servers yet. Add one to give Agent Mode tools.
-          </SettingsCard>
-        ) : (
+        <h3 id="configured-mcp-heading" className="px-1 text-[13px] font-medium text-muted-foreground">
+          {servers.length === 1 ? '1 server' : `${servers.length || 'No'} servers`}
+        </h3>
+        {servers.length === 0 ? null : (
           <div className="space-y-3">
             {servers.map((server) => (
               <ConfiguredMcpServer
@@ -197,7 +190,6 @@ function McpServerForm({
           value={server.displayName}
           onChange={(event) => onChange({ ...server, displayName: event.target.value })}
         />
-        <p className="text-xs text-muted-foreground">Use a name you will recognize when the agent connects.</p>
       </div>
 
       <div className="settings-panel-muted flex items-center justify-between gap-4">
@@ -351,6 +343,13 @@ function McpServerForm({
   );
 }
 
+const MCP_STATUS_LABEL: Record<McpServerRuntimeStatus['status'], string> = {
+  connected: 'Connected',
+  connecting: 'Connecting',
+  disconnected: 'Disconnected',
+  failed: 'Failed',
+};
+
 function ConfiguredMcpServer({
   server,
   status,
@@ -368,7 +367,7 @@ function ConfiguredMcpServer({
   onTest: () => Promise<void>;
   onPolicyChange: (server: McpServerConfig) => void;
 }) {
-  const statusLabel = !server.enabled ? 'disabled' : status?.status ?? 'not tested';
+  const statusLabel = !server.enabled ? 'Off' : status ? MCP_STATUS_LABEL[status.status] : null;
   const statusTone: TagTone = !server.enabled || !status
     ? 'neutral'
     : status.status === 'connected'
@@ -383,9 +382,9 @@ function ConfiguredMcpServer({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <p className="break-words text-sm font-medium">{server.displayName || 'Unnamed MCP Server'}</p>
-            <Tag tone={statusTone} className="capitalize">{statusLabel}</Tag>
+            {statusLabel ? <Tag tone={statusTone}>{statusLabel}</Tag> : null}
           </div>
-          <p className="mt-0.5 break-words font-mono text-xs text-muted-foreground">{formatTransport(server)}</p>
+          <p className="mt-0.5 break-words text-xs text-muted-foreground">{formatTransport(server)}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Button
@@ -450,7 +449,7 @@ function ToolPolicyEditor({
         className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="text-xs font-medium">
-          Tools · {server.discoveredTools.length}
+          {server.discoveredTools.length === 1 ? '1 tool' : `${server.discoveredTools.length} tools`}
         </span>
         <ChevronDown aria-hidden="true" className={`size-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
