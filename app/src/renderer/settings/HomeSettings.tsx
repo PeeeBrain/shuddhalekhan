@@ -32,7 +32,7 @@ const READINESS_LABEL: Record<TranscriptionReadiness['state'], string> = {
 
 /** Landing section: is everything ready, how do I start, what happened lately. */
 export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onOpenRun }: HomeSettingsProps) {
-  const [readiness, setReadiness] = useState<TranscriptionReadiness | null>(null);
+  const [lastReadiness, setReadiness] = useState<TranscriptionReadiness | null>(null);
   const [runs, setRuns] = useState<AuditRunSummary[] | null>(null);
   const desktopStatus = useDesktopStatus(settingsIpc);
 
@@ -43,6 +43,8 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
     return () => off?.();
   }, [settingsIpc]);
 
+  // A broadcast for an engine the user just switched away from must not describe the current one.
+  const readiness = lastReadiness?.providerId === config.transcription.activeProvider ? lastReadiness : null;
   const servers = config.agent.mcpServers;
   const enabledServers = servers.filter((server) => server.enabled);
   const connected = enabledServers.filter((server) => mcpStatuses[server.id]?.status === 'connected').length;

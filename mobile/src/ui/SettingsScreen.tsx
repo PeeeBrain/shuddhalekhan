@@ -105,7 +105,7 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
               <Nav value="shortcuts" title="Shortcuts & Controls" icon="bolt" />
             </Section>
             <RecordingSounds unavailable={app.keyboardSession.active || app.keyboardSession.starting || app.phase !== 'idle'} />
-            <Section footer={<Text>Speak a command to an agent. Record another to reply to its answer.</Text>}>
+            <Section footer={<Text>Speak a command to an agent. To reply, record in the app while its answer is on screen.</Text>}>
               <Nav value="agent" title="Agent Mode" icon="text.bubble" detail={draft.agentEnabled ? 'On' : 'Off'} />
             </Section>
             {draft.agentEnabled ? (

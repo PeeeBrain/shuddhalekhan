@@ -1285,9 +1285,21 @@ describe('Settings section reachability', () => {
     expect(await screen.findByText(/input group access/)).toBeInTheDocument();
   });
 
+  it('ignores readiness from an engine the user switched away from', async () => {
+    renderSettings({
+      config: baseConfig({ transcription: { ...baseConfig().transcription, activeProvider: 'managed-local' } }),
+      transcriptionReadiness: { providerId: 'whisper-live-kit', state: 'ready', message: 'Live preview connection test passed.', checkedAt: null },
+    });
+
+    const engine = await screen.findByRole('button', { name: /Speech engine/ }, { timeout: SLOW_CI_TIMEOUT });
+    expect(engine).toHaveTextContent('Checking');
+    expect(engine).not.toHaveTextContent('Live preview connection test passed.');
+  });
+
   it('warns on Home before recording when Wayland cannot insert text, without blocking Agent Mode', async () => {
     renderSettings({
       config: baseConfig({ agent: { ...baseConfig().agent, enabled: true } }),
+      transcriptionReadiness: { providerId: 'local-whisper-cpp', state: 'ready', message: 'Settings are complete. The connection hasn\'t been tested.', checkedAt: null },
       desktopStatus: {
         shortcuts: { backend: 'portal', triggers: { dictation: 'Super+D', agent: 'Super+A' } },
         delivery: { available: false, message: 'This Wayland desktop does not allow typing into other apps.' },

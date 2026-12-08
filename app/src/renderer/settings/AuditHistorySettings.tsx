@@ -2,7 +2,6 @@ import { useEffect, useState, useTransition, useCallback, useRef } from 'react';
 import type { SettingsIpc } from './settings-ipc';
 import type { AuditRunSummary, AuditEventDetail } from '../../types/ipc';
 import { renderMarkdown } from '../markdown';
-import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +30,7 @@ import {
   filterAuditRuns,
   STATUS_FILTERS,
   summarizeRunError,
+  toolLabel,
   type StatusFilter,
 } from './audit-history-model';
 
@@ -262,7 +262,7 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
                     </p>
                     {run.tools.length > 0 && (
                       <p className="truncate text-[11px] text-muted-foreground">
-                        {run.tools.slice(0, 3).map((tool) => humanizeName(tool.split('.').pop() ?? tool)).join(' · ')}
+                        {run.tools.slice(0, 3).map(toolLabel).join(' · ')}
                         {run.tools.length > 3 ? ` +${run.tools.length - 3}` : ''}
                       </p>
                     )}

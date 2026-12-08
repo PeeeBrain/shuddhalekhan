@@ -201,6 +201,28 @@ describe('RuntimeShellSurface agent cards', () => {
     );
   });
 
+  // Approving must not hide which argument is which: two keys that humanize alike keep their exact names.
+  it('keeps colliding argument names distinct and shows empty values', async () => {
+    mockElectronAPI();
+    render(<RuntimeShellSurface />);
+
+    showCard({
+      kind: 'agent-approval',
+      agentRunId: 'run-1',
+      approvalId: 'approval-args',
+      serverId: 'mail',
+      toolName: 'send_message',
+      modelToolName: 'mail__send_message',
+      arguments: { send_to: 'a@example.com', sendTo: 'b@example.com', note: '' },
+      expiresAt: new Date(Date.now() + 30000).toISOString(),
+    });
+
+    expect(await screen.findByText('send_to')).toBeInTheDocument();
+    expect(screen.getByText('sendTo')).toBeInTheDocument();
+    expect(screen.getByText('Note')).toBeInTheDocument();
+    expect(screen.getByText('(empty)')).toBeInTheDocument();
+  });
+
   it('maps card shortcuts to decisions but leaves the denial note typeable', async () => {
     const user = userEvent.setup();
     mockElectronAPI();
