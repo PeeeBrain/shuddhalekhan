@@ -320,7 +320,7 @@ const remoteLanguages = [{ value: '', label: 'Auto-detect' }, ...speechLanguages
 const sarvamModes: Record<(typeof SARVAM_MODES)[number], string> = { transcribe: 'Transcribe', verbatim: 'Verbatim' };
 const scriptLabels: Record<TranscriptScript, string> = { native: 'Native script', roman: 'Roman', codemix: 'Code-mixed' };
 const transcriptionAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'header', label: 'Custom header' }];
-const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'api-key', label: 'api-key header' }];
+const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'api-key', label: 'API key header' }];
 const reasoning = Object.entries({ default: 'Provider default', none: 'None', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' })
   .map(([value, label]) => ({ value, label }));
 

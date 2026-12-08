@@ -14,7 +14,7 @@ export function AboutSettings({
   onUpdateStatusChange,
 }: SettingsSectionProps) {
   const [checkFailed, setCheckFailed] = useState(false);
-  const statusText = updateStatus?.message ?? 'Update status unavailable';
+  const statusText = updateStatus?.message ?? 'Unknown';
   const availableReleaseNotes =
     updateStatus?.state === 'available' ||
     updateStatus?.state === 'downloading' ||

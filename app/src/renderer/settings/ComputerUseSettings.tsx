@@ -265,7 +265,6 @@ export function ComputerUseSettings({ config, persistence, settingsIpc, onNaviga
                       ? `${allowedYoloTools.length} desktop tool${allowedYoloTools.length === 1 ? '' : 's'} can act without asking you first.`
                       : yoloEnabled ? 'Desktop tools can act without asking you first.' : 'Let desktop tools act without asking you first.'}
                   </p>
-                  <p className="text-xs leading-5 text-muted-foreground">Clipboard permissions stay unchanged.</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
                   {allowedYoloTools.length > 0 ? (
@@ -483,7 +482,6 @@ function EngineRow({ ref, status, busy, onInstall, onCancel, onRemove }: {
       <div className="min-w-0 max-w-xl space-y-0.5">
         <p className="flex items-center gap-2 text-sm font-medium">
           Desktop helper
-          {status?.state === 'installed' ? <Tag tone="success">Installed</Tag> : null}
         </p>
         <p className="text-xs leading-5 text-muted-foreground">
           Install once to let Agent Mode work with your desktop apps. {HELPER_NOTE}

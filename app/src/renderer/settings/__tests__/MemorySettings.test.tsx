@@ -134,7 +134,7 @@ describe('MemorySettings', () => {
 
     await push(snapshot('r5', ['Lives in Pune'], { status: 'Saved 1 fact.' }));
     expect(screen.getByRole('textbox', { name: 'Fact 1' })).toHaveValue('Lives in Pune');
-    expect(screen.getByText('Last learning: Saved 1 fact.')).toBeInTheDocument();
+    expect(screen.getByText('Saved 1 fact.')).toBeInTheDocument();
 
     await click(screen.getByRole('button', { name: 'Delete fact 1' }));
     expect(settingsIpc.removeMemoryFact).toHaveBeenCalledWith('r5', 'id-Lives in Pune');

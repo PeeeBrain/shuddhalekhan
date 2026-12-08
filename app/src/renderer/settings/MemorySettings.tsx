@@ -90,7 +90,7 @@ export function MemorySettings({ config, persistence, settingsIpc }: SettingsSec
       </SettingsCard>
 
       {snapshot?.status ? (
-        <p className="px-1 text-xs leading-5 text-muted-foreground">Last learning: {snapshot.status}</p>
+        <p className="px-1 text-xs leading-5 text-muted-foreground">{snapshot.status}</p>
       ) : null}
 
       {loadError || snapshot?.error || error ? (

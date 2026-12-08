@@ -1103,7 +1103,7 @@ describe('Settings section reachability', () => {
     expect(screen.getByRole('combobox', { name: 'Authentication' })).toHaveTextContent('None (local service)');
     expect(screen.getByRole('button', { name: 'Test connection' })).toBeInTheDocument();
     expect(await screen.findByText('Ready')).toBeInTheDocument();
-    expect(screen.getByText(/doesn't keep it open/i)).toBeInTheDocument();
+    expect(screen.getByText(/service you host/i)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Add dictionary word' })).toBeNull();
     expect(screen.getByText(/Your 1 saved word stays available for other providers/i)).toBeInTheDocument();
 
@@ -1332,7 +1332,7 @@ describe('Settings section reachability', () => {
     });
     await waitForLoaded();
 
-    const toggle = await screen.findByRole('switch', { name: 'Best-effort insertion (test mode)' }, { timeout: SLOW_CI_TIMEOUT });
+    const toggle = await screen.findByRole('switch', { name: 'Insert into the active window' }, { timeout: SLOW_CI_TIMEOUT });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(toggle);
     expect(settingsIpc.setWaylandInsertion).toHaveBeenCalledWith(true);
@@ -1553,7 +1553,7 @@ describe('Settings section reachability', () => {
     await waitForLoaded();
 
     fireEvent.click(tabByLabel('MCP Servers'));
-    expect(await screen.findByText('connected')).toBeInTheDocument();
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
   });
 
   it('manages skills and memory while Agent Mode is off', async () => {
@@ -1617,7 +1617,7 @@ describe('Settings section reachability', () => {
 
   it('keeps the streaming checklist item To do when WhisperLiveKit readiness is unavailable', async () => {
     const config = baseConfig({ setupChecklistDismissed: false });
-    renderSettings({
+    const { settingsIpc } = renderSettings({
       config: {
         ...config,
         transcription: { ...config.transcription, activeProvider: 'whisper-live-kit' },
@@ -1633,9 +1633,7 @@ describe('Settings section reachability', () => {
 
     const item = screen.getByText('Start WhisperLiveKit and test the connection').closest('button');
     expect(item).not.toBeNull();
-    await waitFor(() => {
-      expect(within(item as HTMLElement).getByText('To do')).toBeInTheDocument();
-    });
+    await waitFor(() => expect(settingsIpc.checkTranscriptionReadiness).toHaveBeenCalled());
     expect(within(item as HTMLElement).queryByText('Done')).toBeNull();
   });
 

@@ -25,7 +25,7 @@ export function WaylandInsertionPanel({ settingsIpc }: { settingsIpc: SettingsIp
       <SettingsPanelHeader title="Wayland text insertion" />
       <SettingsCard>
         <ToggleRow
-          title="Best-effort insertion (test mode)"
+          title="Insert into the active window"
           description={status.state === 'off'
             ? 'Pastes into the window that was active when recording began, without checking which field inside it has focus. Turning this on asks KDE to allow keyboard control. It uses the clipboard and leaves the transcript there.'
             : status.message}

@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { SectionHeader, SettingsCard } from './ui/SectionHeader';
-import { Tag } from './ui/rows';
 import { ipcErrorMessage } from './use-settings-persistence';
 import type { SettingsSectionProps } from './settings-section-props';
 
@@ -168,7 +167,7 @@ export function PluginsSettings({ config, settingsIpc, persistence, onNavigate }
                   ) : null}
                 </div>
                 {installed.some((plugin) => plugin.name === entry.name) ? (
-                  <Tag tone="success" className="mt-1">Installed</Tag>
+                  <span className="mt-1 text-xs text-muted-foreground">Installed</span>
                 ) : (
                   <Button
                     type="button"

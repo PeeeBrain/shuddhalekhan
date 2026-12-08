@@ -318,7 +318,7 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
                       ))}
                     </ol>
                   ) : detail?.status === 'loaded' ? (
-                    <p className="text-xs text-muted-foreground">No detailed timeline events found.</p>
+                    <p className="text-xs text-muted-foreground">No activity recorded for this run.</p>
                   ) : null}
                   <p className="pt-3 font-mono text-[10px] text-muted-foreground/70">
                     Run ID <span className="select-all">{selectedRunId}</span>
@@ -330,7 +330,7 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
         ) : (
           <div className="flex flex-1 items-center justify-center p-8">
             <p className="max-w-xs text-center text-xs text-muted-foreground">
-              Select an agent run from the history list to inspect its execution.
+              Select a run to see its prompt, response and activity.
             </p>
           </div>
         )}
@@ -567,7 +567,7 @@ function getEventDisplayInfo(event: AuditEventDetail): EventDisplay {
     case 'run_completed':
       return {
         title: 'Completed',
-        description: 'Response delivered',
+        description: '',
       };
     case 'run_interrupted':
       return {
@@ -587,12 +587,36 @@ function getEventDisplayInfo(event: AuditEventDetail): EventDisplay {
         tone: 'text-destructive',
         description: summarizeRunError(unknownAsString(p.error, 'Unknown error')),
       };
+    case 'provider_usage':
+    case 'memory_usage':
+      return {
+        title: event.eventType === 'memory_usage' ? 'Memory model usage' : 'Model usage',
+        description: typeof p.inputTokens === 'number' ? `${p.inputTokens} tokens in, ${unknownAsNumber(p.outputTokens)} out` : '',
+      };
+    case 'provider_warnings':
+      return { title: 'Model warnings', tone: 'text-warning', description: '' };
+    case 'memory_commit':
+      return { title: 'Memory updated', description: '' };
+    case 'skills_unavailable':
+      return { title: 'Skills unavailable', tone: 'text-warning', description: unknownAsString(p.error, 'Skills could not be loaded.') };
+    case 'skill_resource_read':
+      return { title: 'Read skill file', description: unknownAsString(p.name, '') };
+    case 'computer_use_tool_execute':
+      return {
+        title: p.ok === false ? 'Computer Use failed' : 'Computer Use',
+        tone: p.ok === false ? 'text-destructive' : undefined,
+        description: toolLabel(unknownAsString(p.toolName, '')),
+      };
     default:
       return {
-        title: event.eventType.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '),
+        title: event.eventType.split('_').join(' ').replace(/^./, (c: string) => c.toUpperCase()),
         description: '',
       };
   }
+}
+
+function unknownAsNumber(value: unknown): number | string {
+  return typeof value === 'number' ? value : '?';
 }
 
 function unknownAsString(value: unknown, fallback: string): string {

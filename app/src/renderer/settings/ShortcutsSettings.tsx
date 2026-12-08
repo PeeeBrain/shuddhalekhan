@@ -53,7 +53,7 @@ export function ShortcutsSettings(props: SettingsSectionProps) {
     { value: 'default', label: 'System default' },
     ...microphones
       .filter((device) => device.deviceId !== 'default')
-      .map((device) => ({ value: device.deviceId, label: device.label || `Device ${device.deviceId.slice(0, 8)}` })),
+      .map((device, index) => ({ value: device.deviceId, label: device.label || `Microphone ${index + 1}` })),
   ];
   // A chosen microphone that is unplugged still shows, so the select never lies about the saved value.
   if (!microphoneOptions.some((option) => option.value === selectedMicrophone)) {
@@ -259,7 +259,7 @@ function ShortcutRow({
     } catch {
       if (!ownsStart()) return;
       setFlow(IDLE_FLOW);
-      setMessage({ text: 'Could not suspend global shortcuts for capture. Try again.', tone: 'error' });
+      setMessage({ text: 'Could not start recording a new shortcut. Try again.', tone: 'error' });
     }
   };
 
@@ -340,7 +340,7 @@ function ShortcutRow({
           <h3 className="text-sm font-medium">{label}</h3>
           <p className="text-xs leading-5 text-muted-foreground">
             {dormant
-              ? 'Saved but dormant while Agent Mode is disabled.'
+              ? 'Saved. Works once Agent Mode is on.'
               : shortcut.activationMode === 'toggle'
                 ? 'Press once to start and again to stop.'
                 : 'Hold the shortcut to record; release it to stop.'}

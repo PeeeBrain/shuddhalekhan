@@ -232,7 +232,7 @@ const SCRIPT_LABELS: Record<TranscriptScript, string> = {
 };
 
 const AUTH_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'none', label: 'None (no auth)' },
+  { value: 'none', label: 'None' },
   { value: 'bearer', label: 'Bearer token' },
   { value: 'header', label: 'Custom header' },
 ];
@@ -475,7 +475,7 @@ export function TranscriptionSettings({
           label="Dictation mode"
           value={dictation.mode}
           options={modeOptions}
-          description={`Text is inserted once, after you stop. Corrected Dictation first sends the finished transcript to a formatter model you set up.${features.streaming
+          description={`Text is inserted once, after you stop.${features.streaming
             ? ` ${engineLabel} also shows a preview while you speak.`
             : ''}`}
           errorId={modeErrorId}
@@ -926,11 +926,10 @@ function ArtifactRow({ title, artifact, optional = false, installLabel, deleteLa
       <div className="min-w-0 space-y-0.5">
         <p className="flex items-center gap-2 text-sm">
           {title}
-          {state.kind === 'ready' ? <Tag tone="success">Installed</Tag> : null}
         </p>
         {state.kind === 'ready' || state.kind === 'missing' ? (
           <p className="text-xs text-muted-foreground">
-            {state.kind === 'ready' ? formatMegabytes(artifact.installedBytes) : `${formatMegabytes(artifact.downloadBytes)} download`}
+            {state.kind === 'ready' ? `${formatMegabytes(artifact.installedBytes)} installed` : `${formatMegabytes(artifact.downloadBytes)} download`}
           </p>
         ) : null}
         {state.kind === 'downloading' ? (
@@ -1268,7 +1267,7 @@ function SarvamSection({ config, persistence, settingsIpc, transition }: Props &
         />
       </div>
       <p role="note" className="border-b border-border/50 py-3.5 last:border-b-0 text-xs text-muted-foreground">
-        Recordings stop automatically at Sarvam's 30-second REST limit. Text appears once you stop; Sarvam doesn't show a preview while you speak.
+        Recordings stop automatically at Sarvam's 30-second limit. Text appears once you stop; Sarvam doesn't show a preview while you speak.
       </p>
     </>
   );
@@ -1441,7 +1440,7 @@ function ModelCapabilities({ subject, capabilities, onChange }: {
   const rows: Array<{ key: ModelCapability; title: string; description: string }> = [
     { key: 'supportsAutomaticLanguageDetection', title: 'Automatic language detection', description: `Enable only if the selected ${subject} declares support.` },
     { key: 'supportsTranslation', title: 'Translation', description: `Enable only if the selected ${subject} and endpoint support translation.` },
-    { key: 'supportsDictionaryHints', title: 'Dictionary hints', description: 'Send personal dictionary terms as an OpenAI-compatible prompt.' },
+    { key: 'supportsDictionaryHints', title: 'Dictionary hints', description: 'Send your dictionary words to the model as hints.' },
   ];
   return (
     <Disclosure label="Advanced model capabilities" className="border-b border-border/50 py-3.5 last:border-b-0 text-sm">
@@ -1630,7 +1629,7 @@ function WhisperLiveKitSection({
         {readiness ? <WhisperLiveKitReadinessTag readiness={readiness} /> : null}
       </div>
       <p role="note" className="border-b border-border/50 py-3.5 last:border-b-0 text-xs text-muted-foreground">
-        WhisperLiveKit is a service you host. Dictation streams audio while recording to show previews, then inserts the final transcript once after stopping. If streaming fails, the complete recording is sent to the same service. Testing the connection doesn't keep it open.
+        WhisperLiveKit is a service you host. It shows text while you speak, then inserts the final transcript once you stop.
       </p>
     </>
   );

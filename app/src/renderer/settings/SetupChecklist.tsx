@@ -1,6 +1,5 @@
 import { Button } from '@/components/ui/button';
 import { X } from 'lucide-react';
-import { Tag } from './ui/rows';
 import type { AppConfig } from '../../types/ipc';
 import type { SettingsSectionId } from './settings-nav';
 import type { SettingsPersistence } from './use-settings-persistence';
@@ -71,9 +70,7 @@ export function SetupChecklist({
               <span className={item.done ? 'text-muted-foreground' : ''}>
                 {item.label}
               </span>
-              <Tag tone={item.done ? 'success' : 'neutral'}>
-                {item.done ? 'Done' : 'To do'}
-              </Tag>
+              {item.done ? <span className="text-xs text-muted-foreground">Done</span> : null}
             </button>
           </li>
         ))}

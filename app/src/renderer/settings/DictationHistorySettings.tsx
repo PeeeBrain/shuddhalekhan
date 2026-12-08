@@ -25,7 +25,7 @@ const RETENTION_LABELS: Record<DictationHistoryDays, string> = {
 /** Paste reports only what was sent; none of these claim the target app accepted the text. */
 const DELIVERY: Record<DictationDelivery, { label: string; tone: TagTone }> = {
   dispatched: { label: 'Paste sent', tone: 'success' },
-  uncertain: { label: 'Paste uncertain', tone: 'warning' },
+  uncertain: { label: 'May not have pasted', tone: 'warning' },
   failed: { label: 'Paste failed', tone: 'error' },
 };
 
