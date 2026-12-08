@@ -391,7 +391,7 @@ export function AgentSettings({ config, persistence, settingsIpc }: SettingsSect
               {agentProviderSupportsCacheBreakpoints(provider.kind) ? (
                 <ToggleRow
                   title="Use cache breakpoints"
-                  description="Automatic prompt caching applies either way. Only turn this on if your model supports cache breakpoints (GPT-5.6 or newer); on Azure, Standard pay-as-you-go deployments only. Older models and PTU deployments reject them, so run Test model after turning it on. Cache writes may cost extra."
+                  description="For GPT-5.6 or newer (on Azure, Standard pay-as-you-go deployments only). Other models reject requests with this on, so test the model after turning it on. Cache writes may cost extra. Supported models cache automatically even when this is off."
                   checked={provider.cacheBreakpoints}
                   errorId={cacheBreakpointsErrorId}
                   error={fieldErrors[FIELD_ID_CACHE_BREAKPOINTS]}
@@ -661,9 +661,7 @@ function ChatGptAccountPanel({ account }: { account: ReturnType<typeof useChatGp
             <p className="text-xs leading-5 text-muted-foreground">
               Sign in opens your browser. Shuddhalekhan never sees your ChatGPT password.
             </p>
-          ) : status.planUsage ? (
-            <Tag tone="success">Agent Mode uses your ChatGPT plan</Tag>
-          ) : (
+          ) : status.planUsage ? null : (
             <p className="text-xs leading-5 text-warning">
               You did not allow Shuddhalekhan to use your ChatGPT plan. Continue with ChatGPT and allow it to use Agent Mode.
             </p>

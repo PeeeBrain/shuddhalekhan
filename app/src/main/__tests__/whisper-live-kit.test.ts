@@ -528,7 +528,7 @@ describe('WhisperLiveKit endpoint contract', () => {
 
     expect(readiness).toMatchObject({
       state: 'degraded',
-      message: 'WhisperLiveKit health is ready, but its PCM WebSocket handshake failed.',
+      message: 'WhisperLiveKit is running, but live previews could not connect.',
     });
     expect(webSocketFactory).toHaveBeenCalledTimes(3);
     expect(sockets.every((socket) => socket.closed)).toBe(true);

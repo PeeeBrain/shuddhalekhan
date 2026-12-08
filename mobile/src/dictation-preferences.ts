@@ -24,14 +24,14 @@ export async function getDictationPreferences(): Promise<DictationPreferences> {
 }
 
 export async function updateDictationPreferences(patch: Partial<DictationPreferences>): Promise<DictationPreferences> {
-  if (!speech?.updateDictationPreferences) throw new Error('Dictation settings require the latest iOS build.');
+  if (!speech?.updateDictationPreferences) throw new Error('Install the updated app to change Dictation settings.');
   return preferencesSchema.parse(await speech.updateDictationPreferences(JSON.stringify(patch)));
 }
 
 export async function getDictationReadiness(): Promise<DictationReadiness> {
   if (!speech?.getDictationReadiness) {
     return { keyboard: 'unverified', fullAccess: 'unverified', microphone: 'undetermined',
-      cleanup: 'unavailable', cleanupReason: 'Install the latest iOS build.' };
+      cleanup: 'unavailable', cleanupReason: 'Install the updated app.' };
   }
   return readinessSchema.parse(await speech.getDictationReadiness());
 }

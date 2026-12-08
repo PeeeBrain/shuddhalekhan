@@ -121,14 +121,10 @@ export function Onboarding({
   return (
     <main className="min-h-full bg-background px-6 py-10 text-foreground">
       <div className="mx-auto max-w-2xl">
-        <header className="mb-8">
-          <p className="mb-2 text-[13px] font-medium text-muted-foreground">Welcome to Shuddhalekhan</p>
-          <h1 className="text-3xl font-semibold tracking-tight">Set up Dictation</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Install private local speech recognition, check your microphone, then complete one real Dictation.</p>
-        </header>
+        <h1 className="mb-6 text-3xl font-semibold tracking-tight">Set up Dictation</h1>
 
-        <div className="space-y-4">
-          <Step icon={Download} number="1" title="Install local speech recognition" done={modelReady}>
+        <div className="divide-y divide-border/60 border-y border-border/60">
+          <Step icon={Download} number="1" title="Speech recognition" done={modelReady}>
             {model ? (
               <>
                 <p className="font-medium">{legacy?.name ?? model.name}</p>
@@ -153,7 +149,7 @@ export function Onboarding({
             {installError ? <p role="alert" className="mt-3 text-sm text-destructive">{installError}</p> : null}
           </Step>
 
-          <Step icon={Mic} number="2" title="Check your microphone" done={micState === 'verified'} disabled={!modelReady}>
+          <Step icon={Mic} number="2" title="Microphone" done={micState === 'verified'} disabled={!modelReady}>
             <p className="text-sm text-muted-foreground">Shuddhalekhan will use your default input device.</p>
             {micState === 'checking' ? (
               <div className="mt-4">
@@ -211,15 +207,12 @@ function Step({ icon: Icon, number, title, done, disabled = false, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <section className={`rounded-xl border border-border/60 bg-card p-6 ${disabled ? 'opacity-50' : ''}`} aria-labelledby={`onboarding-step-${number}`}>
+    <section className={`py-6 ${disabled ? 'opacity-50' : ''}`} aria-labelledby={`onboarding-step-${number}`}>
       <div className="mb-4 flex items-center gap-3">
         <span className={`flex size-9 items-center justify-center rounded-full ${done ? 'bg-success/15 text-success' : 'bg-secondary text-primary'}`}>
           {done ? <Check className="size-5" aria-hidden="true" /> : <Icon className="size-5" aria-hidden="true" />}
         </span>
-        <div>
-          <p className="text-xs text-muted-foreground">Step {number}</p>
-          <h2 id={`onboarding-step-${number}`} className="font-semibold">{title}</h2>
-        </div>
+        <h2 id={`onboarding-step-${number}`} className="font-semibold">{title}</h2>
       </div>
       {children}
     </section>

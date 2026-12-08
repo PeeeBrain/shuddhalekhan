@@ -30,10 +30,7 @@ export function AboutSettings({
 
   return (
     <div className="space-y-8">
-      <SectionHeader
-        title="About"
-        description="A local voice interface for dictation and one-off agent commands."
-      />
+      <SectionHeader title="About" />
       <SettingsCard>
           <ReadOnlyRow label="Version" value={appInfo?.version ?? 'Unknown'} />
           <ReadOnlyRow label="Update status" value={statusText} />

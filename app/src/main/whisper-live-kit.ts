@@ -130,7 +130,7 @@ export async function checkWhisperLiveKitReadiness(
       return {
         providerId: 'whisper-live-kit',
         state: 'ready',
-        message: 'WhisperLiveKit is ready for Dictation with live previews.',
+        message: 'Live preview connection test passed.',
         checkedAt,
       };
     }
@@ -143,7 +143,7 @@ export async function checkWhisperLiveKitReadiness(
   return {
     providerId: 'whisper-live-kit',
     state: 'degraded',
-    message: 'WhisperLiveKit health is ready, but its PCM WebSocket handshake failed.',
+    message: 'WhisperLiveKit is running, but live previews could not connect.',
     checkedAt,
   };
 }

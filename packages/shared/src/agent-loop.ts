@@ -1,7 +1,7 @@
 import { isStepCount, streamText, toolSearch, type LanguageModelUsage, type ModelMessage, type SystemModelMessage, type Tool, type ToolCallPart } from 'ai';
 import { z } from 'zod';
 import type { AgentModelClient } from './agent-model';
-import { parseModelToolName } from './mcp';
+import { humanizeName, parseModelToolName } from './mcp';
 
 /** Model calls allowed per command, counted across approval pauses. The last one must answer without tools. */
 export const AGENT_MAX_STEPS = 30;
@@ -198,7 +198,7 @@ export async function runAgentLoop({ client, instructions, messages: initialMess
         onStepEnd?.(step);
         if (step.toolCalls.length > 0) {
           onAudit?.('tool_requests', { toolCalls: step.toolCalls });
-          onStatus(`Using tools: ${step.toolCalls.map(call => String(call.toolName)).join(', ')}`);
+          onStatus(`Using ${step.toolCalls.map(call => humanizeName(parseModelToolName(String(call.toolName)).toolName)).join(', ')}`);
         } else {
           onStatus('Thinking...');
         }

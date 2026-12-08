@@ -75,7 +75,7 @@ struct AgentRunRecord: Codable, Sendable {
   mutating func interrupt() {
     guard !phase.isTerminal else { return }
     phase = .interrupted
-    status = "Run interrupted. Tools already started may still finish."
+    status = "Tools already started may still finish."
     approvalId = nil
     approvalExpiresAt = nil
     response = ""

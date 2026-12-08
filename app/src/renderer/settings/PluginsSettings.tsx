@@ -76,7 +76,7 @@ export function PluginsSettings({ config, settingsIpc, persistence, onNavigate }
     <div className="space-y-8">
       <SectionHeader
         title="Plugins"
-        description="Give the agent apps like Linear, Notion, or Sentry in one step. A plugin brings the app's connection and know-how for using it."
+        description="Install app connections and skills for Agent Mode."
         actions={(
           <Button
             type="button"

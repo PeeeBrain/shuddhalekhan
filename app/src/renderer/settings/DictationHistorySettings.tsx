@@ -247,7 +247,7 @@ function HistoryRow({ row, entry, copied, onToggle, onCopy, onDelete }: {
       >
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <time dateTime={row.createdAt} className="tabular-nums">{formatWhen(row.createdAt)}</time>
-          <Tag tone={delivery.tone}>{delivery.label}</Tag>
+          {row.delivery === 'dispatched' ? null : <Tag tone={delivery.tone}>{delivery.label}</Tag>}
           <span className="truncate">
             {transcriptionProviderLabel(row.provider)}
             {row.model ? <span className="ml-1.5 text-muted-foreground/70">{row.model}</span> : null}

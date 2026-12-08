@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  /* Lampblack & Cinnabar — warm ink, paper text, seal-red agent */
+  /* Warm dark neutrals; blue for Dictation and controls, orange for Agent Mode. */
   --color-background: hsl(28 10% 6.5%);
   --color-foreground: hsl(42 24% 93%);
 

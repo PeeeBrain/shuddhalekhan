@@ -2,6 +2,7 @@ import { useEffect, useState, useTransition, useCallback, useRef } from 'react';
 import type { SettingsIpc } from './settings-ipc';
 import type { AuditRunSummary, AuditEventDetail } from '../../types/ipc';
 import { renderMarkdown } from '../markdown';
+import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -260,8 +261,8 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
                       {run.transcript || <span className="italic text-muted-foreground/80">(Empty prompt)</span>}
                     </p>
                     {run.tools.length > 0 && (
-                      <p className="truncate font-mono text-[10px] text-muted-foreground">
-                        {run.tools.slice(0, 3).map((tool) => tool.split('.').pop()).join(' · ')}
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {run.tools.slice(0, 3).map((tool) => humanizeName(tool.split('.').pop() ?? tool)).join(' · ')}
                         {run.tools.length > 3 ? ` +${run.tools.length - 3}` : ''}
                       </p>
                     )}
@@ -280,7 +281,7 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
                   {selectedRunSummary ? (
                     <>
                       <span className="tabular-nums">{formatDate(selectedRunSummary.startedAt)}, {formatTime(selectedRunSummary.startedAt)}</span>
-                      <StatusBadge status={selectedRunSummary.status} size="lg" />
+                      {selectedRunSummary.status === 'completed' ? null : <StatusBadge status={selectedRunSummary.status} size="lg" />}
                     </>
                   ) : null}
                 </p>
@@ -302,7 +303,7 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
               <details className="group">
                 <summary className="flex cursor-pointer select-none items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
                   <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
-                  Activity{selectedRunEvents?.length ? ` · ${selectedRunEvents.length} steps` : ''}
+                  Activity
                 </summary>
                 <div className="mt-2">
                   {detail?.status === 'failed' ? (
@@ -425,10 +426,10 @@ function TimelineNode({ event }: TimelineNodeProps) {
   const info = getEventDisplayInfo(event);
   const row = (
     <span className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-3 py-2 text-xs">
-      <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{formatTime(event.createdAt)}</span>
+      <span className="text-[11px] tabular-nums text-muted-foreground">{formatTime(event.createdAt)}</span>
       <span className="min-w-0">
         <span className={`font-medium ${info.tone ?? 'text-foreground'}`}>{info.title}</span>
-        <span className="text-muted-foreground"> · {info.description}</span>
+        {info.description ? <span className="text-muted-foreground"> · {info.description}</span> : null}
       </span>
     </span>
   );
@@ -446,7 +447,8 @@ function TimelineNode({ event }: TimelineNodeProps) {
             size="icon"
             onClick={handleCopy}
             className="absolute right-1.5 top-1.5 h-6 w-6 text-muted-foreground hover:text-foreground"
-            title="Copy JSON Payload"
+            title="Copy JSON"
+            aria-label="Copy JSON"
           >
             {copyState === 'copied' ? (
               <Check className="h-3.5 w-3.5 text-success" />
@@ -554,7 +556,7 @@ function getEventDisplayInfo(event: AuditEventDetail): EventDisplay {
     case 'empty_response_degraded':
       return {
         title: 'Empty response',
-        description: unknownAsString(p.reason, 'Received an empty response from model'),
+        description: unknownAsString(p.reason, "The agent didn't provide an answer."),
       };
     case 'max_step_guardrail':
       return {
@@ -570,7 +572,8 @@ function getEventDisplayInfo(event: AuditEventDetail): EventDisplay {
     case 'run_interrupted':
       return {
         title: 'Interrupted',
-        description: unknownAsString(p.reason, 'Ended early'),
+        // Older runs stored an internal token here.
+        description: p.reason === 'sidecar_shutdown' ? 'Agent Mode stopped before the run finished.' : unknownAsString(p.reason, 'Ended early'),
       };
     case 'run_cancelled':
     case 'cancelled':
@@ -587,7 +590,7 @@ function getEventDisplayInfo(event: AuditEventDetail): EventDisplay {
     default:
       return {
         title: event.eventType.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '),
-        description: 'Audit log entry',
+        description: '',
       };
   }
 }

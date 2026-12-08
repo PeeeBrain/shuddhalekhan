@@ -23,14 +23,14 @@ interface TagProps {
 
 const TAG_TONE_CLASS: Record<TagTone, string> = {
   neutral: 'text-muted-foreground',
-  success: 'text-success',
+  success: 'text-muted-foreground',
   warning: 'text-warning',
   error: 'text-destructive',
   info: 'text-primary',
   agent: 'text-agent-accent',
 };
 
-/** Inline status: a dot plus tinted label. Deliberately not a pill. */
+/** Inline status label. Only problems (warning, error) get a dot; a normal state reads as plain text. */
 export function Tag({ tone = 'neutral', className, children }: TagProps) {
   return (
     <span
@@ -40,7 +40,9 @@ export function Tag({ tone = 'neutral', className, children }: TagProps) {
         className,
       )}
     >
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+      {tone === 'warning' || tone === 'error' ? (
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+      ) : null}
       {children}
     </span>
   );

@@ -47,7 +47,6 @@ import type {
   ManagedLocalTarget,
   TranscriptionSettingsPatch,
 } from '../../types/ipc';
-import { cn } from '@/lib/utils';
 import { useManagedLocalSnapshot } from './use-managed-local-snapshot';
 import { ipcErrorMessage } from './use-settings-persistence';
 import { DEFAULT_MANAGED_LOCAL } from '../../shared/managed-local-selection';
@@ -211,7 +210,7 @@ const PRIVACY_MESSAGES: Record<TranscriptionProviderId, string> = {
   'google-cloud-speech-v2': 'Recorded audio is sent to Google Cloud Speech-to-Text for transcription. Review Google Cloud data handling policies.',
   'nvidia-speech-nim': 'Recorded audio is sent to the configured NVIDIA Speech NIM endpoint for transcription.',
   'custom-open-ai-compatible': 'Recorded audio is sent to the configured custom endpoint for transcription.',
-  'whisper-live-kit': 'Recorded audio is sent to your configured WhisperLiveKit service. The service receives audio only while recording or checking readiness.',
+  'whisper-live-kit': 'Audio is sent to your WhisperLiveKit service while you dictate. If live transcription fails or can\'t finish, the full recording is sent after you stop. Testing the connection sends no audio.',
 };
 
 type SarvamConfig = AppConfig['transcription']['providers']['sarvam'];
@@ -289,7 +288,7 @@ export function TranscriptionSettings({
       setWhisperLiveKitReadiness({
         providerId: 'whisper-live-kit',
         state: 'unavailable',
-        message: 'Unable to check WhisperLiveKit readiness.',
+        message: 'Could not test the WhisperLiveKit connection.',
         checkedAt: new Date().toISOString(),
       });
     });
@@ -322,7 +321,7 @@ export function TranscriptionSettings({
     { value: 'corrected', label: MODE_LABELS.corrected },
   ];
   const transcriptionStep = provider === 'whisper-live-kit'
-    ? { label: 'Start WhisperLiveKit and check readiness', done: whisperLiveKitReadiness?.state === 'ready' }
+    ? { label: 'Start WhisperLiveKit and test the connection', done: whisperLiveKitReadiness?.state === 'ready' }
     : {
       label: provider === 'managed-local'
         ? 'Install the local speech model'
@@ -459,7 +458,7 @@ export function TranscriptionSettings({
         {features.cleanup ? (
           <ToggleRow
             title="Clean transcription"
-            description="Remove common filler words before dictation text is injected."
+            description="Remove filler words such as um and uh."
             checked={config.removeFillerWords}
             errorId={cleanupErrorId}
             error={fieldErrors[FIELD_ID_FILER]}
@@ -477,7 +476,7 @@ export function TranscriptionSettings({
           value={dictation.mode}
           options={modeOptions}
           description={`Text is inserted once, after you stop. Corrected Dictation first sends the finished transcript to a formatter model you set up.${features.streaming
-            ? ` ${engineLabel} also shows a preview while you speak; it replaces the former Live Dictation mode.`
+            ? ` ${engineLabel} also shows a preview while you speak.`
             : ''}`}
           errorId={modeErrorId}
           error={storedDictationModeError ?? fieldErrors[FIELD_ID_DICTATION_MODE]}
@@ -728,18 +727,12 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
   return (
     <div className="border-b border-border/50 py-3.5">
       {catalog && catalog.length > 1 ? (
-        <fieldset className="space-y-2">
-          <legend className="mb-2 text-sm font-medium">Local speech model</legend>
+        <fieldset className="divide-y divide-border/60">
+          <legend className="mb-1 text-sm font-medium">Local speech model</legend>
           {catalog.map((item) => {
             const selected = item.key === selection.model;
             return (
-              <label
-                key={item.key}
-                className={cn(
-                  'flex cursor-pointer items-start gap-3 rounded-lg border p-3',
-                  selected ? 'border-primary/60 bg-primary/5' : 'border-border/60 hover:bg-muted/40',
-                )}
-              >
+              <label key={item.key} className="flex cursor-pointer items-start gap-3 py-3">
                 <input
                   type="radio"
                   name={modelGroupName}
@@ -1014,15 +1007,13 @@ function CorrectedDictationFormatterSection({
     <div className="border-b border-border/50 py-3.5 last:border-b-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm font-medium">Corrected Dictation formatter</p>
-        <Tag tone={endpointClass === 'local' ? 'success' : 'warning'}>
-          {endpointClass === 'local' ? 'Local processing' : 'Remote processing'}
-        </Tag>
+        {endpointClass === 'remote' ? <Tag tone="warning">Sends text off this device</Tag> : null}
       </div>
       <p className="text-xs text-muted-foreground">
-        Corrected Dictation sends finalized transcript text to a separate no-tools formatter after recognition.
+        Corrected Dictation sends the finished transcript to this model for cleanup.
         {endpointClass === 'remote'
-          ? ' Remote formatters require HTTPS and explicit consent before transcript text is sent.'
-          : ' Loopback formatters stay on this device.'}
+          ? ' A remote model needs HTTPS and your permission below before any text is sent.'
+          : ' Text is sent to this address on your device.'}
       </p>
       <DraftTextRow
         label="Formatter base URL"
@@ -1075,7 +1066,7 @@ function CorrectedDictationFormatterSection({
       )}
       <ToggleRow
         title="Allow transcript processing"
-        description="Required for Corrected Dictation. Shuddhalekhan never stores formatter transcript content in Agent audit logs."
+        description="Required for Corrected Dictation. Agent History does not store these transcripts."
         checked={formatter.processingConsent}
         errorId={formatterConsentErrorId}
         error={fieldErrors[FIELD_ID_FORMATTER_CONSENT]}
@@ -1362,7 +1353,7 @@ function GoogleCloudSpeechSection({ config, persistence, settingsIpc }: Props) {
         onCommit={(value) => save({ ...google, location: value.trim() }, FIELD_ID_GOOGLE_LOCATION)}
         clearError={() => persistence.clearFieldError(FIELD_ID_GOOGLE_LOCATION)} />
       <DraftTextRow label="Model" value={google.model} placeholder="short"
-        description="Free-form Google recognition model slug. No model is selected automatically."
+        description="Google recognition model name, such as short or long."
         errorId={useId()} error={fieldErrors[FIELD_ID_GOOGLE_MODEL]} validate={validateModelName}
         onCommit={(value) => save({ ...google, model: value.trim() }, FIELD_ID_GOOGLE_MODEL)}
         clearError={() => persistence.clearFieldError(FIELD_ID_GOOGLE_MODEL)} />
@@ -1370,7 +1361,7 @@ function GoogleCloudSpeechSection({ config, persistence, settingsIpc }: Props) {
         <CredentialControl credential="google-service-account" label="Service-account JSON document" settingsIpc={settingsIpc} documentImport />
       ) : (
         <p role="note" className="border-b border-border/50 py-3.5 last:border-b-0 text-xs text-muted-foreground">
-          Application Default Credentials are read by the main process from GOOGLE_APPLICATION_CREDENTIALS or the gcloud ADC file.
+          Application Default Credentials are read from GOOGLE_APPLICATION_CREDENTIALS or the gcloud ADC file.
         </p>
       )}
       <Disclosure label="Advanced" className="border-b border-border/50 py-3.5 last:border-b-0 text-sm">
@@ -1381,7 +1372,7 @@ function GoogleCloudSpeechSection({ config, persistence, settingsIpc }: Props) {
         </div>
       </Disclosure>
       <p role="note" className="border-b border-border/50 py-3.5 last:border-b-0 text-xs text-muted-foreground">
-        Recordings warn at 45 seconds and stop automatically at 55 seconds for Google's synchronous short-audio API. Setup validation makes no billable request.
+        Recordings warn at 45 seconds and stop automatically at 55 seconds for Google's short-audio limit. Setup validation makes no billable request.
       </p>
     </>
   );
@@ -1398,12 +1389,12 @@ function NvidiaSpeechNimSection({ config, persistence, settingsIpc, transition }
   return (
     <>
       <DraftTextRow label="Endpoint" value={nim.endpoint} placeholder="http://localhost:9000/v1/audio/transcriptions"
-        description="Complete OpenAI-compatible offline transcription endpoint on your NIM deployment."
+        description="Complete OpenAI-compatible transcription endpoint on your NIM deployment."
         errorId={useId()} error={fieldErrors[FIELD_ID_NVIDIA_ENDPOINT]} validate={validateHttpEndpoint}
         onCommit={(value) => save({ ...nim, endpoint: value.trim() }, FIELD_ID_NVIDIA_ENDPOINT)}
         clearError={() => persistence.clearFieldError(FIELD_ID_NVIDIA_ENDPOINT)} />
       <DraftTextRow label="Model" value={nim.model} placeholder="nvidia/parakeet-ctc-1.1b-asr"
-        description="Free-form model slug exposed by your NIM server."
+        description="Model name on your NIM server."
         errorId={useId()} error={fieldErrors[FIELD_ID_NVIDIA_MODEL]} validate={validateModelName}
         onCommit={(value) => save({ ...nim, model: value.trim() }, FIELD_ID_NVIDIA_MODEL)}
         clearError={() => persistence.clearFieldError(FIELD_ID_NVIDIA_MODEL)} />
@@ -1432,7 +1423,7 @@ function NvidiaSpeechNimSection({ config, persistence, settingsIpc, transition }
         }, `nvidia-${key}`)}
       />
       <p role="note" className="border-b border-border/50 py-3.5 last:border-b-0 text-xs text-muted-foreground">
-        This endpoint is user-hosted, not an NVIDIA managed cloud service. Speech NIM typically requires a supported GPU server or WSL2 deployment.
+        This endpoint is one you host, not an NVIDIA managed cloud service. Speech NIM typically requires a supported GPU server or WSL2 deployment.
       </p>
     </>
   );
@@ -1601,7 +1592,7 @@ function WhisperLiveKitSection({
         label="Base URL"
         value={provider.baseUrl}
         placeholder="http://localhost:8000"
-        description="The service root. Shuddhalekhan derives /health, /asr, and /v1/audio/transcriptions from it."
+        description="The service address, including any path prefix your proxy adds."
         errorId={useId()}
         error={fieldErrors[FIELD_ID_WHISPER_LIVE_KIT_BASE_URL]}
         validate={validateWhisperLiveKitBaseUrl}
@@ -1616,7 +1607,7 @@ function WhisperLiveKitSection({
           { value: 'bearer', label: 'Bearer token' },
         ]}
         errorId={useId()}
-        description="Bearer tokens are stored in the secure credential vault and passed to health, batch, and WebSocket requests."
+        description="Bearer tokens are saved securely on this device and sent with WhisperLiveKit requests."
         onChange={(value) => save({ ...provider, auth: value as typeof provider.auth }, 'whisper-live-kit-auth')}
       />
       {provider.auth === 'bearer' ? (
@@ -1634,32 +1625,25 @@ function WhisperLiveKitSection({
           disabled={readiness?.state === 'checking'}
           onClick={() => void settingsIpc.checkTranscriptionReadiness().then(onReadinessChange)}
         >
-          {readiness?.state === 'checking' ? 'Checking…' : 'Check readiness'}
+          {readiness?.state === 'checking' ? 'Testing…' : 'Test connection'}
         </Button>
         {readiness ? <WhisperLiveKitReadinessTag readiness={readiness} /> : null}
       </div>
       <p role="note" className="border-b border-border/50 py-3.5 last:border-b-0 text-xs text-muted-foreground">
-        WhisperLiveKit is a user-hosted service. Dictation streams audio while recording to show previews, then inserts the final transcript once after stopping. If streaming fails, the complete recording is sent to the same service. Readiness opens a short-lived handshake socket and keeps no idle ASR connection.
+        WhisperLiveKit is a service you host. Dictation streams audio while recording to show previews, then inserts the final transcript once after stopping. If streaming fails, the complete recording is sent to the same service. Testing the connection doesn't keep it open.
       </p>
     </>
   );
 }
 
 function WhisperLiveKitReadinessTag({ readiness }: { readiness: TranscriptionReadiness }) {
+  if (readiness.state === 'checking') return null; // The Test connection button shows progress.
   const tone = readiness.state === 'ready'
     ? 'success'
-    : readiness.state === 'degraded'
-      ? 'warning'
-      : readiness.state === 'checking'
-        ? 'neutral'
-        : 'error';
+    : readiness.state === 'degraded' ? 'warning' : 'error';
   const label = readiness.state === 'ready'
     ? 'Ready'
-    : readiness.state === 'degraded'
-      ? 'Degraded'
-      : readiness.state === 'checking'
-        ? 'Checking'
-        : 'Unavailable';
+    : readiness.state === 'degraded' ? 'Limited' : 'Unavailable';
   return (
     <div className="flex min-w-0 items-center gap-2">
       <Tag tone={tone}>{label}</Tag>

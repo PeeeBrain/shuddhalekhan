@@ -13,7 +13,7 @@ export function localModelKey(language: string): 'english' | 'multilingual' {
 
 export async function transcribeOnDevice(uri: string, signal: AbortSignal, language: string): Promise<string> {
   signal.throwIfAborted();
-  if (!speech) throw new Error('On-device Parakeet requires the updated native app build.');
+  if (!speech) throw new Error('Install the updated app to use on-device Parakeet.');
   const selected = checkedLocalLanguage(language);
   if (await speech.getModelState(selected) !== 'ready') throw new Error('Download Parakeet for the selected language in Settings first.');
   signal.throwIfAborted();

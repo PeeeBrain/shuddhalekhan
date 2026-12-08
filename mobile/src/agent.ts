@@ -1,6 +1,7 @@
 import { runAgentLoop, type AgentStep } from '@shuddhalekhan/shared/agent-loop';
 import { createAgentModel, type AgentFetch } from '@shuddhalekhan/shared/agent-model';
 import { buildSystemPrompt, buildRuntimeContext } from '@shuddhalekhan/shared/agent-prompt';
+import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import { APICallError, RetryError, dynamicTool, jsonSchema, type ModelMessage, type Tool } from 'ai';
 import { z } from 'zod';
 import { MCPConnection, jsonObjectSchema } from './mcp';
@@ -88,7 +89,7 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
           deferLoading: true,
           // A failed call is returned to the model as a tool error, so it can explain or try another way.
           execute: async input => {
-            status(`Running ${server.name} / ${tool.name}…`);
+            status(`Using ${humanizeName(tool.name)} from ${server.name}…`);
             return connection.call(tool.name, parseResponse(jsonObjectSchema, input), signal);
           },
         });
@@ -114,7 +115,7 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
       },
     });
     const text = result.outputLimitReached ? `${result.text.trim()}\n\n_Cut off at the model's output limit._` : result.text.trim();
-    if (!text) throw new AgentError('The agent returned an empty response.');
+    if (!text) throw new AgentError("The agent didn't provide an answer.");
     status('Agent finished.');
     // Model-facing tool ids are positional; the user knows a tool by its MCP name.
     const steps = result.steps.map(step => ({ ...step, tools: step.tools.map(name => approvals.get(name)?.toolName ?? name) }));

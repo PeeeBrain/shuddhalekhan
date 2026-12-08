@@ -191,7 +191,7 @@ describe('runAgent', () => {
 
     await runAgent('run-1', 'hello', baseConfig as never, {}, new AbortController().signal, callbacks);
 
-    expect(callbacks.onStatus).toHaveBeenCalledWith('Using tools: weather');
+    expect(callbacks.onStatus).toHaveBeenCalledWith('Using Weather');
     expect(callbacks.onCompleted).toHaveBeenCalledWith('Weather is sunny', [], []);
   });
 
@@ -216,7 +216,7 @@ describe('runAgent', () => {
     expect(isStepCountMock.mock.calls).toEqual([[30], [1]]);
     expect(prepared[0]?.toolChoice).toBe('none');
     expect(prepared[0]?.messages.at(-1)).toMatchObject({ role: 'user', content: [{ text: expect.stringContaining('maximum number of steps') }] });
-    expect(callbacks.onCompleted).toHaveBeenCalledWith('Searched twice; one search remains.', expect.arrayContaining(['Max step guardrail reached']), expect.anything());
+    expect(callbacks.onCompleted).toHaveBeenCalledWith('Searched twice; one search remains.', expect.arrayContaining(['The agent reached its step limit.']), expect.anything());
   });
 
   it('marks an answer cut off at the output limit even when the tool list is too long to show', async () => {
@@ -530,7 +530,7 @@ describe('runAgent', () => {
       hadToolActivity: false,
     });
     expect(callbacks.onCompleted).toHaveBeenCalledWith(
-      'The agent completed, but returned an empty response.',
+      "The agent didn't provide an answer.",
       [],
       [],
     );
@@ -559,7 +559,7 @@ describe('runAgent', () => {
       hadToolActivity: true,
     });
     expect(callbacks.onCompleted).toHaveBeenCalledWith(
-      'The agent completed tool work but returned no final text.',
+      "The agent didn't provide an answer. Check Agent History before trying again.",
       [],
       [],
     );

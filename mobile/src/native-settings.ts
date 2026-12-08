@@ -9,7 +9,7 @@ import { ChatGptAuth, type ChatGptNative } from './chatgpt';
 
 const nativeChatGpt = requireOptionalNativeModule<ChatGptNative>('ShuddhalekhanChatGpt');
 const chatGptStorageKey = 'shuddhalekhan.chatgpt';
-const unavailable = async (): Promise<never> => { throw new Error('ChatGPT sign-in is unavailable in this build. Install a build with the native authentication module.'); };
+const unavailable = async (): Promise<never> => { throw new Error('Install the updated app to sign in with ChatGPT.'); };
 export const chatGptAuth = new ChatGptAuth({ fetch, now: Date.now, native: nativeChatGpt ?? {
   start: unavailable, open: unavailable, random: unavailable, challenge: unavailable, hostId: unavailable,
   cancel: async () => {},

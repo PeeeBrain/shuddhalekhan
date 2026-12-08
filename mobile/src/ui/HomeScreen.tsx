@@ -2,6 +2,7 @@ import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import { Host, Picker, Text as SwiftText } from '@expo/ui/swift-ui';
 import { disabled, pickerStyle, tag } from '@expo/ui/swift-ui/modifiers';
 import { isParakeetLanguage, languageLabel } from '../languages';
@@ -74,8 +75,8 @@ export function HomeScreen({ app, onOpenSettings, onReviewApproval }: { app: App
 
         {app.approval ? (
           <Card agent>
-            <Text style={type.headline}>{app.approval.toolName}</Text>
-            <Text style={type.footnote}>Tool approval needed · {app.approval.serverName}</Text>
+            <Text style={type.headline}>{humanizeName(app.approval.toolName)}</Text>
+            <Text style={type.footnote}>From {app.approval.serverName}</Text>
             <Button label="Review Request" kind="agent" wide onPress={onReviewApproval} />
           </Card>
         ) : null}
@@ -120,7 +121,7 @@ export function HomeScreen({ app, onOpenSettings, onReviewApproval }: { app: App
               <CopyShare text={response || transcript} />
               {canRetry && !response ? <Button label="Send Again" systemImage="paperplane" small kind="agent" onPress={app.retryAgent} /> : null}
             </View>
-            {app.canReply ? <Text style={type.caption}>Record an Agent command to reply. Clear starts fresh.</Text> : null}
+            {app.canReply ? <Text style={type.caption}>Record an Agent command to reply, or Clear to start over.</Text> : null}
           </Card>
         ) : transcript ? (
           <Card>
@@ -325,7 +326,7 @@ function Bubble({ text }: { text: string }) {
 function Steps({ steps }: { steps: AgentStep[] }) {
   const [open, setOpen] = useState(false);
   if (steps.length === 0) return null;
-  const tools = [...new Set(steps.flatMap(step => step.tools))];
+  const tools = [...new Set(steps.flatMap(step => step.tools))].map(humanizeName);
   return (
     <View style={home.steps}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
@@ -336,7 +337,7 @@ function Steps({ steps }: { steps: AgentStep[] }) {
       {open ? steps.map((step, index) => (
         <View key={index} style={home.step}>
           {step.text.trim() ? <Text style={type.footnote} selectable>{step.text.trim()}</Text> : null}
-          {step.tools.map((tool, toolIndex) => <Text key={toolIndex} style={type.footnote}>🔧 {tool}</Text>)}
+          {step.tools.map((tool, toolIndex) => <Text key={toolIndex} style={type.footnote}>{humanizeName(tool)}</Text>)}
         </View>
       )) : null}
     </View>

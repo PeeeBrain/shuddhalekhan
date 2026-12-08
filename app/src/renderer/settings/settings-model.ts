@@ -54,15 +54,15 @@ export const PROVIDER_GROUPS: Array<{ label: 'Local' | 'Cloud' | 'Custom'; optio
       { value: 'openai', label: 'OpenAI', description: 'OpenAI batch audio transcription.' },
       { value: 'sarvam', label: 'Sarvam AI', description: 'Saaras speech-to-text for Indian languages and English.' },
       { value: 'azure-speech', label: 'Microsoft Azure Speech', description: 'Azure Speech Fast Transcription.' },
-      { value: 'google-cloud-speech-v2', label: 'Google Cloud Speech-to-Text v2', description: 'Google synchronous Speech-to-Text v2.' },
+      { value: 'google-cloud-speech-v2', label: 'Google Cloud Speech-to-Text v2', description: 'Uses your Google Cloud project and credentials.' },
     ],
   },
   {
     label: 'Custom',
     options: [
-      { value: 'nvidia-speech-nim', label: 'NVIDIA Speech NIM', description: 'Self-hosted NVIDIA offline transcription.' },
+      { value: 'nvidia-speech-nim', label: 'NVIDIA Speech NIM', description: 'Self-hosted NVIDIA Speech NIM endpoint.' },
       { value: 'custom-open-ai-compatible', label: 'Custom OpenAI-compatible', description: 'A compatible private or local audio endpoint.' },
-      { value: 'whisper-live-kit', label: 'WhisperLiveKit', description: 'Self-hosted Dictation with live previews, health and protocol readiness checks.' },
+      { value: 'whisper-live-kit', label: 'WhisperLiveKit', description: 'Self-hosted Dictation with live previews.' },
     ],
   },
 ];

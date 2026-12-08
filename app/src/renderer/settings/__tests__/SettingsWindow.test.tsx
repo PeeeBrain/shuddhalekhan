@@ -947,7 +947,7 @@ describe('Settings section reachability', () => {
     } });
     await waitForLoaded();
 
-    expect(screen.getByText(/shows a preview while you speak; it replaces the former Live Dictation mode/)).toBeInTheDocument();
+    expect(screen.getByText(/shows a preview while you speak\.$/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Clean transcription' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: 'Dictation mode' }));
     expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Dictation', 'Corrected Dictation']);
@@ -1078,7 +1078,7 @@ describe('Settings section reachability', () => {
     expect(screen.getByRole('textbox', { name: 'Endpoint' })).toHaveValue('http://localhost:9000/v1/audio/transcriptions');
     expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('nvidia/parakeet');
     expect(screen.getByRole('button', { name: 'Check connectivity' })).toBeInTheDocument();
-    expect(screen.getByText(/user-hosted, not an NVIDIA managed cloud service/i)).toBeInTheDocument();
+    expect(screen.getByText(/one you host, not an NVIDIA managed cloud service/i)).toBeInTheDocument();
     expect(screen.getByRole('note', { name: 'Transcription privacy note' })).toHaveTextContent('configured NVIDIA Speech NIM endpoint');
   });
 
@@ -1101,9 +1101,9 @@ describe('Settings section reachability', () => {
     expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('WhisperLiveKit');
     expect(screen.getByRole('textbox', { name: 'Base URL' })).toHaveValue('http://127.0.0.1:8000');
     expect(screen.getByRole('combobox', { name: 'Authentication' })).toHaveTextContent('None (local service)');
-    expect(screen.getByRole('button', { name: 'Check readiness' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeInTheDocument();
     expect(await screen.findByText('Ready')).toBeInTheDocument();
-    expect(screen.getByText(/keeps no idle ASR connection/i)).toBeInTheDocument();
+    expect(screen.getByText(/doesn't keep it open/i)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Add dictionary word' })).toBeNull();
     expect(screen.getByText(/Your 1 saved word stays available for other providers/i)).toBeInTheDocument();
 
@@ -1297,7 +1297,8 @@ describe('Settings section reachability', () => {
     const insertion = await screen.findByRole('button', { name: /Text insertion/ }, { timeout: SLOW_CI_TIMEOUT });
     await waitFor(() => expect(insertion).toHaveTextContent('This Wayland desktop does not allow typing into other apps.'));
     expect(insertion).toHaveTextContent('Unavailable');
-    expect(screen.getByRole('button', { name: /Speech engine/ })).toHaveTextContent('Ready');
+    // The base config's engine is only settings-validated, so Home must not claim it is Ready.
+    expect(screen.getByRole('button', { name: /Speech engine/ })).toHaveTextContent('Configured');
     expect(screen.getByRole('button', { name: /Agent Mode/ })).toHaveTextContent('On');
     expect(screen.getByLabelText('Super+A')).toBeInTheDocument();
   });
@@ -1576,7 +1577,7 @@ describe('Settings section reachability', () => {
     await waitForLoaded();
 
     expect(
-      screen.getByText('Start WhisperLiveKit and check readiness'),
+      screen.getByText('Start WhisperLiveKit and test the connection'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Set the whisper.cpp endpoint')).toBeNull();
   });
@@ -1591,7 +1592,7 @@ describe('Settings section reachability', () => {
     });
     await waitForLoaded();
 
-    const item = screen.getByText('Start WhisperLiveKit and check readiness').closest('button');
+    const item = screen.getByText('Start WhisperLiveKit and test the connection').closest('button');
     expect(item).not.toBeNull();
     await waitFor(() => {
       expect(within(item as HTMLElement).getByText('Done')).toBeInTheDocument();
@@ -1614,7 +1615,7 @@ describe('Settings section reachability', () => {
     });
     await waitForLoaded();
 
-    const item = screen.getByText('Start WhisperLiveKit and check readiness').closest('button');
+    const item = screen.getByText('Start WhisperLiveKit and test the connection').closest('button');
     expect(item).not.toBeNull();
     await waitFor(() => {
       expect(within(item as HTMLElement).getByText('To do')).toBeInTheDocument();

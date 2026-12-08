@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { describeArguments, humanizeName } from '@shuddhalekhan/shared/mcp';
 import type { ReactNode } from 'react';
 import { AlertTriangle, Bot, Check, ShieldQuestion, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -115,7 +116,7 @@ export function RuntimeShellSurface() {
             </p>
           ) : null}
           <p className="mt-2 text-xs text-muted-foreground">
-            Use the Agent shortcut to reply. Dismiss to start fresh.
+            Press the Agent shortcut to reply, or Dismiss to start over.
           </p>
         </AgentCard>
       );
@@ -180,7 +181,7 @@ function StreamingSteps({ steps }: { steps: AgentStep[] }) {
 function Steps({ steps, live }: { steps: AgentStep[]; live: boolean }) {
   const work = steps.filter(step => step.text.trim() || step.tools.length > 0);
   if (work.length === 0) return null;
-  const tools = [...new Set(work.flatMap(step => step.tools))];
+  const tools = [...new Set(work.flatMap(step => step.tools))].map(humanizeName);
   return (
     <ChainOfThought defaultOpen={live} className="mb-3 border-b border-border/60 pb-2.5">
       <ChainOfThoughtHeader>
@@ -194,7 +195,7 @@ function Steps({ steps, live }: { steps: AgentStep[]; live: boolean }) {
               <ChainOfThoughtStep
                 key={toolIndex}
                 icon={Wrench}
-                label={tool}
+                label={humanizeName(tool)}
                 status={live && index === work.length - 1 ? 'active' : 'complete'}
               />
             ))}
@@ -240,7 +241,7 @@ function RecordingView({ snapshot }: { snapshot: Extract<RuntimePresentationSnap
         >
           {/* justify-end keeps the newest words visible; older lines clip off the top. */}
           <span>
-            <span className="mr-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Preview</span>
+            <span className="mr-1.5 text-muted-foreground">Preview</span>
             <span data-testid="streaming-committed" className="text-foreground">
               {committed}
             </span>
@@ -494,19 +495,19 @@ function ApprovalView({ snapshot }: { snapshot: AgentApprovalSnapshot }) {
         icon={ShieldQuestion}
         tone="warning"
         title="Approval needed"
-        meta={<p className="truncate font-mono text-[11px] text-muted-foreground">{server}:{snapshot.toolName}</p>}
+        meta={<p className="truncate text-xs text-muted-foreground">{server} · {snapshot.toolName}</p>}
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-3">
         <h1 className="text-[15px] font-semibold leading-snug text-foreground">
-          {humanize(snapshot.toolName)}
+          {humanizeName(snapshot.toolName)}
         </h1>
 
         {fields ? (
           <dl className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5">
             {fields.map(([key, value]) => (
               <div key={key} className="contents">
-                <dt className="truncate text-muted-foreground">{humanize(key)}</dt>
+                <dt className="truncate text-muted-foreground">{key}</dt>
                 <dd className="line-clamp-3 whitespace-pre-wrap break-words text-foreground">{value}</dd>
               </div>
             ))}
@@ -538,7 +539,7 @@ function ApprovalView({ snapshot }: { snapshot: AgentApprovalSnapshot }) {
 
       {submitting ? (
         <p role="status" aria-live="polite" className="shrink-0 px-4 pb-4 text-center text-xs font-medium text-muted-foreground">
-          Feedback sent. Continuing…
+          Sending…
         </p>
       ) : (
         <div className="flex shrink-0 items-center gap-1.5 border-t border-border/60 px-3 py-2.5">
@@ -568,29 +569,13 @@ function Kbd({ children }: { children: ReactNode }) {
   return <kbd aria-hidden="true" className="ml-1.5 font-sans text-[10px] font-normal opacity-60">{children}</kbd>;
 }
 
-/** Flat argument objects read as labeled fields; anything else stays raw only. */
-function describeArguments(value: unknown): Array<[string, string]> | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const entries = Object.entries(value);
-  if (entries.length === 0) return null;
-  return entries.map(([key, field]) => [
-    key,
-    typeof field === 'string' ? field : JSON.stringify(field) ?? String(field),
-  ]);
-}
-
-/** send_message / sendMessage -> "Send message". */
-function humanize(name: string): string {
-  const words = name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.]+/g, ' ').trim().toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 function isThinkingMessage(message: string): boolean {
   return /^thinking/i.test(message);
 }
 
 function formatArguments(value: unknown): string {
-  if (value === null || value === undefined) return 'No arguments.';
+  if (value === null || value === undefined || value === '' || value === '{}') return 'No arguments.';
+  if (typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0) return 'No arguments.';
   if (typeof value === 'string') return value;
 
   try {

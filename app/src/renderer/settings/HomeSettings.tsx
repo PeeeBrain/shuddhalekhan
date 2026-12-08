@@ -6,6 +6,7 @@ import { activeTrigger, useDesktopStatus } from './use-desktop-status';
 import type { SettingsSectionProps } from './settings-section-props';
 import type { SettingsSectionId } from './settings-nav';
 import { Keycaps, Tag, type TagTone } from './ui/rows';
+import { transcriptionProviderLabel } from './settings-model';
 import { SectionHeader, SettingsCard, SettingsPanel, SettingsPanelHeader } from './ui/SectionHeader';
 
 interface HomeSettingsProps extends SettingsSectionProps {
@@ -19,10 +20,13 @@ const READINESS_TONE: Record<TranscriptionReadiness['state'], TagTone> = {
   unavailable: 'error',
 };
 
+// Only these engines are actually reached by the readiness check; the rest only validate settings.
+const LIVE_CHECKED = new Set<string>(['managed-local', 'whisper-live-kit']);
+
 const READINESS_LABEL: Record<TranscriptionReadiness['state'], string> = {
   ready: 'Ready',
   checking: 'Checking',
-  degraded: 'Degraded',
+  degraded: 'Limited',
   unavailable: 'Not ready',
 };
 
@@ -40,7 +44,8 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
   }, [settingsIpc]);
 
   const servers = config.agent.mcpServers;
-  const connected = servers.filter((server) => mcpStatuses[server.id]?.status === 'connected').length;
+  const enabledServers = servers.filter((server) => server.enabled);
+  const connected = enabledServers.filter((server) => mcpStatuses[server.id]?.status === 'connected').length;
   const hasChosenMic = hasChosenMicrophone(config.selectedDeviceId);
   const dictation = activeTrigger(desktopStatus, 'dictation', config.shortcuts.dictation.binding);
   const agent = activeTrigger(desktopStatus, 'agent', config.shortcuts.agent.binding);
@@ -74,9 +79,14 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
         <SettingsCard>
           <StatusRow
             label="Speech engine"
-            detail={readiness?.message ?? 'Checking…'}
+            detail={readiness?.state !== 'ready' ? readiness?.message ?? ''
+              // Managed Local's message names the processor and any GPU fallback.
+              : config.transcription.activeProvider === 'managed-local' ? `${transcriptionProviderLabel('managed-local')} · ${readiness.message}`
+              : transcriptionProviderLabel(config.transcription.activeProvider)}
             tone={readiness ? READINESS_TONE[readiness.state] : 'neutral'}
-            status={readiness ? READINESS_LABEL[readiness.state] : 'Checking'}
+            status={!readiness ? 'Checking'
+              : readiness.state === 'ready' && !LIVE_CHECKED.has(config.transcription.activeProvider) ? 'Configured'
+              : READINESS_LABEL[readiness.state]}
             section="transcription"
             onNavigate={onNavigate}
           />
@@ -92,9 +102,9 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
           />
           <StatusRow
             label="Microphone"
-            detail={hasChosenMic ? 'Chosen device' : 'Follows the system default input'}
+            detail=""
             tone="success"
-            status={hasChosenMic ? 'Selected' : 'System default'}
+            status={hasChosenMic ? 'Chosen device' : 'System default'}
             section="shortcuts"
             onNavigate={onNavigate}
           />
@@ -109,9 +119,9 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
           {config.agent.enabled ? (
             <StatusRow
               label="MCP servers"
-              detail={servers.length ? servers.map((server) => server.displayName).join(', ') : 'No tools connected yet'}
-              tone={servers.length === 0 ? 'neutral' : connected === servers.length ? 'success' : 'warning'}
-              status={`${connected} of ${servers.length} connected`}
+              detail={!servers.length ? 'Add one in MCP Servers' : enabledServers.map((server) => server.displayName).join(', ')}
+              tone={enabledServers.length === 0 ? 'neutral' : connected === enabledServers.length ? 'success' : 'warning'}
+              status={!servers.length ? 'None' : enabledServers.length ? `${connected} of ${enabledServers.length} connected` : 'All off'}
               section="mcp"
               onNavigate={onNavigate}
             />
@@ -185,7 +195,7 @@ function StatusRow({ label, detail, tone, status, section, onNavigate }: {
     >
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">{label}</p>
-        <p className="truncate text-xs text-muted-foreground">{detail}</p>
+        {detail ? <p className="truncate text-xs text-muted-foreground">{detail}</p> : null}
       </div>
       <Tag tone={tone}>{status}</Tag>
       <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground transition-opacity group-hover:text-foreground" />

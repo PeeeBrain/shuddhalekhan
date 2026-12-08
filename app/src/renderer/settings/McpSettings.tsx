@@ -121,7 +121,7 @@ export function McpSettings({
         <div className="flex items-baseline justify-between gap-4 px-1">
           <h3 id="configured-mcp-heading" className="text-[13px] font-medium text-muted-foreground">Configured servers</h3>
           <p className="text-xs text-muted-foreground">
-            {servers.length === 0 ? 'None yet' : `${servers.length} configured`}
+            {servers.length === 0 ? '' : `${servers.length} configured`}
           </p>
         </div>
         {servers.length === 0 ? (
@@ -197,7 +197,6 @@ function McpServerForm({
           value={server.displayName}
           onChange={(event) => onChange({ ...server, displayName: event.target.value })}
         />
-        <p className="text-xs text-muted-foreground">Use a name you will recognize when the agent connects.</p>
       </div>
 
       <div className="settings-panel-muted flex items-center justify-between gap-4">
