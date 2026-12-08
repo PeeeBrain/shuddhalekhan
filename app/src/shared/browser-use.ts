@@ -9,8 +9,9 @@ export const BROWSER_USE_SOURCE_ID = 'native-browser';
 export const BROWSER_USE_VERSION = '0.45.0';
 
 /**
- * How the model sees a page. `hybrid`: an annotated screenshot whose numbered labels map to refs, acted on by ref.
- * `text`: an accessibility snapshot only. Each run offers one of the two, so the bench compares them cleanly.
+ * How the model sees a page. `text`, the default: an accessibility snapshot only. `hybrid`: an annotated screenshot
+ * whose numbered labels map to refs, acted on by ref. Text beat hybrid on cu-bench's web suite (15/15 against 14/15, at
+ * about two thirds of the tokens). Each run offers one of the two, so the bench compares them cleanly.
  */
 export type BrowserObservation = 'hybrid' | 'text';
 

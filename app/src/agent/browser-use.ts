@@ -119,7 +119,7 @@ export function createBrowserUseRun(options: {
   onToolFinished: (event: BrowserUseAudit) => void;
 }) {
   const { executable, profileDirectory, signal, getConfig, onToolStarted, onToolFinished } = options;
-  const observation = getConfig()?.observation ?? 'hybrid';
+  const observation = getConfig()?.observation ?? 'text';
   const tools: Record<string, Tool> = {};
   let stateDirectory: string | undefined;
   let transport: ManagedStdioMcpTransport | undefined;

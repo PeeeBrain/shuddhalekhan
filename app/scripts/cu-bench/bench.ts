@@ -4,7 +4,7 @@
 //   bun scripts/cu-bench/bench.ts login      # once: Sign in with ChatGPT for the bench; the session is reused by every worktree
 //   bun scripts/cu-bench/bench.ts run [--task id,id] [--trials 3] [--label baseline] [--model slug] [--reasoning high]
 //                                     [--timeout-min 20]
-//   bun scripts/cu-bench/bench.ts run --suite web [--observation hybrid|text] [...]   # browser use, any OS
+//   bun scripts/cu-bench/bench.ts run --suite web [--observation text|hybrid] [...]   # browser use, any OS
 //   bun scripts/cu-bench/bench.ts report .cache/cu-bench/<run>
 //
 // Provider: the installed app's Agent provider (~/.config/Shuddhalekhan), so the bench uses the same model and reasoning
@@ -327,7 +327,7 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
 type Row = Awaited<ReturnType<typeof runOne>>;
 
 async function runWeb(values: Record<string, string | undefined>, trials: number, timeoutMs: number) {
-  const observation = values.observation ?? 'hybrid';
+  const observation = values.observation ?? 'text';
   if (observation !== 'hybrid' && observation !== 'text') fail('--observation is hybrid or text');
   const ids = values.task?.split(',');
   const selected = ids ? ids.map(id => webTasks.find(task => task.id === id) ?? fail(`unknown web task ${id}`)) : webTasks;

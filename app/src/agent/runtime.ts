@@ -109,7 +109,7 @@ export async function runAgent(
       client,
       instructions: buildSystemPrompt(config.agent.customInstructions, [
         ...Object.keys(runTools).some(name => name.startsWith(`${COMPUTER_USE_SOURCE_ID}__`)) ? [COMPUTER_USE_INSTRUCTIONS] : [],
-        ...Object.keys(runTools).some(name => name.startsWith(`${BROWSER_USE_SOURCE_ID}__`)) ? [browserUseInstructions(config.agent.browserUse?.observation ?? 'hybrid')] : [],
+        ...Object.keys(runTools).some(name => name.startsWith(`${BROWSER_USE_SOURCE_ID}__`)) ? [browserUseInstructions(config.agent.browserUse?.observation ?? 'text')] : [],
       ]),
       messages: [...history, command],
       tools: runTools,
