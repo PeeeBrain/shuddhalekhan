@@ -1285,15 +1285,19 @@ describe('Settings section reachability', () => {
     expect(await screen.findByText(/input group access/)).toBeInTheDocument();
   });
 
-  it('ignores readiness from an engine the user switched away from', async () => {
-    renderSettings({
+  it('keeps the current engine\'s readiness when a late result for another engine arrives', async () => {
+    const { settingsIpc } = renderSettings({
       config: baseConfig({ transcription: { ...baseConfig().transcription, activeProvider: 'managed-local' } }),
-      transcriptionReadiness: { providerId: 'whisper-live-kit', state: 'ready', message: 'Live preview connection test passed.', checkedAt: null },
+      transcriptionReadiness: { providerId: 'managed-local', state: 'unavailable', message: 'Install the recommended local speech model to start Dictation.', checkedAt: null },
     });
-
     const engine = await screen.findByRole('button', { name: /Speech engine/ }, { timeout: SLOW_CI_TIMEOUT });
-    expect(engine).toHaveTextContent('Checking');
-    expect(engine).not.toHaveTextContent('Live preview connection test passed.');
+    await waitFor(() => expect(engine).toHaveTextContent('Not ready'));
+
+    const [[broadcast]] = (settingsIpc.onTranscriptionReadinessChanged as ReturnType<typeof mock>).mock.calls as [[(readiness: import('../../../types/ipc').TranscriptionReadiness) => void]];
+    act(() => broadcast({ providerId: 'whisper-live-kit', state: 'ready', message: 'Live preview connection test passed.', checkedAt: null }));
+
+    expect(engine).toHaveTextContent('Not ready');
+    expect(engine).toHaveTextContent('Install the recommended local speech model');
   });
 
   it('warns on Home before recording when Wayland cannot insert text, without blocking Agent Mode', async () => {

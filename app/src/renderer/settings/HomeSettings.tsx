@@ -32,19 +32,20 @@ const READINESS_LABEL: Record<TranscriptionReadiness['state'], string> = {
 
 /** Landing section: is everything ready, how do I start, what happened lately. */
 export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onOpenRun }: HomeSettingsProps) {
-  const [lastReadiness, setReadiness] = useState<TranscriptionReadiness | null>(null);
+  // Kept per engine, so a late result for an engine the user switched away from cannot replace the current one's.
+  const [readinessByEngine, setReadinessByEngine] = useState<Partial<Record<string, TranscriptionReadiness>>>({});
   const [runs, setRuns] = useState<AuditRunSummary[] | null>(null);
   const desktopStatus = useDesktopStatus(settingsIpc);
 
   useEffect(() => {
-    const off = settingsIpc.onTranscriptionReadinessChanged(setReadiness);
-    settingsIpc.checkTranscriptionReadiness().then(setReadiness).catch(() => setReadiness(null));
+    const store = (next: TranscriptionReadiness) => setReadinessByEngine((all) => ({ ...all, [next.providerId]: next }));
+    const off = settingsIpc.onTranscriptionReadinessChanged(store);
+    settingsIpc.checkTranscriptionReadiness().then(store).catch(() => undefined);
     settingsIpc.getAuditRuns().then((all) => setRuns(all.slice(0, 5))).catch(() => setRuns([]));
     return () => off?.();
   }, [settingsIpc]);
 
-  // A broadcast for an engine the user just switched away from must not describe the current one.
-  const readiness = lastReadiness?.providerId === config.transcription.activeProvider ? lastReadiness : null;
+  const readiness = readinessByEngine[config.transcription.activeProvider] ?? null;
   const servers = config.agent.mcpServers;
   const enabledServers = servers.filter((server) => server.enabled);
   const connected = enabledServers.filter((server) => mcpStatuses[server.id]?.status === 'connected').length;
