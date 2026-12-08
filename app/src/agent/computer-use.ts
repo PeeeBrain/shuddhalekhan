@@ -1,7 +1,7 @@
 import { createMCPClient } from '@ai-sdk/mcp';
 import { modelToolName } from '@shuddhalekhan/shared/mcp';
 import type { Tool } from 'ai';
-import { mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -362,7 +362,14 @@ export function createComputerUseRun(options: {
       inputSchema: inputs[name],
       needsApproval: () => policy(name) === 'alwaysAsk',
       execute: (input, { abortSignal }) => {
-        const result = queue.then(() => execute(name, input, abortSignal));
+        const startedAt = Date.now();
+        const result = queue.then(() => execute(name, input, abortSignal)).then(output => {
+          // cu-bench only: the exact call and the result the model saw, written as it happens so cancelled runs keep it.
+          const trace = process.env.SHUDDHALEKHAN_CU_TRACE;
+          // A trace the bench cannot write must not fail the desktop call.
+          if (trace) try { appendFileSync(trace, `${JSON.stringify({ t: startedAt, ms: Date.now() - startedAt, tool: name, input, output })}\n`, { mode: 0o600 }); } catch { /* trace lost */ }
+          return output;
+        });
         queue = result.then(() => undefined, () => undefined);
         return result;
       },

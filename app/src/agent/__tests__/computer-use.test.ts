@@ -32,6 +32,9 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
   writeFileSync(path, `#!${process.execPath}\nimport ${JSON.stringify(fixture)};\n`, { mode: 0o700 });
   const previousKey = process.env.NATIVE_FIXTURE_KEY;
   process.env.NATIVE_FIXTURE_KEY = 'private';
+  // cu-bench's trace must never cost the model a result: here every append fails, as the path is a directory.
+  const previousTrace = process.env.SHUDDHALEKHAN_CU_TRACE;
+  process.env.SHUDDHALEKHAN_CU_TRACE = dir;
   const run = withAdapter(path);
   try {
     expect(existsSync(log)).toBe(false);
@@ -126,6 +129,8 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
   } finally {
     if (previousKey === undefined) delete process.env.NATIVE_FIXTURE_KEY;
     else process.env.NATIVE_FIXTURE_KEY = previousKey;
+    if (previousTrace === undefined) delete process.env.SHUDDHALEKHAN_CU_TRACE;
+    else process.env.SHUDDHALEKHAN_CU_TRACE = previousTrace;
     await run.close();
     rmSync(dir, { recursive: true, force: true });
   }
