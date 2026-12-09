@@ -9,6 +9,7 @@ From Partha: I like ambitious ideas, simple systems, and software that feels obv
 - **Dictation**: speech to text pasted into the focused app ("transcription mode" in UI copy). **Agent Mode**: opt-in, one-off voice command to a local agent; its only history is a **reply** to the answer still on screen.
 - **sidecar**: the agent process in `app/src/agent/`. Electron main owns hotkeys, windows, config and approvals; the sidecar owns the AI SDK loop, MCP clients and the audit log. Desktop and iOS share the loop in `packages/shared`.
 - **provider**: an OpenAI-compatible model or a transcription engine (Managed Local, Whisper-compatible endpoint, cloud). Keys come from env vars, ChatGPT sign-in or the OS-encrypted credential vault, never plaintext config.
+- **Browser Use**: opt-in Agent Mode capability, separate from Computer Use, that drives the **agent browser**: a Chrome profile owned by the agent, never the user's own browser, logins or cookies. Desktop only; needs Google Chrome installed. A **browser session** lives as long as its answer, replies included. A **site approval** lets the agent act on one site for that session, replacing per-tool policies for browser tools.
 - **recording pill** (blue Dictation, red Agent), **toast**, **tool approval policy** (`disabled`, `alwaysAsk`, `alwaysAllow`; new tools start at `alwaysAsk`), **output script** (native, Roman, code-mixed Devanagari), **keyboard session** (iOS app mic session the keyboard extension dictates through).
 
 ## Hit every surface

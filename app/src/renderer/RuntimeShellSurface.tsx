@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { describeArguments, humanizeName } from '@shuddhalekhan/shared/mcp';
 import type { ReactNode } from 'react';
-import { AlertTriangle, Bot, Check, ShieldQuestion, Wrench } from 'lucide-react';
+import { AlertTriangle, Bot, Check, Globe, ShieldQuestion, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type {
   AgentApprovalChoice,
@@ -16,6 +16,7 @@ import { Textarea } from './components/ui/textarea';
 import { ChainOfThought, ChainOfThoughtContent, ChainOfThoughtHeader, ChainOfThoughtStep } from './components/ai-elements/chain-of-thought';
 import { ProcessingPill, RecordingPopup, ThinkingField } from './RecordingPopup';
 import { renderMarkdown } from './markdown';
+import { BrowserLiveView } from './BrowserLiveView';
 
 const ACTION_LABELS: Record<DictationRecoveryAction, string> = {
   'retry-paste': 'Retry paste',
@@ -65,6 +66,7 @@ export function RuntimeShellSurface() {
           announcement={snapshot.thread ? snapshot.message : undefined}
           growRef={snapshot.thread !== undefined}
           measureKey={snapshot.revision}
+          browserLive={snapshot.browserLive}
         >
           <Thread thread={snapshot.thread} />
           {isThinkingMessage(snapshot.message) ? <ThinkingField /> : snapshot.message}
@@ -81,6 +83,7 @@ export function RuntimeShellSurface() {
           announcement="Agent response is streaming"
           growRef
           measureKey={snapshot.revision}
+          browserLive={snapshot.browserLive}
         >
           <Thread thread={snapshot.thread} />
           <StreamingSteps steps={snapshot.steps} />
@@ -96,6 +99,7 @@ export function RuntimeShellSurface() {
           live={{ role: 'status', 'aria-live': 'polite' }}
           growRef
           measureKey={snapshot.revision}
+          browserLive={snapshot.browserLive}
           actions={
             <Button
               type="button"
@@ -143,11 +147,31 @@ export function RuntimeShellSurface() {
       );
     case 'agent-approval':
       return <ApprovalView key={snapshot.approvalId} snapshot={snapshot} />;
+    case 'agent-browser':
+      return <DrivingView />;
     default: {
       const _exhaustive: never = snapshot;
       return _exhaustive;
     }
   }
+}
+
+/** The user drives the agent browser. The agent has stopped; Hand back (or replying) returns the page to it. */
+function DrivingView() {
+  return (
+    <main className="agent-island flex h-screen w-screen flex-col overflow-hidden border text-card-foreground">
+      <IslandHeader icon={Globe} tone="primary" title="Agent browser · You're in control" />
+      <BrowserLiveView driving className="mx-3 min-h-0 flex-1" />
+      <div className="flex shrink-0 items-center gap-3 px-3 py-2.5">
+        <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          Sign in or finish the step, then hand back. Replying hands back too.
+        </p>
+        <Button type="button" size="sm" onClick={() => window.electronAPI.send('browser:hand-back')}>
+          Hand back
+        </Button>
+      </div>
+    </main>
+  );
 }
 
 /** The spoken commands as chat bubbles: earlier exchanges from replies, then the one being answered. */
@@ -348,6 +372,7 @@ function AgentCard({
   announcement,
   growRef,
   measureKey,
+  browserLive,
   actions,
   children,
 }: {
@@ -361,6 +386,8 @@ function AgentCard({
   growRef?: boolean;
   /** Changing this re-measures; stream deltas arrive as new revisions. */
   measureKey?: number;
+  /** Shows the agent browser's page above the content; its height is fixed chrome main accounts for. */
+  browserLive?: boolean;
   actions?: ReactNode;
   children: ReactNode;
 }) {
@@ -425,6 +452,7 @@ function AgentCard({
         <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
       ) : null}
       <IslandHeader icon={icon} tone={tone} title={title} />
+      {browserLive ? <BrowserLiveView driving={false} className="mx-4 mb-2 h-[242px] shrink-0" /> : null}
       <div
         ref={bodyRef}
         onScroll={(event) => {
@@ -497,6 +525,7 @@ function ApprovalView({ snapshot }: { snapshot: AgentApprovalSnapshot }) {
         title="Approval needed"
         meta={<p className="truncate text-xs text-muted-foreground">{server} · {snapshot.toolName}</p>}
       />
+      {snapshot.browserLive ? <BrowserLiveView driving={false} className="mx-4 mb-2 h-[242px] shrink-0" /> : null}
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-3">
         <h1 className="text-[15px] font-semibold leading-snug text-foreground">

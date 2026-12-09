@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, lstatSync } from 'node:fs';
+import { createWriteStream, existsSync, lstatSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
@@ -66,4 +66,18 @@ export async function installBrowserUse(dataDirectory: string, signal: AbortSign
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
+}
+
+/**
+ * The user's installed Google Chrome, a prerequisite for Browser Use: its vendor keeps it updated, and the agent's
+ * own profile lets it run beside the user's Chrome. Null when it isn't installed.
+ */
+export function findChrome(env: NodeJS.ProcessEnv = process.env): string | null {
+  // ponytail: standard install folders only; add the App Paths registry entry if a custom install location ever matters.
+  const candidates = windows
+    ? [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean)
+      .map(root => join(root!, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+    : (env.PATH ?? '').split(delimiter).filter(Boolean)
+      .flatMap(directory => ['google-chrome-stable', 'google-chrome'].map(name => join(directory, name)));
+  return candidates.find(path => existsSync(path)) ?? null;
 }

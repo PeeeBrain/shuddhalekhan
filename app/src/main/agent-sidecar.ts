@@ -5,7 +5,7 @@ import type { AgentProviderConfig, AgentProviderTestResult, AppConfig } from '..
 import { failedProviderTest } from '../shared/agent-provider';
 import { providerTestCancelled, providerTestTimedOut } from '../shared/agent-provider-test';
 import { MCP_REGISTRY_CLOSE_TIMEOUT_MS, PROVIDER_TEST_RESPONSE_TIMEOUT_MS, SIDECAR_SHUTDOWN_TIMEOUT_MS } from '../shared/agent-timeouts';
-import type { ElectronToSidecarMessage, SidecarEvent } from '../agent/protocol';
+import type { ConfigUpdateMessage, ElectronToSidecarMessage, SidecarEvent } from '../agent/protocol';
 import { JsonlProcessManager, type JsonlProcessLaunch } from './jsonl-process-manager';
 import { getPersistentStoreDirectory } from './store-path';
 import { resolveAuditDbPath } from '../shared/audit-db';
@@ -43,6 +43,8 @@ export type SidecarManagerDeps = {
   onLifecycleError?: (error: SidecarLifecycleError) => void;
   onGenerationExit?: () => void;
   computerUseExecutable?: () => string | undefined;
+  /** Browser Use's helper, agent profile and Chrome, once installed and found; undefined turns it off. */
+  browserUse?: () => NonNullable<ConfigUpdateMessage['browserUse']> | undefined;
 };
 
 
@@ -57,6 +59,7 @@ export class AgentSidecarManager {
   private readonly onLifecycleError?: (error: SidecarLifecycleError) => void;
   private readonly onGenerationExit?: () => void;
   private readonly computerUseExecutable?: () => string | undefined;
+  private readonly browserUse?: SidecarManagerDeps['browserUse'];
 
   constructor(
     private readonly onEvent: SidecarEventHandler,
@@ -73,18 +76,28 @@ export class AgentSidecarManager {
     this.onLifecycleError = deps.onLifecycleError;
     this.onGenerationExit = deps.onGenerationExit;
     this.computerUseExecutable = deps.computerUseExecutable;
+    this.browserUse = deps.browserUse;
   }
 
   start(config: AppConfig, agentApiKey?: string): void {
     this.ensureGeneration();
     const computerUseExecutable = config.agent.enabled && config.agent.computerUse?.enabled
       ? this.computerUseExecutable?.() : undefined;
+    // Exploratory: no Settings section yet, so an installed Browser Use is on with its default policies.
+    const browserUse = config.agent.enabled ? this.browserUse?.() : undefined;
     this.sendOrQueue({
       type: 'config:update',
-      config,
+      config: browserUse && !config.agent.browserUse
+        ? { ...config, agent: { ...config.agent, browserUse: { enabled: true, toolPolicies: {} } } } : config,
       ...(agentApiKey ? { agentApiKey } : {}),
       ...(computerUseExecutable ? { computerUseExecutable } : {}),
+      ...(browserUse ? { browserUse } : {}),
     });
+  }
+
+  /** Take over, hand back, or (answer dismissed) close the agent browser. */
+  sendBrowser(type: 'browser:take-over' | 'browser:hand-back' | 'browser:close'): void {
+    this.sendOrQueue({ type });
   }
 
   async closeComputerUse(config: AppConfig, agentApiKey?: string): Promise<void> {

@@ -1,11 +1,13 @@
 import { createMCPClient } from '@ai-sdk/mcp';
 import { modelToolName } from '@shuddhalekhan/shared/mcp';
 import type { Tool } from 'ai';
+import { execFile } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { z } from 'zod';
 import { BROWSER_USE_SOURCE_ID, BROWSER_USE_TOOLS, browserUseToolPolicy, type BrowserObservation, type BrowserUseConfig, type BrowserUseToolName } from '../shared/browser-use';
 import { sessionVariables } from './computer-use';
@@ -113,22 +115,32 @@ ${look}
 </browser_use>`;
 }
 
+/**
+ * One browser session's tools. The session outlives a command (a reply continues on the same page), so `signal` is
+ * the session's, not a run's; a call cancelled with its run leaves the session open.
+ */
 export function createBrowserUseRun(options: {
   executable: string;
   profileDirectory: string;
+  /** The user's installed Google Chrome; agent-browser discovers one itself when absent (cu-bench). */
+  chromeExecutable?: string;
   signal: AbortSignal;
+  /** Once per session, after the first call that opened Chrome: the localhost port its page streams on. */
+  onLive?: (port: number) => void;
   getConfig: () => BrowserUseConfig | undefined;
   onToolStarted: (name: BrowserUseToolName) => void;
   onToolFinished: (event: BrowserUseAudit) => void;
 }) {
-  const { executable, profileDirectory, signal, getConfig, onToolStarted, onToolFinished } = options;
+  const { executable, profileDirectory, chromeExecutable, signal, getConfig, onLive, onToolStarted, onToolFinished } = options;
   const observation = getConfig()?.observation ?? 'text';
   const tools: Record<string, Tool> = {};
   let stateDirectory: string | undefined;
   let transport: ManagedStdioMcpTransport | undefined;
+  let helper: { env: Record<string, string>; config: string } | undefined;
   let connection: ReturnType<typeof connect> | undefined;
   let closing: Promise<void> | undefined;
   let queue = Promise.resolve();
+  let live = false;
 
   const policy = (name: BrowserUseToolName) => {
     const config = getConfig();
@@ -152,12 +164,14 @@ export function createBrowserUseRun(options: {
       AGENT_BROWSER_NO_VERSION_CHECK: '1',
       // A sidecar killed before it closes the browser must not leave Chrome running for long.
       AGENT_BROWSER_IDLE_TIMEOUT_MS: '600000',
-      ...(process.env.SHUDDHALEKHAN_BROWSER_EXECUTABLE ? { AGENT_BROWSER_EXECUTABLE_PATH: process.env.SHUDDHALEKHAN_BROWSER_EXECUTABLE } : {}),
+      ...(process.env.SHUDDHALEKHAN_BROWSER_EXECUTABLE ?? chromeExecutable
+        ? { AGENT_BROWSER_EXECUTABLE_PATH: process.env.SHUDDHALEKHAN_BROWSER_EXECUTABLE ?? chromeExecutable! } : {}),
     };
     for (const name of sessionVariables) {
       const entry = process.env[name];
       if (entry !== undefined) env[name] = entry;
     }
+    helper = { env, config };
     transport = new ManagedStdioMcpTransport({ launch: { command: executable, args: ['mcp', '--config', config], env }, cancelToolCallsOnClose: true });
     const client = await createMCPClient({ transport, maxRetries: 0 });
     const { tools: catalog } = await client.listTools();
@@ -195,6 +209,20 @@ export function createBrowserUseRun(options: {
 
   function onAbort() { void close().catch(() => undefined); }
 
+  /** Streaming is on for every agent-browser session; the live view only needs its port. */
+  // Asked of the CLI on the same session: the MCP stream tool only ships in the `debug` profile, which also brings
+  // clipboard, install and chat tools this session should not have.
+  async function reportLive() {
+    if (live || !onLive || !helper) return;
+    live = true;
+    const { stdout } = await promisify(execFile)(executable, ['--config', helper.config, '--json', 'stream', 'status'],
+      { env: helper.env, timeout: 5000, maxBuffer: 65_536, windowsHide: true }).catch(() => ({ stdout: '' }));
+    let data: unknown;
+    try { data = JSON.parse(stdout).data; } catch { /* no port */ }
+    const port = z.object({ port: z.number().int().min(1).max(65535) }).safeParse(data).data?.port;
+    if (port && !closing) onLive(port);
+  }
+
   async function execute(name: BrowserUseToolName, input: unknown, callSignal?: AbortSignal): Promise<BrowserToolOutput> {
     const startedAt = Date.now();
     let resultBytes = 0;
@@ -222,6 +250,7 @@ export function createBrowserUseRun(options: {
       const result = resultSchema.safeParse(await client.callTool({ ...helperCall(name, args), options: { signal: toolSignal } }));
       if (closing || toolSignal.aborted) return fail('BROWSER_USE_DISABLED', 'Browser use is unavailable for this run.');
       if (!result.success) return fail('INVALID_RESULT', 'The browser returned an unexpected result.');
+      void reportLive();
       const texts = result.data.content.flatMap(part => 'text' in part && typeof part.text === 'string' ? [part.text] : []);
       if (result.data.isError) {
         errorCode = 'BROWSER_ERROR';
@@ -251,6 +280,8 @@ export function createBrowserUseRun(options: {
       resultBytes = Buffer.byteLength(message) + data.length;
       return { text: message, image: { data, mediaType: 'image/jpeg' } };
     } catch {
+      // The command stopped (the user took over, or cancelled a step): the page is still theirs to continue from.
+      if (!signal.aborted && callSignal?.aborted) return fail('BROWSER_USE_STOPPED', 'The command stopped before this browser call finished.');
       await close().catch(() => undefined);
       return fail('BROWSER_USE_FAILED', 'The browser call failed or was cancelled. Start a new Agent command to try again.');
     } finally {

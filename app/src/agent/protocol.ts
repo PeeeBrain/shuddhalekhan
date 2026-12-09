@@ -85,6 +85,9 @@ export type SidecarEvent =
   | { type: 'memory:propose'; agentRunId: string; requestId: string; revision: string; updates: AgentMemoryUpdate[] }
   | { type: 'memory:status'; agentRunId: string; status: string }
   | { type: 'provider:test-result'; requestId: string; result: AgentProviderTestResult }
+  /** The agent browser is open and streams its page on this localhost port; it outlives runs until `browser:closed`. */
+  | { type: 'browser:live'; port: number }
+  | { type: 'browser:closed' }
   | SidecarReadyEvent
   | SidecarShutdownCompleteEvent
   | McpServerStatusEvent
@@ -103,8 +106,8 @@ export type ConfigUpdateMessage = {
   agentApiKey?: string;
   computerUseExecutable?: string;
   computerUseCloseRequestId?: string;
-  /** The pinned agent-browser and the agent's own Chrome profile; both or neither. */
-  browserUse?: { executable: string; profileDirectory: string };
+  /** The pinned agent-browser and the agent's own Chrome profile; both or neither. Chrome: the user's installed Google Chrome. */
+  browserUse?: { executable: string; profileDirectory: string; chromeExecutable?: string };
 };
 
 export type AgentStartMessage = {
@@ -142,6 +145,11 @@ export type ElectronToSidecarMessage =
   | { type: 'memory:commit-result'; agentRunId: string; requestId: string; result: AgentMemoryCommitResult }
   | { type: 'provider:test'; requestId: string; provider: AgentProviderConfig; apiKey?: string }
   | { type: 'provider:cancel-test'; requestId: string }
+  /** The user drives the agent browser: the running command stops, the browser session stays. */
+  | { type: 'browser:take-over' }
+  | { type: 'browser:hand-back' }
+  /** The answer was dismissed: its browser session ends. */
+  | { type: 'browser:close' }
   | ConfigUpdateMessage
   | AgentStartMessage
   | AgentCancelMessage
@@ -187,12 +195,16 @@ export function parseElectronMessage(line: string): ElectronToSidecarMessage | n
       const fields = z.object({
         computerUseExecutable: absolutePath.optional(),
         computerUseCloseRequestId: z.string().uuid().optional(),
-        browserUse: z.object({ executable: absolutePath, profileDirectory: absolutePath }).optional(),
+        browserUse: z.object({ executable: absolutePath, profileDirectory: absolutePath, chromeExecutable: absolutePath.optional() }).optional(),
       }).safeParse(parsed);
       if (!fields.success || (fields.data.computerUseExecutable && fields.data.computerUseCloseRequestId)
         || !parsed.config?.agent) return null;
       return { ...parsed, ...fields.data, type: 'config:update', config: parsed.config };
     }
+    case 'browser:take-over':
+    case 'browser:hand-back':
+    case 'browser:close':
+      return { type: parsed.type };
     case 'agent:cancel':
     case 'approval:decision':
     case 'mcp:test-server':

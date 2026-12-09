@@ -3,7 +3,9 @@ import { COMPUTER_USE_SOURCE_ID, COMPUTER_USE_TOOLS, computerUseToolPolicy } fro
 import { handle } from './typed-ipc';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
-import { app, dialog, ipcMain, session, shell, Notification, powerMonitor } from 'electron';
+import { app, clipboard, dialog, ipcMain, session, shell, Notification, powerMonitor } from 'electron';
+import { BrowserLiveView } from './browser-live-view';
+import { browserUsePaths, findChrome, installBrowserUse } from './browser-use';
 
 import { getSettingsWindow, openSettingsWindow, setSettingsWindowClosedHandler } from './settings-window';
 import { createTray, getAudioDevices, updateAudioDevices, updateTrayMenu, updateShortcutPauseState, updateUpdaterStatus } from './tray';
@@ -50,7 +52,7 @@ import {
 } from './last-transcript';
 import { getAuditRuns, getAuditRunDetail, closeDb } from './audit-db';
 import { deliveryOf, openDictationHistory, transcriptionModel, type DictationHistory } from './dictation-history';
-import type { AgentApprovalChoice, AppConfig, AudioDevice, DictationDelivery, InjectResult, McpStatusSnapshot, McpToolPolicyKey, UpdateStatus } from '../types/ipc';
+import type { AgentApprovalChoice, AppConfig, AudioDevice, BrowserInput, DictationDelivery, InjectResult, McpStatusSnapshot, McpToolPolicyKey, UpdateStatus } from '../types/ipc';
 import type { RecordingResult } from './recording-session';
 import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
 import { createRuntimeReadinessBarrier } from './runtime-readiness';
@@ -154,6 +156,7 @@ function resetMcpStatusSnapshot(): void {
 // A runtime-generation boundary invalidates every live server status.
 function notifyAgentRuntimeStopped(message: string): void {
   resetMcpStatusSnapshot();
+  showBrowser(null);
   // One persistent failure card for unexpected loss; replacement,
   // disablement, and shutdown never reach this path.
   runtimeShell.showAgentFailed(activeAgentRun?.id ?? null, message);
@@ -173,12 +176,37 @@ const sidecarEventRouter = createSidecarEventRouter({
   onAgentTerminal: (agentRunId) => {
     if (activeAgentRun?.id === agentRunId) activeAgentRun = null;
   },
+  onBrowser: port => showBrowser(port),
 });
+const browserLiveView = new BrowserLiveView(frame => runtimeShell.sendBrowserFrame(frame));
+/** The sidecar's agent browser opened (its stream port) or closed (null), including with the sidecar itself. */
+function showBrowser(port: number | null): void {
+  if (port === null) browserLiveView.close();
+  else browserLiveView.connect(port);
+  runtimeShell.setBrowserLive(port !== null);
+}
+/** Set once the helper is installed and Chrome found; exploratory, behind SHUDDHALEKHAN_BROWSER_USE=1 until Settings has a switch. */
+let browserUse: { executable: string; profileDirectory: string; chromeExecutable: string } | undefined;
+async function prepareBrowserUse(): Promise<void> {
+  const chromeExecutable = findChrome();
+  if (!chromeExecutable) return console.warn('Browser Use needs Google Chrome installed.');
+  const executable = await installBrowserUse(getPersistentStoreDirectory(), AbortSignal.timeout(5 * 60_000));
+  if (!executable) return console.warn('Browser Use has no helper for this platform.');
+  browserUse = { executable, profileDirectory: browserUsePaths(getPersistentStoreDirectory()).profile, chromeExecutable };
+  const config = getConfig();
+  if (config.agent.enabled) agentSidecar.start(config, getAgentSidecarApiKey(config, credentialVault));
+}
+function handBackBrowser(): void {
+  if (!runtimeShell.isBrowserDriving()) return;
+  runtimeShell.setBrowserDriving(false);
+  agentSidecar.sendBrowser('browser:hand-back');
+}
 const computerUse = createComputerUseInstaller(getPersistentStoreDirectory(), status => {
   getSettingsWindow()?.webContents.send('computer-use:status-changed', status);
 });
 const agentSidecar = new AgentSidecarManager(sidecarEventRouter.handle, {
   computerUseExecutable: computerUse.executable,
+  browserUse: () => browserUse,
   onLifecycleError: () => {
     notifyAgentRuntimeStopped('Agent runtime could not start securely. Check the logs and try again.');
   },
@@ -219,6 +247,8 @@ const recordingSession = new RecordingSession({
   onBegin: (intent) => {
     retryPaste?.abort();
     if (intent !== 'agent') return;
+    // Speaking a reply hands the browser back to the agent.
+    handBackBrowser();
     // Read before the new recording clears the card: an answer still on screen is being replied to.
     continueFromRunId = runtimeShell.getPresentedCompletedRunId();
     invalidateActiveAgentRun();
@@ -831,6 +861,7 @@ async function applyConfig<K extends keyof AppConfig>(key: K, value: AppConfig[K
   if (sidecarAction === 'stop') {
     await agentSidecar.stop();
     resetMcpStatusSnapshot();
+    showBrowser(null);
   } else if (sidecarAction === 'start') {
     agentSidecar.start(config, getAgentSidecarApiKey(config, credentialVault));
   }
@@ -933,6 +964,29 @@ ipcMain.on('runtime:agent-card-size', (_event, height: number) => {
 
 ipcMain.on('runtime:agent-dismiss', () => {
   runtimeShell?.dismissAgentCard();
+  // Dismissing the answer ends its browser session; the sidecar keeps one a run still owns.
+  agentSidecar.sendBrowser('browser:close');
+});
+
+ipcMain.on('browser:take-over', () => {
+  runtimeShell.setBrowserDriving(true);
+  if (runtimeShell.isBrowserDriving()) agentSidecar.sendBrowser('browser:take-over');
+});
+ipcMain.on('browser:hand-back', handBackBrowser);
+ipcMain.on('browser:ack', (_event, seq?: number) => browserLiveView.ack(seq));
+ipcMain.on('browser:input', (_event, input: BrowserInput) => {
+  if (runtimeShell.isBrowserDriving()) browserLiveView.input(input);
+});
+// The headless page ignores Ctrl+V, so main types the clipboard, read only on the user's paste keystroke.
+ipcMain.on('browser:paste', () => {
+  if (!runtimeShell.isBrowserDriving()) return;
+  for (const char of clipboard.readText().replace(/\r\n?/g, '\n')) {
+    const key = char === '\n'
+      ? { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 0 }
+      : { key: char, code: '', windowsVirtualKeyCode: 0, modifiers: 0 };
+    browserLiveView.input({ type: 'input_keyboard', eventType: 'keyDown', text: char === '\n' ? '\r' : char, ...key });
+    browserLiveView.input({ type: 'input_keyboard', eventType: 'keyUp', ...key });
+  }
 });
 
 ipcMain.on('surface-paint-proxy', (_event, surface: string) => {
@@ -1034,6 +1088,9 @@ if (!gotSingleInstanceLock) {
         startupConfig,
         getAgentSidecarApiKey(startupConfig, credentialVault),
       );
+    }
+    if (process.env.SHUDDHALEKHAN_BROWSER_USE === '1') {
+      void prepareBrowserUse().catch(error => console.error('Browser Use could not start:', error));
     }
     if (startupConfig.onboarding.status === 'pending') openSettingsWindow();
     // The user opted in earlier; reconnect at launch (never after recognition).
