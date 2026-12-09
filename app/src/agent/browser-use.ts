@@ -22,6 +22,7 @@ const inputs = {
   browser_get_text: z.strictObject({ ref: ref.optional().describe('Omit to read the whole page.') }),
   browser_tab_list: z.strictObject({}),
   browser_wait_for_text: z.strictObject({ text: z.string().min(1).max(512), timeout: z.number().int().min(1).max(10_000).optional() }),
+  browser_eval: z.strictObject({ script: z.string().min(1).max(16_384).describe('JavaScript run in the page. The value of the last expression comes back as JSON: filter, count or slice in the script and return only what you need.') }),
   browser_open: z.strictObject({ url: webAddress }),
   browser_click: z.strictObject({ ref }),
   browser_fill: z.strictObject({ ref, text }),
@@ -42,6 +43,7 @@ function helperCall(name: BrowserUseToolName, args: Record<string, unknown>): { 
     case 'browser_get_text': return { name: 'agent_browser_get_text', arguments: selector(args.ref ?? 'body') };
     case 'browser_tab_list': return { name: 'agent_browser_tab_list', arguments: {} };
     case 'browser_wait_for_text': return { name: 'agent_browser_wait_for_text', arguments: { text: args.text, waitTimeoutMs: args.timeout ?? 5000 } };
+    case 'browser_eval': return { name: 'agent_browser_eval', arguments: { script: args.script, timeoutMs: 10_000 } };
     case 'browser_open': return { name: 'agent_browser_open', arguments: { url: args.url } };
     case 'browser_click': return { name: 'agent_browser_click', arguments: selector(args.ref) };
     case 'browser_fill': return { name: 'agent_browser_fill', arguments: { ...selector(args.ref), text: args.text } };
@@ -102,6 +104,7 @@ export function browserUseInstructions(observation: BrowserObservation) {
 The ${BROWSER_USE_SOURCE_ID}__browser_* tools drive the agent's own Chrome. It runs out of sight with its own profile, so the user keeps working and their own browser is never touched. Use these tools for anything on a website, never the desktop tools.
 - Start with browser_open.
 ${look}
+- On a long page (a big thread, table or list), use browser_eval to query the DOM (querySelectorAll, filter, map, slice, counts) and return only what the task needs, instead of reading the whole page.
 - Act only on refs from your latest look, and look again after any action that changes the page.
 - Submit forms with the page's own button, or browser_press Enter in a field.
 - When a site needs a sign-in, a CAPTCHA or a code from the user's phone, stop and tell the user. Hand back before paying or sending money, deleting something permanently, changing a password, or accepting an agreement.
@@ -225,6 +228,10 @@ export function createBrowserUseRun(options: {
         const message = cap(texts.join('\n') || 'The browser action failed.');
         resultBytes = Buffer.byteLength(message);
         return { text: message };
+      }
+      // A script's result is refused, not cut: half a JSON value misleads, and the model can always return less.
+      if (name === 'browser_eval' && Buffer.byteLength(texts.join('\n')) > maxResultBytes) {
+        return fail('RESULT_TOO_LARGE', 'The script returned more than 64 KiB. Filter, count or slice inside the script and return less.');
       }
       if (name !== 'browser_screenshot') {
         const message = cap(texts.map(withoutLifecycle).join('\n'));

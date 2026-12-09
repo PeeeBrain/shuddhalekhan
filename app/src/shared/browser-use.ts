@@ -23,6 +23,8 @@ export const BROWSER_USE_TOOLS = [
   { name: 'browser_get_text', label: 'Read text', defaultPolicy: 'alwaysAllow' },
   { name: 'browser_tab_list', label: 'List tabs', defaultPolicy: 'alwaysAllow' },
   { name: 'browser_wait_for_text', label: 'Wait for text', defaultPolicy: 'alwaysAllow' },
+  // Runs in the page, so it can change it like any action: asks by default. Lets the model filter a long page down to what it needs.
+  { name: 'browser_eval', label: 'Run a script on the page', defaultPolicy: 'alwaysAsk' },
   { name: 'browser_open', label: 'Open a web address', defaultPolicy: 'alwaysAsk' },
   { name: 'browser_click', label: 'Click', defaultPolicy: 'alwaysAsk' },
   { name: 'browser_fill', label: 'Fill a field', defaultPolicy: 'alwaysAsk' },

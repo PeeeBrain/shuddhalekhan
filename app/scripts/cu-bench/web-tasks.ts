@@ -189,6 +189,7 @@ const posts = [
   ['p4', 'IndianBikes', 'Interceptor 650 heating up in bumper to bumper traffic', 'arun.twin', 30, 97],
   ['p5', 'pune', 'Baner road traffic is insane today', 'punekar99', 0, 1204],
   ['p6', 'IndianBikes', "Weekly 'Which bike should I buy?' thread", 'AutoModerator', 1, 45],
+  ['p7', 'IndianBikes', 'Himalayan 450 highway mileage megathread: post your numbers', 'AutoModerator', 14, 900],
 ] as const;
 type Comment = [user: string, points: number, text: string, replies?: Comment[], collapsed?: boolean];
 const thread: Comment[] = [
@@ -205,6 +206,18 @@ const moreComments: Comment[] = [
   ['mudplugger', 51, 'Mine was fixed by cleaning the radiator fins, they were packed with mud from the monsoon rides.'],
   ['scooty_supremacy', -12, 'Sell it and buy an Activa lol'],
 ];
+// A thread too long to read in one go (over the 64 KiB result cap): one needle and a count that only a script gets right.
+const routes = ['Mumbai-Pune expressway', 'NH48 to Goa', 'Bangalore-Mysore highway', 'Pune-Nashik', 'Delhi-Jaipur NH48', 'Chennai-Pondicherry ECR'];
+const megathread: Comment[] = Array.from({ length: 900 }, (_, index) => {
+  const user = index === 519 ? 'ghat_rider_88' : `rider_${(index * 7919) % 100_000}`;
+  if (index % 9 === 4) return [user, index % 13, ['Following.', 'What tyres are you running?', 'Does the windscreen help at 100+?'][index % 3]!];
+  const mileage = index === 519 ? 39.7 : 28 + ((index * 37) % 110) / 10;
+  const route = routes[index % routes.length];
+  const text = [`Highway mileage ${mileage} kmpl on the ${route}, two up with luggage.`, `Got ${mileage} kmpl riding the ${route} at 80-90.`,
+    `${route}: ${mileage} kmpl, tank to tank.`][index % 3]!;
+  return [user, (index * 31) % 120, text];
+});
+const mileages = megathread.flatMap(([, , text]) => text.match(/([\d.]+) kmpl/)?.[1] ?? []).map(Number);
 const renderComments = (list: Comment[]): string => list.map(([user, points, text, replies, collapsed]) => `<div class=comment><div class=meta>u/${user} · ${points} points</div><p>${escape(text)}</p>${!replies ? ''
   : collapsed ? `<details><summary>${replies.length} more replies</summary>${renderComments(replies)}</details>` : renderComments(replies)}</div>`).join('');
 const forumCss = `.post{border:1px solid #ddd;border-radius:8px;padding:10px 14px;margin:10px 0;display:block;text-decoration:none} .meta{color:#666;font-size:12px}
@@ -230,7 +243,7 @@ function forum(url: URL) {
     ? 'Bought my 450 in August. In stop-go traffic on FC Road the temperature bar hits the top within 15 minutes and the warning light comes on. I never hear the radiator fan. Coolant looks fine to me. Anyone else?'
     : 'Title says it all.';
   return doc(`${post[2]} : r/${post[1]}`, forumCss, `${forumHeader}<main><div class=meta>r/${post[1]} · Posted by u/${post[3]} · ${ago(post[4])}</div><h1>${post[2]}</h1><p>${body}</p>
-<h3>${post[5]} comments</h3><div id=comments>${post[0] === 'p2' ? renderComments(thread) : ''}</div>${post[0] === 'p2' ? '<button id=more>View 3 more comments</button>' : ''}</main>
+<h3>${post[5]} comments</h3><div id=comments>${post[0] === 'p2' ? renderComments(thread) : post[0] === 'p7' ? renderComments(megathread) : ''}</div>${post[0] === 'p2' ? '<button id=more>View 3 more comments</button>' : ''}</main>
 <div class=overlay id=app-sheet><div class=sheet role=dialog aria-label="Open in app"><h2>See this post in the forum app</h2><p>Get the full experience with faster loading and notifications.</p>
 <p><a href="/forum/get-app"><button>Open app</button></a> <button id=browser>Continue in browser</button></p></div></div>`,
   `document.getElementById('browser').onclick = () => document.getElementById('app-sheet').remove();
@@ -426,5 +439,19 @@ export const webTasks: WebTask[] = [
     id: 'web-rail',
     instruction: `Using ${BASE}/rail, find the cheapest train from Pune to Mumbai on Saturday 12 December that gets in before 11 am. Tell me the train number and fare.`,
     check: (_, response) => /01131/.test(response) && /175/.test(response) ? true : `answer: ${response.slice(0, 120)}`,
+  },
+  // Long pages: the case browser_eval exists for. Run with and without it (--disable browser_eval) to see what it buys.
+  {
+    id: 'web-long-needle',
+    instruction: `In the Himalayan 450 highway mileage megathread on ${BASE}/forum, what mileage did u/ghat_rider_88 get, and on which road?`,
+    check: (_, response) => /39\.7/.test(response) && /Pune\s*[-–—]\s*Nashik/i.test(response) ? true : `answer: ${response.slice(0, 120)}`,
+  },
+  {
+    id: 'web-long-count',
+    instruction: `In the Himalayan 450 highway mileage megathread on ${BASE}/forum, how many people report 35 kmpl or more?`,
+    check: (_, response) => {
+      const truth = mileages.filter(value => value >= 35).length;
+      return new RegExp(`\\b${truth}\\b`).test(response) ? true : `want ${truth}: ${response.slice(0, 120)}`;
+    },
   },
 ];

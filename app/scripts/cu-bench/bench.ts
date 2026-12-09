@@ -4,7 +4,7 @@
 //   bun scripts/cu-bench/bench.ts login      # once: Sign in with ChatGPT for the bench; the session is reused by every worktree
 //   bun scripts/cu-bench/bench.ts run [--task id,id] [--trials 3] [--label baseline] [--model slug] [--reasoning high]
 //                                     [--timeout-min 20]
-//   bun scripts/cu-bench/bench.ts run --suite web [--observation text|hybrid] [...]   # browser use, any OS
+//   bun scripts/cu-bench/bench.ts run --suite web [--observation text|hybrid] [--disable browser_eval,...] [...]   # browser use, any OS
 //   bun scripts/cu-bench/bench.ts run --resume .cache/cu-bench/<run>   # same settings; reruns provider-outage trials and missing ones only
 //   bun scripts/cu-bench/bench.ts report .cache/cu-bench/<run>
 //
@@ -100,7 +100,7 @@ function lock() {
 /** The run in progress, for Ctrl-C and kill. */
 let active: { before: Set<number>; owner: string; sidecar?: number } | null = null;
 
-function appConfig(options: { model?: string; reasoning?: string; observation?: 'hybrid' | 'text' }) {
+function appConfig(options: { model?: string; reasoning?: string; observation?: 'hybrid' | 'text'; disable?: string }) {
   const config = JSON.parse(readFileSync(join(PROFILE, 'shuddhalekhan-config.json'), 'utf8'));
   const provider = { ...config.agent.provider, ...(options.model ? { model: options.model } : {}), ...(options.reasoning ? { reasoning: options.reasoning } : {}) };
   config.agent = {
@@ -114,7 +114,10 @@ function appConfig(options: { model?: string; reasoning?: string; observation?: 
   // The web suite: browser use alone, so every call and token is the browser's.
   if (options.observation) {
     config.agent.computerUse.enabled = false;
-    config.agent.browserUse = { enabled: true, observation: options.observation, toolPolicies: Object.fromEntries(BROWSER_USE_TOOLS.map(({ name }) => [name, 'alwaysAllow'])) };
+    // --disable takes tools away, to measure what one adds (browser_eval on long pages).
+    const off = new Set(options.disable?.split(','));
+    for (const name of off) if (!BROWSER_USE_TOOLS.some(tool => tool.name === name)) fail(`--disable: unknown browser tool ${name}`);
+    config.agent.browserUse = { enabled: true, observation: options.observation, toolPolicies: Object.fromEntries(BROWSER_USE_TOOLS.map(({ name }) => [name, off.has(name) ? 'disabled' : 'alwaysAllow'])) };
   }
   return config;
 }
@@ -244,7 +247,7 @@ function resume(dir: string) {
   for (const row of rows) if (outage(row)) rmSync(join(dir, `${row.task}.${row.trial}`), { recursive: true, force: true });
   writeFileSync(file, kept.map(row => `${JSON.stringify(row)}\n`).join(''));
   console.log(`Resuming ${dir}: ${kept.length} trials kept, ${rows.length - kept.length} outage trials to rerun.`);
-  const values = { suite: meta.suite ?? 'desktop', observation: meta.observation, task: meta.tasks.join(','), trials: String(meta.trials),
+  const values = { suite: meta.suite ?? 'desktop', observation: meta.observation, disable: meta.disable, task: meta.tasks.join(','), trials: String(meta.trials),
     'timeout-min': String(meta.timeoutMs / 60_000), model: meta.provider.model, reasoning: meta.provider.reasoning, label: meta.label };
   return { dir, values, done: new Set(kept.map(row => `${row.task}#${row.trial}`)) };
 }
@@ -356,7 +359,7 @@ async function runWeb(values: Record<string, string | undefined>, trials: number
   const selected = ids ? ids.map(id => webTasks.find(task => task.id === id) ?? fail(`unknown web task ${id}`)) : webTasks;
   lock();
   const executable = await installBrowserUse(STATE, AbortSignal.timeout(300_000)) ?? fail(`agent-browser has no release for ${process.platform}-${process.arch}.`);
-  const config = appConfig({ model: values.model, reasoning: values.reasoning, observation });
+  const config = appConfig({ model: values.model, reasoning: values.reasoning, observation, disable: values.disable });
   const provider = config.agent.provider;
   const status = provider.kind === 'chatgpt' ? chatGpt().getStatus() : null;
   if (status && (status.state !== 'signed-in' || !status.planUsage)) fail('Run `bun scripts/cu-bench/bench.ts login` first, and allow plan usage.');
@@ -365,7 +368,7 @@ async function runWeb(values: Record<string, string | undefined>, trials: number
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: APP, encoding: 'utf8' }).stdout.trim();
   if (!resumed) writeFileSync(join(out, 'meta.json'), JSON.stringify({
-    label: values.label, suite: 'web', observation, commit, provider: { kind: provider.kind, model: provider.model, reasoning: provider.reasoning },
+    label: values.label, suite: 'web', observation, disable: values.disable, commit, provider: { kind: provider.kind, model: provider.model, reasoning: provider.reasoning },
     trials, timeoutMs, tasks: selected.map(task => task.id), platform: process.platform, startedAt: new Date().toISOString(),
   }, null, 2));
   console.log(`cu-bench web (${observation}): ${selected.length} tasks x ${trials} trials, ${provider.model} (${provider.reasoning}), results in ${out}`);
@@ -463,7 +466,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     task: { type: 'string' }, trials: { type: 'string' }, label: { type: 'string' }, model: { type: 'string' },
-    reasoning: { type: 'string' }, 'timeout-min': { type: 'string' }, suite: { type: 'string' }, observation: { type: 'string' }, resume: { type: 'string' },
+    reasoning: { type: 'string' }, 'timeout-min': { type: 'string' }, suite: { type: 'string' }, observation: { type: 'string' }, resume: { type: 'string' }, disable: { type: 'string' },
   },
 });
 const [command, target] = positionals;
