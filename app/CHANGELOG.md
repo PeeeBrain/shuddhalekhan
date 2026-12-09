@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- On Windows and Linux, signing in with ChatGPT again no longer adds another Shuddhalekhan entry to your ChatGPT apps list. The app now keeps its ChatGPT registration even when the saved sign-in can't be read, such as after switching between a dev build and the installed app.
 - With Sign in with ChatGPT, Agent Mode keeps a command's model calls on one ChatGPT prompt cache, on Windows, Linux and iOS. Multi-step commands, Computer Use above all, hit the cache more often and use fewer plan credits.
 - Agent Mode's Computer Use on Windows and Linux can act on an element it found by search without reading the whole window again, and after a click that opens a dialog (such as Save As) it looks for the dialog instead of clicking again.
 - Agent Mode's Computer Use on Windows and Linux reads a window as a compact outline, about half the size of before, and always reads 12 levels deep instead of sometimes choosing a shallow read that missed the field it needed. Closed menus and inactive tabs are left out, and a very long text field is shortened instead of pushing the rest of the window out of view.

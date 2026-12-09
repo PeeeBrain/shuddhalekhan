@@ -53,6 +53,8 @@ function chatGpt() {
     },
     getHostId: () => load()['host-id'],
     setHostId: id => { vault.save('host-id', id); },
+    getClientId: () => load()['client-id'],
+    setClientId: id => { vault.save('client-id', id); },
   });
 }
 

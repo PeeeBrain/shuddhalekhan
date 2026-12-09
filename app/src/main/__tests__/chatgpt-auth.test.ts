@@ -9,7 +9,8 @@ const now = 1_800_000_000_000;
 const scope = 'openid email chatgpt.tokens.use.direct';
 
 function fixture(options: { scope?: string; claims?: Record<string, unknown>; callback?: Record<string, string>;
-  beforeCallback?: () => Promise<void>; badSignature?: boolean; exchangeError?: string } = {}) {
+  beforeCallback?: () => Promise<void>; badSignature?: boolean; exchangeError?: string; config?: { clientId?: string } } = {}) {
+  const config = options.config ?? {};
   let saved: string | null = null;
   const writes: string[] = [];
   const requests: URLSearchParams[] = [];
@@ -27,6 +28,7 @@ function fixture(options: { scope?: string; claims?: Record<string, unknown>; ca
   };
   const auth = new ChatGptAuth({
     vault, now: () => clock, getHostId: () => 'urn:uuid:installation', setHostId: () => {},
+    getClientId: () => config.clientId, setClientId: id => { config.clientId = id; },
     openBrowser: async url => {
       const authorize = new URL(url);
       authorizations.push(authorize);
@@ -69,21 +71,24 @@ function fixture(options: { scope?: string; claims?: Record<string, unknown>; ca
       throw new Error('Unexpected request');
     },
   });
-  return { auth, writes, requests, authorizations, modelHeaders, pages, changes, advance: () => { clock += 3400_000; }, setRefresh: (response: typeof refreshResponse) => { refreshResponse = response; } };
+  return { auth, config, writes, requests, authorizations, modelHeaders, pages, changes, advance: () => { clock += 3400_000; }, setRefresh: (response: typeof refreshResponse) => { refreshResponse = response; } };
 }
 
 it('restores the saved session on a relaunch even though the vault is unreadable until Electron is ready', async () => {
   let ready = false;
+  let configClientId: string | undefined;
   const saved = JSON.stringify({ clientId: 'issued-client', issuer: 'https://auth.openai.com', subject: 'account-1', email: 'user@example.com',
     tokens: { accessToken: 'saved-access', refreshToken: 'saved-refresh', idToken: 'id', expiresAt: now + 3600_000, scopes: scope.split(' ') } });
   const auth = new ChatGptAuth({
     vault: { read: () => (ready ? saved : null), save: () => ({ available: true, exists: true }), remove: () => ({ available: true, exists: false }) },
     fetch: () => Promise.reject(new Error('Unexpected request')), now: () => now, openBrowser: async () => {},
-    getHostId: () => 'urn:uuid:installation', setHostId: () => {},
+    getHostId: () => 'urn:uuid:installation', setHostId: () => {}, getClientId: () => configClientId, setClientId: id => { configClientId = id; },
   });
   ready = true;
   expect(auth.getStatus()).toEqual({ state: 'signed-in', email: 'user@example.com', planUsage: true });
   expect(await auth.getAccessToken()).toBe('saved-access');
+  // Upgrades copy the vault-only client into config so a later unreadable vault keeps it.
+  expect(configClientId).toBe('issued-client');
 });
 
 it('keeps identity sign-in without plan consent but never hands out an inference token', async () => {
@@ -99,8 +104,8 @@ it('shares refresh across callers and persists the rotating grant in one write',
   expect(await Promise.all([auth.getAccessToken(), auth.getAccessToken(), auth.getAccessToken()])).toEqual(['access-2', 'access-2', 'access-2']);
   expect(requests.filter(form => form.get('grant_type') === 'refresh_token')).toHaveLength(1);
   expect(requests[1].get('client_id')).toBe('issued-client');
-  expect(writes).toHaveLength(3);
-  expect(JSON.parse(writes[2]).tokens).toMatchObject({ accessToken: 'access-2', refreshToken: 'refresh-2', expiresAt: now + 7000_000, scopes: scope.split(' ') });
+  expect(writes).toHaveLength(2);
+  expect(JSON.parse(writes[1]).tokens).toMatchObject({ accessToken: 'access-2', refreshToken: 'refresh-2', expiresAt: now + 7000_000, scopes: scope.split(' ') });
 });
 
 it('does not report a routine token refresh as an account change', async () => {
@@ -222,11 +227,23 @@ it('rejects duplicate sign-ins and closes the listener when sign-out cancels an 
 
 it('retains the issued client after code exchange fails so retry does not register a new client', async () => {
   const options: { exchangeError?: string } = { exchangeError: 'invalid_grant' };
-  const { auth, authorizations, writes } = fixture(options);
+  const { auth, authorizations, config } = fixture(options);
   await expect(auth.signIn()).rejects.toThrow('ChatGPT');
   expect(auth.getStatus()).toEqual({ state: 'signed-out' });
-  expect(JSON.parse(writes.at(-1)!).clientId).toBe('issued-client');
+  expect(config.clientId).toBe('issued-client');
   options.exchangeError = undefined;
   await auth.signIn();
   expect(authorizations[1].searchParams.get('client_id')).toBe('issued-client');
+});
+
+// Dev and packaged builds share the credentials file but not the safeStorage key, so each sees the other's record as unreadable.
+it('reuses the issued client when the vault record is lost so ChatGPT does not list the app again', async () => {
+  const config = {};
+  const { auth, authorizations } = fixture({ config });
+  // The other build is already running and restored before this one registers.
+  expect(auth.getStatus()).toEqual({ state: 'signed-out' });
+  await fixture({ config }).auth.signIn();
+  await auth.signIn();
+  expect(authorizations[0].searchParams.get('client_id')).toBe('issued-client');
+  expect(authorizations[0].searchParams.has('agent_name_hint')).toBe(false);
 });

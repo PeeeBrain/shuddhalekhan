@@ -27,6 +27,9 @@ type AuthDeps = {
   openBrowser: (url: string) => Promise<void>;
   getHostId: () => string | undefined;
   setHostId: (id: string) => void;
+  // The issued client lives outside the vault so losing an undecryptable vault record never registers a new app.
+  getClientId: () => string | undefined;
+  setClientId: (id: string) => void;
   onChanged?: (status: ChatGptAccountStatus) => void;
   appIconDataUrl?: () => string;
 };
@@ -66,6 +69,13 @@ export class ChatGptAuth {
         if ('tokens' in registration) this.account = registration;
       }
     } catch { this.deps.vault.remove(VAULT_ID); }
+    const stored = this.storedClientId();
+    if (this.clientId && this.clientId !== stored) this.deps.setClientId(this.clientId);
+    this.clientId ??= stored;
+  }
+
+  private storedClientId(): string | undefined {
+    return registrationSchema.safeParse({ clientId: this.deps.getClientId() }).data?.clientId;
   }
 
   getStatus(): ChatGptAccountStatus {
@@ -94,8 +104,7 @@ export class ChatGptAuth {
     this.revision++;
     this.account = account ? { ...account, tokens: null } : null;
     try {
-      const registration = this.account ?? (this.clientId ? { clientId: this.clientId } : null);
-      if (registration) this.deps.vault.save(VAULT_ID, JSON.stringify(registration));
+      if (this.account) this.deps.vault.save(VAULT_ID, JSON.stringify(this.account));
       else this.deps.vault.remove(VAULT_ID);
     } catch {
       try { this.deps.vault.remove(VAULT_ID); } catch { /* Local session is already invalidated. */ }
@@ -162,6 +171,8 @@ export class ChatGptAuth {
     let finishPage: ((status: ChatGptAccountStatus | undefined) => void) | undefined;
     let result: ChatGptAccountStatus | undefined;
     try {
+      // A dev and an installed build can run side by side; pick up a client the other one registered since restore.
+      this.clientId ??= this.storedClientId();
       let hostId = this.deps.getHostId();
       if (!hostId) {
         hostId = `urn:uuid:${randomUUID()}`;
@@ -229,7 +240,7 @@ export class ChatGptAuth {
       controller.signal.throwIfAborted();
       if (!this.clientId) {
         // Registration survives an expired code; identity and tokens remain untrusted until verified.
-        this.deps.vault.save(VAULT_ID, JSON.stringify({ clientId }));
+        this.deps.setClientId(clientId);
         this.clientId = clientId;
       }
       const data = tokenSchema.parse(await this.requestJson(`${AUTH}/api/accounts/oauth/token`, {

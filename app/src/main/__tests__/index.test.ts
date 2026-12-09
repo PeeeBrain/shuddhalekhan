@@ -209,6 +209,8 @@ mock.module('../config', () => ({
   disableComputerUse,
   getChatGptHostId: () => 'urn:uuid:installation',
   setChatGptHostId: vi.fn(),
+  getChatGptClientId: () => undefined,
+  setChatGptClientId: vi.fn(),
   setConfig,
   patchTranscriptionConfig: vi.fn(),
   mergeDiscoveredTools,
