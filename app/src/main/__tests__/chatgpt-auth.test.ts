@@ -239,8 +239,10 @@ it('retains the issued client after code exchange fails so retry does not regist
 // Dev and packaged builds share the credentials file but not the safeStorage key, so each sees the other's record as unreadable.
 it('reuses the issued client when the vault record is lost so ChatGPT does not list the app again', async () => {
   const config = {};
-  await fixture({ config }).auth.signIn();
   const { auth, authorizations } = fixture({ config });
+  // The other build is already running and restored before this one registers.
+  expect(auth.getStatus()).toEqual({ state: 'signed-out' });
+  await fixture({ config }).auth.signIn();
   await auth.signIn();
   expect(authorizations[0].searchParams.get('client_id')).toBe('issued-client');
   expect(authorizations[0].searchParams.has('agent_name_hint')).toBe(false);

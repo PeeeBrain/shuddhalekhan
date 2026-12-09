@@ -69,9 +69,13 @@ export class ChatGptAuth {
         if ('tokens' in registration) this.account = registration;
       }
     } catch { this.deps.vault.remove(VAULT_ID); }
-    const stored = registrationSchema.safeParse({ clientId: this.deps.getClientId() }).data?.clientId;
+    const stored = this.storedClientId();
     if (this.clientId && this.clientId !== stored) this.deps.setClientId(this.clientId);
     this.clientId ??= stored;
+  }
+
+  private storedClientId(): string | undefined {
+    return registrationSchema.safeParse({ clientId: this.deps.getClientId() }).data?.clientId;
   }
 
   getStatus(): ChatGptAccountStatus {
@@ -167,6 +171,8 @@ export class ChatGptAuth {
     let finishPage: ((status: ChatGptAccountStatus | undefined) => void) | undefined;
     let result: ChatGptAccountStatus | undefined;
     try {
+      // A dev and an installed build can run side by side; pick up a client the other one registered since restore.
+      this.clientId ??= this.storedClientId();
       let hostId = this.deps.getHostId();
       if (!hostId) {
         hostId = `urn:uuid:${randomUUID()}`;
