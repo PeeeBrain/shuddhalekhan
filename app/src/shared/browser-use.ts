@@ -10,8 +10,9 @@ export const BROWSER_USE_VERSION = '0.45.0';
 
 /**
  * How the model sees a page. `text`, the default: an accessibility snapshot only. `hybrid`: an annotated screenshot
- * whose numbered labels map to refs, acted on by ref. Text beat hybrid on cu-bench's web suite (15/15 against 14/15, at
- * about two thirds of the tokens). Each run offers one of the two, so the bench compares them cleanly.
+ * whose numbered labels map to refs, acted on by ref. Text matched or beat hybrid on cu-bench's web suite (10 tasks x 3:
+ * 23/30 against 21/30, at about two thirds of the tokens per pass); hybrid missed content behind "load more" and collapsed
+ * replies. Each run offers one of the two, so the bench compares them cleanly.
  */
 export type BrowserObservation = 'hybrid' | 'text';
 

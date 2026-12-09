@@ -5,6 +5,7 @@
 //   bun scripts/cu-bench/bench.ts run [--task id,id] [--trials 3] [--label baseline] [--model slug] [--reasoning high]
 //                                     [--timeout-min 20]
 //   bun scripts/cu-bench/bench.ts run --suite web [--observation text|hybrid] [...]   # browser use, any OS
+//   bun scripts/cu-bench/bench.ts run --resume .cache/cu-bench/<run>   # same settings; reruns provider-outage trials and missing ones only
 //   bun scripts/cu-bench/bench.ts report .cache/cu-bench/<run>
 //
 // Provider: the installed app's Agent provider (~/.config/Shuddhalekhan), so the bench uses the same model and reasoning
@@ -231,7 +232,27 @@ function summarize(runDir: string) {
   return { modelSteps: modelSteps || steps.length, toolCalls, errors, tokens };
 }
 
-async function run(values: Record<string, string | undefined>) {
+/** A trial the provider never served (network down, endpoint refusing): it says nothing about the agent, so --resume reruns it. */
+const outage = (row: { terminal: string; detail: string }) => row.terminal === 'failed' && /model provider could not complete/.test(row.detail);
+
+/** --resume: keeps the run's graded trials, deletes the outage ones (their folders too, or the audit counts would mix) and returns what is done. */
+function resume(dir: string) {
+  const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'));
+  const file = join(dir, 'results.jsonl');
+  const rows: Row[] = (existsSync(file) ? readFileSync(file, 'utf8') : '').split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const kept = rows.filter(row => !outage(row));
+  for (const row of rows) if (outage(row)) rmSync(join(dir, `${row.task}.${row.trial}`), { recursive: true, force: true });
+  writeFileSync(file, kept.map(row => `${JSON.stringify(row)}\n`).join(''));
+  console.log(`Resuming ${dir}: ${kept.length} trials kept, ${rows.length - kept.length} outage trials to rerun.`);
+  const values = { suite: meta.suite ?? 'desktop', observation: meta.observation, task: meta.tasks.join(','), trials: String(meta.trials),
+    'timeout-min': String(meta.timeoutMs / 60_000), model: meta.provider.model, reasoning: meta.provider.reasoning, label: meta.label };
+  return { dir, values, done: new Set(kept.map(row => `${row.task}#${row.trial}`)) };
+}
+type Resumed = ReturnType<typeof resume> | null;
+
+async function run(given: Record<string, string | undefined>) {
+  const resumed = given.resume ? resume(resolve(given.resume)) : null;
+  const values = resumed ? resumed.values : given;
   // setTimeout holds at most 2^31 - 1 ms, about 35791 minutes.
   const whole = (flag: string, fallback: number, max: number) => {
     const value = values[flag] === undefined ? fallback : Number(values[flag]);
@@ -239,7 +260,7 @@ async function run(values: Record<string, string | undefined>) {
   };
   const trials = whole('trials', 3, 100);
   const timeoutMs = whole('timeout-min', 20, 35_000) * 60_000;
-  if (values.suite === 'web') return runWeb(values, trials, timeoutMs);
+  if (values.suite === 'web') return runWeb(values, trials, timeoutMs, resumed);
   if (values.suite && values.suite !== 'desktop') fail('--suite is desktop or web');
   const ids = values.task?.split(',');
   if (ids && new Set(ids).size !== ids.length) fail('--task names a task twice');
@@ -255,12 +276,12 @@ async function run(values: Record<string, string | undefined>) {
   const auth = provider.kind === 'chatgpt' ? accessToken : null;
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const out = resolve(APP, '..', '.cache', 'cu-bench', `${stamp}-${values.label ?? 'run'}`);
+  const out = resumed?.dir ?? resolve(APP, '..', '.cache', 'cu-bench', `${stamp}-${values.label ?? 'run'}`);
   // Traces hold what the model read on screen: keep them private like the credentials.
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: APP, encoding: 'utf8' }).stdout.trim();
   const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: APP, encoding: 'utf8' }).stdout.trim() !== '';
-  writeFileSync(join(out, 'meta.json'), JSON.stringify({
+  if (!resumed) writeFileSync(join(out, 'meta.json'), JSON.stringify({
     label: values.label, commit, dirty, provider: { kind: provider.kind, model: provider.model, reasoning: provider.reasoning },
     trials, timeoutMs, tasks: selected.map(task => task.id), platform: process.platform,
     session: process.env.XDG_SESSION_TYPE, desktop: process.env.XDG_CURRENT_DESKTOP, startedAt: new Date().toISOString(),
@@ -270,9 +291,11 @@ async function run(values: Record<string, string | undefined>) {
   // Trials are the outer loop, so a stopped run still covers every task.
   for (let trial = 1; trial <= trials; trial++) {
     for (const task of selected) {
+      if (resumed?.done.has(`${task.id}#${trial}`)) continue;
       const row = await runOne(task, trial, out, config, auth, timeoutMs);
       appendFileSync(join(out, 'results.jsonl'), `${JSON.stringify(row)}\n`);
       console.log(`${row.pass ? 'PASS' : 'FAIL'} ${task.id}#${trial} ${row.terminal} ${row.modelSteps} steps ${row.toolCalls} calls ${Math.round(row.ms / 1000)}s${row.pass ? '' : ` - ${row.detail}`}`);
+      if (outage(row)) { report(out); fail(`Stopped: the model provider is unreachable. Fix the network, then: bun scripts/cu-bench/bench.ts run --resume ${out}`); }
     }
   }
   report(out);
@@ -326,7 +349,7 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
 
 type Row = Awaited<ReturnType<typeof runOne>>;
 
-async function runWeb(values: Record<string, string | undefined>, trials: number, timeoutMs: number) {
+async function runWeb(values: Record<string, string | undefined>, trials: number, timeoutMs: number, resumed: Resumed) {
   const observation = values.observation ?? 'text';
   if (observation !== 'hybrid' && observation !== 'text') fail('--observation is hybrid or text');
   const ids = values.task?.split(',');
@@ -338,10 +361,10 @@ async function runWeb(values: Record<string, string | undefined>, trials: number
   const status = provider.kind === 'chatgpt' ? chatGpt().getStatus() : null;
   if (status && (status.state !== 'signed-in' || !status.planUsage)) fail('Run `bun scripts/cu-bench/bench.ts login` first, and allow plan usage.');
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const out = resolve(APP, '..', '.cache', 'cu-bench', `${stamp}-${values.label ?? `web-${observation}`}`);
+  const out = resumed?.dir ?? resolve(APP, '..', '.cache', 'cu-bench', `${stamp}-${values.label ?? `web-${observation}`}`);
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: APP, encoding: 'utf8' }).stdout.trim();
-  writeFileSync(join(out, 'meta.json'), JSON.stringify({
+  if (!resumed) writeFileSync(join(out, 'meta.json'), JSON.stringify({
     label: values.label, suite: 'web', observation, commit, provider: { kind: provider.kind, model: provider.model, reasoning: provider.reasoning },
     trials, timeoutMs, tasks: selected.map(task => task.id), platform: process.platform, startedAt: new Date().toISOString(),
   }, null, 2));
@@ -350,9 +373,12 @@ async function runWeb(values: Record<string, string | undefined>, trials: number
   try {
     for (let trial = 1; trial <= trials; trial++) {
       for (const task of selected) {
+        if (resumed?.done.has(`${task.id}#${trial}`)) continue;
         const row = await runWebOne(task, trial, out, config, provider.kind === 'chatgpt', timeoutMs, executable, site);
         appendFileSync(join(out, 'results.jsonl'), `${JSON.stringify(row)}\n`);
         console.log(`${row.pass ? 'PASS' : 'FAIL'} ${task.id}#${trial} ${row.terminal} ${row.modelSteps} steps ${row.toolCalls} calls ${Math.round(row.ms / 1000)}s${row.pass ? '' : ` - ${row.detail}`}`);
+        // A provider failure means the endpoint is unreachable: every later run would fail the same way.
+        if (outage(row)) { report(out); fail(`Stopped: the model provider is unreachable. Fix the network, then: bun scripts/cu-bench/bench.ts run --resume ${out}`); }
       }
     }
   } finally { site.stop(); }
@@ -437,7 +463,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     task: { type: 'string' }, trials: { type: 'string' }, label: { type: 'string' }, model: { type: 'string' },
-    reasoning: { type: 'string' }, 'timeout-min': { type: 'string' }, suite: { type: 'string' }, observation: { type: 'string' },
+    reasoning: { type: 'string' }, 'timeout-min': { type: 'string' }, suite: { type: 'string' }, observation: { type: 'string' }, resume: { type: 'string' },
   },
 });
 const [command, target] = positionals;
