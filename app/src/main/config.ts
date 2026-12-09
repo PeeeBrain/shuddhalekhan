@@ -24,6 +24,7 @@ import { transcriptionSettingsPatchSchema } from './transcription-settings';
 type StoreConfig = Omit<AppConfig, 'dictation' | 'whisperUrl'> & {
   whisperUrl?: string;
   chatGptHostId?: string;
+  chatGptClientId?: string;
   dictation?: unknown;
   migrated?: boolean;
   transcriptionMigrated?: boolean;
@@ -351,6 +352,9 @@ export function getConfig(): AppConfig {
 
 export function getChatGptHostId(): string | undefined { return store.get('chatGptHostId'); }
 export function setChatGptHostId(id: string): void { store.set('chatGptHostId', id); }
+// Public id, kept in plain config: dev and packaged builds share credentials but not the safeStorage key.
+export function getChatGptClientId(): string | undefined { return store.get('chatGptClientId'); }
+export function setChatGptClientId(id: string): void { store.set('chatGptClientId', id); }
 
 export function patchTranscriptionConfig(value: unknown): AppConfig {
   const patch = transcriptionSettingsPatchSchema.parse(value);

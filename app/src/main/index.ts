@@ -12,6 +12,8 @@ import {
   disableComputerUse,
   getChatGptHostId,
   setChatGptHostId,
+  getChatGptClientId,
+  setChatGptClientId,
   getLastSeenReleaseNotesVersion,
   mergeDiscoveredTools,
   setConfig,
@@ -201,6 +203,7 @@ registerPluginIpcHandlers(getPersistentStoreDirectory(), {
 const chatGptAuth = new ChatGptAuth({
   vault: credentialVault, fetch: (url, init) => fetch(url, init), now: Date.now,
   openBrowser: url => shell.openExternal(url), getHostId: getChatGptHostId, setHostId: setChatGptHostId,
+  getClientId: getChatGptClientId, setClientId: setChatGptClientId,
   appIconDataUrl: () => loadAppIcon().toDataURL(),
   onChanged: status => {
     getSettingsWindow()?.webContents.send('chatgpt:changed', status);
