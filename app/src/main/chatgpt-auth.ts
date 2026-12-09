@@ -69,7 +69,7 @@ export class ChatGptAuth {
         if ('tokens' in registration) this.account = registration;
       }
     } catch { this.deps.vault.remove(VAULT_ID); }
-    const stored = this.deps.getClientId();
+    const stored = registrationSchema.safeParse({ clientId: this.deps.getClientId() }).data?.clientId;
     if (this.clientId && this.clientId !== stored) this.deps.setClientId(this.clientId);
     this.clientId ??= stored;
   }
