@@ -1,9 +1,9 @@
 import WebSocket from 'ws';
-import type { BrowserFrame, BrowserInput } from '../types/ipc';
+import type { BrowserFrame } from '../types/ipc';
 
 /**
- * Relays the agent browser's own stream (agent-browser's CDP screencast on a localhost port) to the runtime shell,
- * and the user's input back while they drive. Ack pacing: agent-browser sends the next frame only after the shown
+ * Relays the agent browser's own stream (agent-browser's CDP screencast on a localhost port) to the runtime shell, to
+ * watch only: the user takes over in a visible Chrome window. Ack pacing: agent-browser sends the next frame only after the shown
  * one is acknowledged, so a hidden live view (nothing acking) costs nothing.
  */
 export class BrowserLiveView {
@@ -38,10 +38,6 @@ export class BrowserLiveView {
       return;
     }
     this.send({ type: 'ack', seq });
-  }
-
-  input(message: BrowserInput): void {
-    this.send(message);
   }
 
   close(): void {

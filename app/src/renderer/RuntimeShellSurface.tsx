@@ -156,15 +156,14 @@ export function RuntimeShellSurface() {
   }
 }
 
-/** The user drives the agent browser. The agent has stopped; Hand back (or replying) returns the page to it. */
+/** The user drives the agent browser in a visible Chrome window. The agent has stopped; Hand back (or replying) returns the page to it. */
 function DrivingView() {
   return (
     <main className="agent-island flex h-screen w-screen flex-col overflow-hidden border text-card-foreground">
       <IslandHeader icon={Globe} tone="primary" title="Agent browser · You're in control" />
-      <BrowserLiveView driving className="mx-3 min-h-0 flex-1" />
-      <div className="flex shrink-0 items-center gap-3 px-3 py-2.5">
-        <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          Sign in or finish the step, then hand back. Replying hands back too.
+      <div className="flex shrink-0 items-center gap-3 px-4 pb-3">
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+          The page is open in a Chrome window. Sign in or finish the step there, then hand back. Replying hands back too.
         </p>
         <Button type="button" size="sm" onClick={() => window.electronAPI.send('browser:hand-back')}>
           Hand back
@@ -452,7 +451,7 @@ function AgentCard({
         <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
       ) : null}
       <IslandHeader icon={icon} tone={tone} title={title} />
-      {browserLive ? <BrowserLiveView driving={false} className="mx-4 mb-2 h-[242px] shrink-0" /> : null}
+      {browserLive ? <BrowserLiveView className="mx-4 mb-2 h-[242px] shrink-0" /> : null}
       <div
         ref={bodyRef}
         onScroll={(event) => {
@@ -525,7 +524,7 @@ function ApprovalView({ snapshot }: { snapshot: AgentApprovalSnapshot }) {
         title="Approval needed"
         meta={<p className="truncate text-xs text-muted-foreground">{server} · {snapshot.toolName}</p>}
       />
-      {snapshot.browserLive ? <BrowserLiveView driving={false} className="mx-4 mb-2 h-[242px] shrink-0" /> : null}
+      {snapshot.browserLive ? <BrowserLiveView className="mx-4 mb-2 h-[242px] shrink-0" /> : null}
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-3">
         <h1 className="text-[15px] font-semibold leading-snug text-foreground">

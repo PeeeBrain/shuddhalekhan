@@ -3,7 +3,7 @@ import { COMPUTER_USE_SOURCE_ID, COMPUTER_USE_TOOLS, computerUseToolPolicy } fro
 import { handle } from './typed-ipc';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
-import { app, clipboard, dialog, ipcMain, session, shell, Notification, powerMonitor } from 'electron';
+import { app, dialog, ipcMain, session, shell, Notification, powerMonitor } from 'electron';
 import { BrowserLiveView } from './browser-live-view';
 import { browserUsePaths, findChrome, installBrowserUse } from './browser-use';
 
@@ -52,7 +52,7 @@ import {
 } from './last-transcript';
 import { getAuditRuns, getAuditRunDetail, closeDb } from './audit-db';
 import { deliveryOf, openDictationHistory, transcriptionModel, type DictationHistory } from './dictation-history';
-import type { AgentApprovalChoice, AppConfig, AudioDevice, BrowserInput, DictationDelivery, InjectResult, McpStatusSnapshot, McpToolPolicyKey, UpdateStatus } from '../types/ipc';
+import type { AgentApprovalChoice, AppConfig, AudioDevice, DictationDelivery, InjectResult, McpStatusSnapshot, McpToolPolicyKey, UpdateStatus } from '../types/ipc';
 import type { RecordingResult } from './recording-session';
 import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
 import { createRuntimeReadinessBarrier } from './runtime-readiness';
@@ -974,20 +974,6 @@ ipcMain.on('browser:take-over', () => {
 });
 ipcMain.on('browser:hand-back', handBackBrowser);
 ipcMain.on('browser:ack', (_event, seq?: number) => browserLiveView.ack(seq));
-ipcMain.on('browser:input', (_event, input: BrowserInput) => {
-  if (runtimeShell.isBrowserDriving()) browserLiveView.input(input);
-});
-// The headless page ignores Ctrl+V, so main types the clipboard, read only on the user's paste keystroke.
-ipcMain.on('browser:paste', () => {
-  if (!runtimeShell.isBrowserDriving()) return;
-  for (const char of clipboard.readText().replace(/\r\n?/g, '\n')) {
-    const key = char === '\n'
-      ? { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 0 }
-      : { key: char, code: '', windowsVirtualKeyCode: 0, modifiers: 0 };
-    browserLiveView.input({ type: 'input_keyboard', eventType: 'keyDown', text: char === '\n' ? '\r' : char, ...key });
-    browserLiveView.input({ type: 'input_keyboard', eventType: 'keyUp', ...key });
-  }
-});
 
 ipcMain.on('surface-paint-proxy', (_event, surface: string) => {
   if (surface === 'recording') runtimeReadiness.markShellPaintReady();

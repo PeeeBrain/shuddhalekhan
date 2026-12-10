@@ -39,9 +39,8 @@ const AGENT_STREAM_PUBLISH_INTERVAL_MS = 100;
 const BOTTOM_MARGIN = 48;
 /** The agent browser's page above an agent card's content (the renderer's live view box plus its gap). */
 const LIVE_VIEW_HEIGHT = 250;
-const BROWSER_DRIVING_MAX_WIDTH = 1000;
-/** Header and Hand back row around the page while the user drives. */
-const BROWSER_DRIVING_CHROME = 92;
+/** The note and Hand back while the user drives the visible Chrome window. */
+const BROWSER_DRIVING_HEIGHT = 120;
 
 /** Point-in-time run activity, e.g. tool progress. Auto-hides after a short window. */
 interface AgentStatusFact {
@@ -113,7 +112,7 @@ export class RuntimeShell {
   private agentThread: AgentThread & { agentRunId: string; response: string | null } | null = null;
   private agentResponseHeight = AGENT_RESPONSE_BASE_HEIGHT;
   /** An open agent browser session, owned by main like the other agent facts; `driving` while the user has it. */
-  private browser: { driving: boolean; aspect: number } | null = null;
+  private browser: { driving: boolean } | null = null;
   private lastPresentedKey: string | null = null;
   private lastGeometry: WindowGeometry | null = null;
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -463,7 +462,7 @@ export class RuntimeShell {
   /** The sidecar opened (true) or closed (false) the agent browser. */
   setBrowserLive(live: boolean): void {
     if (live === (this.browser !== null)) return;
-    this.browser = live ? { driving: false, aspect: 622 / 1258 } : null;
+    this.browser = live ? { driving: false } : null;
     this.republish();
   }
 
@@ -471,9 +470,6 @@ export class RuntimeShell {
     if (!this.browser || this.browser.driving === driving) return;
     this.browser.driving = driving;
     this.republish();
-    // The user clicked to take over; typing must reach the page without a second click.
-    const win = this.windows.get();
-    if (driving && win && !win.isDestroyed()) win.focus();
   }
 
   isBrowserDriving(): boolean {
@@ -483,12 +479,6 @@ export class RuntimeShell {
   /** Frames go to the shell whatever it shows; only a mounted live view draws and acks them. */
   sendBrowserFrame(frame: BrowserFrame): void {
     if (!this.browser) return;
-    const aspect = frame.height / frame.width;
-    if (Math.abs(aspect - this.browser.aspect) > 0.01) {
-      this.browser.aspect = aspect;
-      const win = this.windows.get();
-      if (this.browser.driving && win && !win.isDestroyed()) this.applyGeometry(win, this.derive());
-    }
     this.send('browser:frame', frame);
   }
 
@@ -720,13 +710,9 @@ export class RuntimeShell {
         // Approval controls accept deliberate clicks and keyboard input, but
         // the card never activates on its own.
         return { width: AGENT_CARD_WIDTH, height: AGENT_APPROVAL_HEIGHT + (state.browserLive ? LIVE_VIEW_HEIGHT : 0), focusable: true, interactive: true };
-      case 'agent-browser': {
-        // Big enough to sign in; focusable so typing reaches the page once the user clicks into it.
-        const area = screen.getPrimaryDisplay().workArea;
-        const width = Math.min(BROWSER_DRIVING_MAX_WIDTH, area.width - 32);
-        const height = Math.min(area.height - BOTTOM_MARGIN * 2, Math.round(width * (this.browser?.aspect ?? 0.5)) + BROWSER_DRIVING_CHROME);
-        return { width, height, focusable: true, interactive: true };
-      }
+      case 'agent-browser':
+        // The user types in Chrome's own window, so this card takes clicks but never focus.
+        return { width: AGENT_CARD_WIDTH, height: BROWSER_DRIVING_HEIGHT, focusable: false, interactive: true };
       case 'agent-failed':
         return { width: AGENT_CARD_WIDTH, height: AGENT_FAILED_HEIGHT, focusable: false, interactive: true };
       default: {

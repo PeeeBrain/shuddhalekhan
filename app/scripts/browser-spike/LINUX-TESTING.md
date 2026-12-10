@@ -27,16 +27,20 @@ To drive the windows over CDP, use the `verify-shuddhalekhan` skill.
 
 Note the session type (`echo $XDG_SESSION_TYPE`, plus the desktop) for every result. KDE Wayland is the open question.
 
-1. **Watching.** Give an Agent command such as "find the opening hours of the nearest library". After the first
-   browser call the page appears above the agent card.
+1. **Watching.** Give an Agent command that names a website, such as "open wikipedia.org and read me today's
+   featured article". A search-shaped question ("find the opening hours of…") goes to a web search MCP server if one
+   is connected. Approve the browser actions it asks for. After the first browser call the page appears above the
+   agent card. If it doesn't, check Agent History: the run's tools must include `native-browser__browser_*`.
    - The live view never takes focus: typing in another app keeps going there.
    - The shell stays above other windows.
-2. **Take-over.** Click the page.
-   - The card grows into "Agent browser · You're in control" and takes focus.
-   - The run ends with "You took over the agent browser…".
-   - Clicking, scrolling and typing reach the page.
-   - Ctrl+V types your clipboard into the field one character at a time. Newlines become Enter.
-3. **Hand back.** Press "Hand back", or speak a reply. A reply continues on the same session and page; there's no cold start.
+2. **Take-over.** Ask for something behind a sign-in ("log into my Gmail and read my last unread email"), then click
+   the page.
+   - The card becomes "Agent browser · You're in control" with a Hand back button; the run ends with "You took over
+     the agent browser…".
+   - Within a few seconds a normal Chrome window opens on the same page. Typing, paste and passkeys work there as in
+     any Chrome. It's the agent's own profile, so your saved passwords aren't in it.
+3. **Hand back.** Press "Hand back", or speak a reply. The Chrome window closes and the agent continues hidden on the
+   same page, still signed in (a reply carries on from there).
 4. **Ending.** Each of these closes Chrome and the live view:
    - dismissing the card;
    - cancelling a run;

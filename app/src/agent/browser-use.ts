@@ -2,6 +2,7 @@ import { createMCPClient } from '@ai-sdk/mcp';
 import { modelToolName } from '@shuddhalekhan/shared/mcp';
 import type { Tool } from 'ai';
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
@@ -141,6 +142,8 @@ export function createBrowserUseRun(options: {
   let closing: Promise<void> | undefined;
   let queue = Promise.resolve();
   let live = false;
+  /** Relaunched visible for the user: it has no live view. */
+  let visible = false;
 
   const policy = (name: BrowserUseToolName) => {
     const config = getConfig();
@@ -209,11 +212,49 @@ export function createBrowserUseRun(options: {
 
   function onAbort() { void close().catch(() => undefined); }
 
+  /** A CLI command on this session's daemon, for what the MCP server has no tool for. */
+  function cli(args: string[], env: Record<string, string> = {}) {
+    if (!helper) throw new Error('The agent browser is not open.');
+    return promisify(execFile)(executable, ['--config', helper.config, ...args],
+      { env: { ...helper.env, ...env }, timeout: 30_000, maxBuffer: 65_536, windowsHide: true });
+  }
+
+  /**
+   * Relaunches Chrome visible (the user takes over and types into real Chrome, which no streamed view can match on
+   * every desktop) or hidden again (handed back), on the same profile and page. Persistent sign-ins live in the
+   * profile; session cookies and sessionStorage cross in a state file encrypted with a key that never leaves this
+   * process, deleted once loaded. Queued with tool calls, so a reply's first call waits for the hidden browser.
+   */
+  function show(headed: boolean): Promise<void> {
+    const step = queue.then(async () => {
+      if (!helper || !stateDirectory || closing) return;
+      const url = await currentUrl();
+      const file = join(stateDirectory, 'handoff.json');
+      const key = { AGENT_BROWSER_ENCRYPTION_KEY: randomBytes(32).toString('hex') };
+      try {
+        // Fails when the user closed the window themselves; the profile still has the persistent sign-ins.
+        const saved = await cli(['state', 'save', file], key).then(() => true, () => false);
+        await cli(['close']);
+        await cli(['--headed', String(headed), 'open', 'about:blank']);
+        if (saved) await cli(['state', 'load', file], key);
+        if (url && url !== 'about:blank') await cli(['open', url]);
+      } finally {
+        rmSync(file, { force: true });
+      }
+      // The hidden browser streams on a new port; the visible one needs no live view.
+      live = false;
+      visible = headed;
+      await reportLive();
+    });
+    queue = step.then(() => undefined, () => undefined);
+    return step;
+  }
+
   /** Streaming is on for every agent-browser session; the live view only needs its port. */
   // Asked of the CLI on the same session: the MCP stream tool only ships in the `debug` profile, which also brings
   // clipboard, install and chat tools this session should not have.
   async function reportLive() {
-    if (live || !onLive || !helper) return;
+    if (live || visible || !onLive || !helper) return;
     live = true;
     const { stdout } = await promisify(execFile)(executable, ['--config', helper.config, '--json', 'stream', 'status'],
       { env: helper.env, timeout: 5000, maxBuffer: 65_536, windowsHide: true }).catch(() => ({ stdout: '' }));
@@ -316,5 +357,5 @@ export function createBrowserUseRun(options: {
 
   signal.addEventListener('abort', onAbort, { once: true });
   if (signal.aborted) onAbort();
-  return { tools, close, currentUrl, observation, get closed() { return closing !== undefined; } };
+  return { tools, close, currentUrl, show, observation, get closed() { return closing !== undefined; } };
 }

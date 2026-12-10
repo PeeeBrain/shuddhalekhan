@@ -236,9 +236,6 @@ export interface RendererToMainSendChannels {
   'runtime:agent-dismiss': () => void;
   'browser:take-over': () => void;
   'browser:hand-back': () => void;
-  'browser:input': (input: BrowserInput) => void;
-  /** Ctrl+V while driving: main types its clipboard text into the page (headless Chrome has no clipboard of its own). */
-  'browser:paste': () => void;
   /** No seq: a live view appeared and needs the current page. */
   'browser:ack': (seq?: number) => void;
 }
@@ -407,13 +404,6 @@ export type AgentThread = { turns: Array<{ command: string; response: string }>;
 /** One JPEG of the agent browser's page, in page pixels; the live view acks `seq` once drawn. */
 export type BrowserFrame = { seq: number; data: string; width: number; height: number };
 
-/** The user's input while driving the agent browser, in agent-browser's stream format (CDP Input events). */
-export type BrowserInput =
-  | { type: 'input_mouse'; eventType: 'mousePressed' | 'mouseReleased' | 'mouseMoved' | 'mouseWheel'; x: number; y: number;
-    button: 'left' | 'middle' | 'right' | 'none'; buttons?: number; clickCount: number; deltaX?: number; deltaY?: number; modifiers: number }
-  | { type: 'input_keyboard'; eventType: 'keyDown' | 'rawKeyDown' | 'keyUp'; key: string; code: string; text?: string;
-    windowsVirtualKeyCode: number; modifiers: number };
-
 /** Agent cards show the agent browser's page above their content while a browser session is open. */
 type BrowserLive = { browserLive?: true };
 
@@ -451,7 +441,7 @@ export type RuntimePresentationState =
     } & BrowserLive)
   | ({ kind: 'agent-completed'; agentRunId: string; response: string; toolSummary: string[]; steps: AgentStep[]; thread?: AgentThread } & BrowserLive)
   | { kind: 'agent-failed'; agentRunId: string | null; message: string }
-  /** The user is driving the agent browser: a large, focusable live view until they hand back. */
+  /** The user is driving the agent browser in a visible Chrome window, until they hand back. */
   | { kind: 'agent-browser' };
 
 export type RuntimePresentationSnapshot = {

@@ -42,7 +42,7 @@ type BrowserSession = {
   key: string;
   /** The command using it now; null between commands. */
   owner: AgentExecution | null;
-  /** The user is driving it from the live view; it never idles out from under them. */
+  /** The user has it, in a visible Chrome window; it never idles out from under them. */
   driving: boolean;
   idle?: ReturnType<typeof setTimeout>;
 };
@@ -73,6 +73,8 @@ function openBrowserSession(paths: NonNullable<ConfigUpdateMessage['browserUse']
   const controller = new AbortController();
   const key = JSON.stringify(paths);
   const session: BrowserSession = { controller, key, owner: null, driving: false, run: null! };
+  // Current before its tools are built: createBrowserUseRun reads each tool's policy through getConfig right away.
+  browserSession = session;
   session.run = createBrowserUseRun({
     ...paths,
     signal: controller.signal,
@@ -95,12 +97,20 @@ function openBrowserSession(paths: NonNullable<ConfigUpdateMessage['browserUse']
 
 const TAKE_OVER_ANSWER = 'You took over the agent browser, so I stopped here. Reply when you want me to continue.';
 
-/** The user drives the browser: the running command ends as an answer they can reply to, on the same page. */
+/** Hands the browser back to the agent, hidden again on the same page. */
+function handBackBrowser(session: BrowserSession): void {
+  if (!session.driving) return;
+  session.driving = false;
+  void session.run.show(false).catch((error: unknown) => logSidecar('the agent browser did not hide', error));
+}
+
+/** The user drives the browser in a visible window: the running command ends as an answer they can reply to. */
 function takeOverBrowser(): void {
   const session = browserSession;
-  if (!session) return;
+  if (!session || session.driving) return;
   session.driving = true;
   clearTimeout(session.idle);
+  void session.run.show(true).catch((error: unknown) => logSidecar('the agent browser did not open visibly', error));
   const run = session.owner;
   if (!run || !ownsExecution(run)) return;
   run.phase = 'completed';
@@ -309,7 +319,7 @@ function handleLine(line: string): void {
       break;
     case 'browser:hand-back':
       if (!browserSession) break;
-      browserSession.driving = false;
+      handBackBrowser(browserSession);
       if (!browserSession.owner) idleBrowserSession(browserSession);
       break;
     case 'browser:close':
@@ -405,7 +415,8 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
     if (browserPaths && browserKey) {
       browserSession ??= openBrowserSession(browserPaths);
       browserSession.owner = run;
-      browserSession.driving = false;
+      // A reply hands back; its first browser call queues behind the hidden relaunch.
+      handBackBrowser(browserSession);
       clearTimeout(browserSession.idle);
     }
     const browser = browserSession?.owner === run ? browserSession.run : null;
