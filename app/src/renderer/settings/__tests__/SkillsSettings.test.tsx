@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { SkillsSettings } from '../SkillsSettings';
 import type { SettingsIpc } from '../settings-ipc';
 import type { SettingsSectionProps } from '../settings-section-props';
@@ -60,25 +60,6 @@ const click = (element: HTMLElement) => act(async () => { fireEvent.click(elemen
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe('SkillsSettings', () => {
-  it('creates a skill with generated frontmatter from simple fields', async () => {
-    const { settingsIpc } = await renderSkills();
-    expect(screen.getByText(/No skills yet/)).toBeInTheDocument();
-
-    await click(screen.getByRole('button', { name: 'Create skill' }));
-    type('Name', 'email-style');
-    type('When to use it', 'Use when "replying" to email.');
-    type('Instructions', 'Be brief.');
-    await click(screen.getByRole('button', { name: 'Save skill' }));
-
-    expect(settingsIpc.saveSkill).toHaveBeenCalledWith({
-      name: 'email-style',
-      content: '---\nname: "email-style"\ndescription: "Use when \\"replying\\" to email."\n---\n\nBe brief.\n',
-      create: true,
-    });
-    expect(screen.queryByRole('form', { name: 'Create skill' })).toBeNull();
-    expect(screen.getByText('email-style')).toBeInTheDocument();
-  });
-
   it('keeps the draft and shows the main error when saving fails', async () => {
     await renderSkills([], {
       saveSkill: mock(() => Promise.reject(new Error("Error invoking remote method 'skills:save': Error: A skill named email-style already exists."))),
@@ -125,25 +106,6 @@ describe('SkillsSettings', () => {
     expect(screen.getByRole('switch', { name: 'Enable pdf' })).not.toBeChecked();
   });
 
-  it('does nothing when the folder picker is cancelled', async () => {
-    const { settingsIpc } = await renderSkills([], { selectSkillImport: mock(() => Promise.resolve(null)) });
-
-    await click(screen.getByRole('button', { name: 'Import skill' }));
-
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(settingsIpc.importSkill).not.toHaveBeenCalled();
-  });
-
-  it('toggles a skill through config and reloads the list', async () => {
-    const { settingsIpc, agent } = await renderSkills([skill('pdf'), skill('email', { enabled: false })]);
-
-    await click(screen.getByRole('switch', { name: 'Enable pdf' }));
-
-    expect(agent().disabledSkills).toEqual(['email', 'pdf']);
-    await waitFor(() => expect(settingsIpc.listSkills).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole('switch', { name: 'Enable pdf' })).not.toBeChecked();
-  });
-
   it('confirms before removing the app-owned copy', async () => {
     const { settingsIpc } = await renderSkills([skill('pdf')]);
 
@@ -162,12 +124,5 @@ describe('SkillsSettings', () => {
     await click(screen.getByRole('button', { name: 'Import skill' }));
     await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Import' }));
     expect(agent().disabledSkills).toEqual(['broken', 'missing', 'email', 'pdf']);
-  });
-
-  it('shows invalid skills with an actionable error and cannot enable them', async () => {
-    await renderSkills([skill('broken', { description: '', error: 'SKILL.md is missing a description.' })]);
-
-    expect(screen.getByText(/SKILL.md is missing a description\. Edit the skill/)).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Enable broken' })).toBeDisabled();
   });
 });

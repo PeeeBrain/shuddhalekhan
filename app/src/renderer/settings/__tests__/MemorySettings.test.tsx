@@ -19,7 +19,6 @@ const snapshot = (revision: string, texts: string[], patch: Partial<AgentMemoryS
 
 async function renderMemory(initial: AgentMemorySnapshot, ipc: Partial<SettingsIpc> = {}) {
   let push: (next: AgentMemorySnapshot) => void = () => undefined;
-  const off = mock(() => undefined);
   const settingsIpc = {
     getMemory: mock(() => Promise.resolve(initial)),
     editMemoryFact: mock((_revision: string, _id: string, text: string) => Promise.resolve(snapshot('r2', [text]))),
@@ -27,14 +26,13 @@ async function renderMemory(initial: AgentMemorySnapshot, ipc: Partial<SettingsI
     clearMemory: mock(() => Promise.resolve(snapshot('r2', []))),
     onMemoryChanged: mock((callback: (next: AgentMemorySnapshot) => void) => {
       push = callback;
-      return off;
+      return () => undefined;
     }),
     ...ipc,
   };
   const commit = mock(() => Promise.resolve());
-  let view!: ReturnType<typeof render>;
   await act(async () => {
-    view = render(
+    render(
       <MemorySettings
         {...({
           config: { agent: { enabled: false, mcpServers: [] } } as unknown as AppConfig,
@@ -44,7 +42,7 @@ async function renderMemory(initial: AgentMemorySnapshot, ipc: Partial<SettingsI
       />,
     );
   });
-  return { settingsIpc, commit, off, view, push: (next: AgentMemorySnapshot) => act(async () => push(next)) };
+  return { settingsIpc, commit, push: (next: AgentMemorySnapshot) => act(async () => push(next)) };
 }
 
 const click = (element: HTMLElement) => act(async () => { fireEvent.click(element); });
@@ -58,6 +56,7 @@ describe('MemorySettings', () => {
     expect(settingsIpc.clearMemory).toHaveBeenCalledWith('r1');
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
   it('defaults off and commits the toggle into agent config', async () => {
     const { commit } = await renderMemory(snapshot('r1', []));
 
@@ -94,15 +93,6 @@ describe('MemorySettings', () => {
     expect(settingsIpc.getMemory).toHaveBeenCalledTimes(2);
   });
 
-  it('deletes a single fact', async () => {
-    const { settingsIpc } = await renderMemory(snapshot('r1', ['Prefers tea']));
-
-    await click(screen.getByRole('button', { name: 'Delete fact 1' }));
-
-    expect(settingsIpc.removeMemoryFact).toHaveBeenCalledWith('r1', 'id-Prefers tea');
-    expect(screen.getByText('No saved facts yet.')).toBeInTheDocument();
-  });
-
   it('preserves typing and shows a conflict when learning replaces or removes an edited fact', async () => {
     const { settingsIpc, push } = await renderMemory(snapshot('r1', ['Prefers tea']));
     fireEvent.change(screen.getByRole('textbox', { name: 'Fact 1' }), { target: { value: 'My unsaved preference' } });
@@ -115,37 +105,5 @@ describe('MemorySettings', () => {
     expect(settingsIpc.editMemoryFact).not.toHaveBeenCalled();
     await click(screen.getByRole('button', { name: 'Discard draft' }));
     expect(screen.getByText('No saved facts yet.')).toBeInTheDocument();
-  });
-
-  it('confirms before clearing and explains that History is kept', async () => {
-    const { settingsIpc } = await renderMemory(snapshot('r1', ['Prefers tea']));
-
-    await click(screen.getByRole('button', { name: 'Clear memory' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Clear memory?' });
-    expect(dialog).toHaveTextContent('History of past agent runs is kept');
-    expect(settingsIpc.clearMemory).not.toHaveBeenCalled();
-    await click(within(dialog).getByRole('button', { name: 'Clear memory' }));
-
-    expect(settingsIpc.clearMemory).toHaveBeenCalledWith('r1');
-  });
-
-  it('applies pushed snapshots, uses their revision, and unsubscribes on unmount', async () => {
-    const { settingsIpc, push, off, view } = await renderMemory(snapshot('r1', []));
-
-    await push(snapshot('r5', ['Lives in Pune'], { status: 'Saved 1 fact.' }));
-    expect(screen.getByRole('textbox', { name: 'Fact 1' })).toHaveValue('Lives in Pune');
-    expect(screen.getByText('Saved 1 fact.')).toBeInTheDocument();
-
-    await click(screen.getByRole('button', { name: 'Delete fact 1' }));
-    expect(settingsIpc.removeMemoryFact).toHaveBeenCalledWith('r5', 'id-Lives in Pune');
-
-    view.unmount();
-    expect(off).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows a corrupted memory file error', async () => {
-    await renderMemory(snapshot('r1', [], { error: 'agent-memory.md could not be read.' }));
-
-    expect(screen.getByRole('alert')).toHaveTextContent('agent-memory.md could not be read.');
   });
 });

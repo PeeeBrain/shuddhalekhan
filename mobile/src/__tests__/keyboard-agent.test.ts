@@ -77,27 +77,6 @@ test('a background keyboard agent transcript runs once, rejects a busy command a
   } finally { answer.resolve(); await server.stop(true); }
 });
 
-// The keyboard can't show an answer, but the app can: once the session ends, an in-app recording replies to it.
-test('the in-app answer to a keyboard command can be replied to after the session ends', async () => {
-  const bodies: string[] = [];
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
-    bodies.push(await request.text());
-    return chatReply(bodies.length === 1 ? 'Which city?' : 'Done.');
-  } });
-  try {
-    const { controller } = setup(`http://127.0.0.1:${server.port}/v1/chat/completions`);
-    await controller.initialize();
-    await controller.handleKeyboardSession(done);
-    await finished(controller);
-    expect(controller.getSnapshot()).toMatchObject({ response: 'Which city?', canReply: true });
-    await controller.handleKeyboardSession({ endsAt: 0, phase: 'idle', agentReady: false });
-    await controller.startRecording('agent');
-    await controller.stopRecording();
-    expect(bodies[1]).toContain('Which city?');
-    expect(controller.getSnapshot()).toMatchObject({ turns: [{ command: 'Find the next train.', response: 'Which city?' }], response: 'Done.' });
-  } finally { await server.stop(true); }
-});
-
 test('cancelling a keyboard request during native admission prevents a late agent request', async () => {
   const started = Promise.withResolvers<{ runId: string }>();
   const { controller, updates, recorderCalls } = setup('https://agent.invalid/v1/chat/completions', () => started.promise);

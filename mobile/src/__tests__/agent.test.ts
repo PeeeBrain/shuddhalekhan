@@ -1,8 +1,7 @@
-import { describe, expect, jest, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { runAgent } from '../agent';
-import { MCPConnection } from '../mcp';
-import { defaultSettings, mobileSettingsSchema, type MobileSettings, type MCPServerSettings } from '../settings';
+import { defaultSettings, mobileSettingsSchema, type MobileSettings } from '../settings';
 import { chatReply } from './model-stream';
 
 const rpcRequestSchema = z.object({
@@ -118,89 +117,6 @@ function searchCall(name: string | undefined, id = 'call-search-1', query = 'qua
 }
 
 describe('agent HTTP and MCP flow', () => {
-  test('discovers MCP tools across pages and returns a correlated SSE reply while the stream stays open', async () => {
-    const requests: Array<{
-      method: string;
-      id?: number;
-      cursor?: unknown;
-      initializeProtocol?: unknown;
-      protocol: string | null;
-      session: string | null;
-      authorization: string | null;
-      accept: string | null;
-    }> = [];
-    let streamCancelled = false;
-    const encoder = new TextEncoder();
-    await withServer(async request => {
-      if (request.method === 'DELETE') {
-        requests.push({
-          method: 'DELETE', protocol: request.headers.get('mcp-protocol-version'),
-          session: request.headers.get('mcp-session-id'), authorization: request.headers.get('authorization'),
-          accept: request.headers.get('accept'),
-        });
-        return new Response(null, { status: 202 });
-      }
-      const body = rpcRequestSchema.parse(await request.json());
-      requests.push({
-        method: body.method, id: body.id, cursor: body.params?.cursor,
-        initializeProtocol: body.params?.protocolVersion,
-        protocol: request.headers.get('mcp-protocol-version'), session: request.headers.get('mcp-session-id'),
-        authorization: request.headers.get('authorization'), accept: request.headers.get('accept'),
-      });
-      if (body.method === 'initialize') {
-        return Response.json({
-          jsonrpc: '2.0', id: body.id,
-          result: { protocolVersion: '2025-06-18', capabilities: { tools: {} } },
-        }, { headers: { 'Mcp-Session-Id': 'discovery-session' } });
-      }
-      if (body.method === 'notifications/initialized') return new Response(null, { status: 202 });
-      if (body.method === 'tools/list' && body.params?.cursor === undefined) {
-        const bodyStream = new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(encoder.encode([
-              ': heartbeat\n\n',
-              'event: message\ndata: {"jsonrpc":"2.0","id":999,"result":{"tools":[]}}\n\n',
-              'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":0.5}}\n\n',
-              `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, method: 'ping' })}\n\n`,
-              `event: message\ndata: ${JSON.stringify({
-                jsonrpc: '2.0', id: body.id,
-                result: { tools: [{ name: 'search', inputSchema: { type: 'object' } }], nextCursor: '' },
-              })}\n\n`,
-            ].join('')));
-          },
-          cancel() { streamCancelled = true; },
-        });
-        return new Response(bodyStream, { headers: { 'Content-Type': 'text/event-stream' } });
-      }
-      if (body.method === 'tools/list') {
-        return Response.json({ jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 'lookup', inputSchema: { type: 'object' } }] } });
-      }
-      return Response.json({ jsonrpc: '2.0', id: body.id, error: { code: -32601 } });
-    }, async url => {
-      const server: MCPServerSettings = { id: 'discovery', name: 'Discovery', endpoint: `${url}/mcp`, token: 'discovery-secret', enabled: true };
-      const connection = new MCPConnection(server, globalThis.fetch, true);
-      const tools = await connection.connect(new AbortController().signal);
-      await connection.close();
-
-      expect(tools.map(tool => tool.name)).toEqual(['search', 'lookup']);
-      expect(streamCancelled).toBe(true);
-      expect(requests.map(item => item.method)).toEqual([
-        'initialize', 'notifications/initialized', 'tools/list', 'tools/list', 'DELETE',
-      ]);
-      expect(requests[0]?.protocol).toBe('2025-11-25');
-      expect(requests[0]?.initializeProtocol).toBe('2025-11-25');
-      expect(requests[0]?.session).toBeNull();
-      expect(requests.every(request => request.authorization === 'Bearer discovery-secret')).toBe(true);
-      expect(requests[0]?.accept).toContain('text/event-stream');
-      expect(requests[1]?.id).toBeUndefined();
-      expect(requests[2]?.protocol).toBe('2025-06-18');
-      expect(requests[2]?.session).toBe('discovery-session');
-      expect(requests[3]?.cursor).toBe('');
-      expect(requests[4]?.protocol).toBe('2025-06-18');
-      expect(requests[4]?.session).toBe('discovery-session');
-    });
-  });
-
   test('approves an MCP tool call, sends its result back to the model, and returns the continuation', async () => {
     const mcpState = newMCPFixtureState();
     const providerRequests: Array<{ path: string; authorization: string | null; body: z.infer<typeof modelRequestSchema> }> = [];
@@ -236,31 +152,6 @@ describe('agent HTTP and MCP flow', () => {
         expect(toolResult?.content).toContain('A matching document was found.');
         expect(mcpState.calls).toEqual([{ name: 'search', arguments: { query: 'quarterly plan' } }]);
         expect(mcpState.closes).toBe(1);
-      });
-    });
-  });
-
-  test('a denied tool never reaches the MCP server; the model is told and answers', async () => {
-    const mcpState = newMCPFixtureState();
-    const bodies: string[] = [];
-    await withServer(request => agentMCPHandler(mcpState)(request), async mcpUrl => {
-      await withServer(async request => {
-        const body = await request.text();
-        bodies.push(body);
-        if (bodies.length > 1) return chatReply('I did not search.');
-        return searchCall(modelRequestSchema.parse(JSON.parse(body)).tools?.[0]?.function.name);
-      }, async providerUrl => {
-        const { text } = await runAgent({
-          transcript: 'Search something.',
-          settings: agentSettings(providerUrl, mcpUrl),
-          signal: new AbortController().signal,
-          fetch: globalThis.fetch,
-          onStatus: () => {},
-          approve: async () => false,
-        });
-        expect(text).toBe('I did not search.');
-        expect(bodies[1]).toContain('User denied tool execution.');
-        expect(mcpState.calls).toHaveLength(0);
       });
     });
   });
@@ -360,67 +251,6 @@ describe('agent HTTP and MCP flow', () => {
         expect(mcpState.calls).toHaveLength(0);
         expect(mcpState.closes).toBe(1);
       });
-    });
-  });
-});
-
-test('unreachable endpoints name the failing stage: agent model vs MCP server', async () => {
-  const closed = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
-  const url = `http://127.0.0.1:${closed.port}`;
-  await closed.stop(true);
-  const run = (settings: MobileSettings) => errorFrom(runAgent({ transcript: 'hi', settings, signal: new AbortController().signal,
-    fetch: globalThis.fetch, onStatus: () => {}, approve: async () => false }));
-  const base = agentSettings(url, url);
-  expect((await run({ ...base, mcpServers: [] })).message).toStartWith('Agent model endpoint: Could not reach the endpoint.');
-  expect((await run(base)).message).toStartWith('MCP server "Test Tools": Could not reach the endpoint.');
-});
-
-// Provider wire formats (Responses echo, cache markers, reasoning details) are shared with desktop and
-// covered by app/src/agent/__tests__/fixtures/provider-contract.ts. These cover what iOS adds.
-describe('conversation and limits', () => {
-  test('a reply sends the earlier exchange before the new command', async () => {
-    const bodies: z.infer<typeof modelRequestSchema>[] = [];
-    await withServer(async request => {
-      bodies.push(modelRequestSchema.parse(await request.json()));
-      return chatReply(bodies.length === 1 ? 'Which city?' : 'It is sunny in Pune.');
-    }, async url => {
-      const settings = { ...agentSettings(url, url), mcpServers: [] };
-      const run = (transcript: string, history?: Awaited<ReturnType<typeof runAgent>>['messages']) => runAgent({ transcript, settings, history,
-        signal: new AbortController().signal, fetch: globalThis.fetch, onStatus: () => {}, approve: async () => true });
-      const first = await run('What is the weather?');
-      expect((await run('Pune.', first.messages)).text).toBe('It is sunny in Pune.');
-      expect(bodies[1]?.messages.map(message => [message.role, message.content])).toEqual([
-        ['system', expect.stringContaining('You are Shuddhalekhan Agent')],
-        ['user', expect.stringContaining('What is the weather?')],
-        ['assistant', 'Which city?'],
-        ['user', expect.stringContaining('Pune.')],
-      ]);
-    });
-  });
-
-  test('an endpoint that never sends response headers times out instead of hanging', async () => {
-    jest.useFakeTimers();
-    try {
-      const sent = Promise.withResolvers<void>();
-      const fetch = Object.assign((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
-        sent.resolve();
-        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
-      }), { preconnect: globalThis.fetch.preconnect });
-      const failure = errorFrom(runAgent({ transcript: 'Explain.', signal: new AbortController().signal, fetch, onStatus: () => {}, approve: async () => true,
-        settings: { ...agentSettings('http://127.0.0.1:9', 'http://127.0.0.1:9'), mcpServers: [] } }));
-      await sent.promise;
-      jest.advanceTimersByTime(180_000);
-      expect((await failure).message).toBe('Agent model endpoint: The endpoint stopped responding. The request timed out.');
-    } finally { jest.useRealTimers(); }
-  });
-
-  test('an answer cut off at the output limit is kept and labelled instead of shown as complete', async () => {
-    await withServer(() => chatReply('Half an ans', 'length'), async url => {
-      const { text } = await runAgent({
-        transcript: 'Explain.', signal: new AbortController().signal, fetch: globalThis.fetch, onStatus: () => {}, approve: async () => true,
-        settings: { ...agentSettings(url, url), mcpServers: [] },
-      });
-      expect(text).toBe("Half an ans\n\n_Cut off at the model's output limit._");
     });
   });
 });

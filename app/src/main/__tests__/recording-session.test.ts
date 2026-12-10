@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { afterAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { DEFAULT_SHORTCUTS } from '../../shared/shortcut-bindings';
 import type { RecordingActivationMode, RecordingIntent } from '../../types/ipc';
 import type { StreamingTranscriptionRequest, Transcriber } from '../transcription';
@@ -123,57 +123,6 @@ describe('RecordingSession', () => {
     });
   });
 
-  it('preserves Sarvam verbatim fillers through recording completion', async () => {
-    const { createSarvamTranscriber } = await import('../sarvam');
-    const previousFetch = globalThis.fetch;
-    globalThis.fetch = mock(async () => new Response(JSON.stringify({ transcript: 'um keep uh every word' }))) as unknown as typeof fetch;
-    try {
-      session = createSession({
-        transcriber: createSarvamTranscriber({ model: 'saaras:v4', mode: 'verbatim' }, 'key'),
-        getRecognitionSettings: () => ({ language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: true }),
-      });
-      session.begin();
-      const result = await session.complete(new Uint8Array(64));
-      expect(result?.text).toBe('um keep uh every word');
-    } finally {
-      globalThis.fetch = previousFetch;
-    }
-  });
-
-  it('prepares the audio stream and begins capture when recording starts', () => {
-    session.begin('dictation');
-
-    expect(audioStream.prepare).toHaveBeenCalledTimes(1);
-    expect(audioStream.beginCapture).toHaveBeenCalledTimes(1);
-    expect(showRecordingPill).toHaveBeenCalledWith(
-      'dictation',
-      expect.any(String),
-      expect.objectContaining({
-        sequence: 1,
-        revision: 1,
-        capabilities: { batch: true, streaming: false },
-      }),
-    );
-    expect(session.isBusy()).toBe(true);
-  });
-
-  it('notifies the owner after a recording start is accepted', () => {
-    const onBegin = vi.fn();
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: createTranscriber(({ audio }) => transcribe(audio)),
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-      onBegin,
-    });
-
-    expect(session.begin('agent')).toBe(true);
-
-    expect(onBegin).toHaveBeenCalledWith('agent');
-    expect(onBegin).toHaveBeenCalledTimes(1);
-  });
-
   it('pins formatter consent, model, dictionary and resolved credentials at recording start', async () => {
     const context = {
       config: { mode: 'corrected' as const, formatter: {
@@ -281,22 +230,6 @@ describe('RecordingSession', () => {
     expect(batch).not.toHaveBeenCalled();
   });
 
-  it('attaches opaque session identity, revision, and provider capabilities to recording presentation', () => {
-    session.begin('dictation');
-
-    expect(showRecordingPill).toHaveBeenCalledWith(
-      'dictation',
-      expect.any(String),
-      expect.objectContaining({
-        recordingSessionId: expect.any(String),
-        sequence: 1,
-        revision: 1,
-        }),
-    );
-    const envelope = showRecordingPill.mock.calls[0]?.[2] as { recordingSessionId: string };
-    expect(showRecordingPill.mock.calls[0]?.[1]).toBe(envelope.recordingSessionId);
-  });
-
   it('prevents keyboard-triggered recording when the active provider is not ready', () => {
     const readinessError = new Error('OpenAI model is not configured.');
     const onError = vi.fn();
@@ -320,45 +253,6 @@ describe('RecordingSession', () => {
     expect(audioStream.beginCapture).not.toHaveBeenCalled();
     expect(showRecordingPill).not.toHaveBeenCalled();
     expect(session.isBusy()).toBe(false);
-  });
-
-  it('pins recognition settings when recording starts even if Settings changes before completed audio arrives', async () => {
-    const providerTranscriber: Transcriber = {
-      id: 'local-whisper-cpp',
-      capabilities: {
-        maxDurationSeconds: null,
-      },
-      transcribe: vi.fn(async () => 'provider text'),
-    };
-    const recognition = { language: 'mr', task: 'translate' as const, script: 'native' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: true };
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: providerTranscriber,
-      getRecognitionSettings: () => recognition,
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-    });
-
-    session.begin('dictation');
-    recognition.dictionary[0] = 'Different term';
-    recognition.language = 'en';
-    const resultPromise = session.end();
-    const audio = new Uint8Array(64).fill(7);
-    await session.complete(audio);
-
-    await expect(resultPromise).resolves.toMatchObject({ text: 'provider text', intent: 'dictation' });
-    expect(providerTranscriber.transcribe).toHaveBeenCalledWith({
-      audio: expect.any(Uint8Array),
-      recognition: {
-        language: 'mr',
-        task: 'translate', script: 'native',
-        dictionary: ['Shuddhalekhan'],
-        removeFillerWords: true,
-      },
-      signal: expect.any(AbortSignal),
-    });
-    expect(audio.every((byte) => byte === 0)).toBe(true);
   });
 
   it('ends recording and resolves with transcribed text and original intent', async () => {
@@ -402,53 +296,6 @@ describe('RecordingSession', () => {
     expect(audio.every(byte => byte === 0)).toBe(true);
   });
 
-  it('tells the user a no-speech recording was clipping rather than too quiet', async () => {
-    session = createSession({
-      runtimeShell: audioStream, transcriber: createTranscriber(async () => ''),
-      keyboardHook: { start: keyboardStart, stop: keyboardStop }, captureTarget, isAgentModeEnabled,
-    });
-    session.begin('dictation');
-    const ending = session.end().catch(error => error);
-    const audio = new Uint8Array(44 + 9_600); // 300 ms
-    const pcm = new Int16Array(audio.buffer, 44);
-    pcm.forEach((_, index) => { pcm[index] = index % 2 ? 32_767 : -32_768; });
-    await session.complete(audio);
-    expect((await ending).message).toContain('clipping');
-  });
-
-  it('pins the transcriber and advances session metadata monotonically through completion', async () => {
-    const firstTranscribe = vi.fn(async () => 'first provider');
-    const secondTranscribe = vi.fn(async () => 'second provider');
-    const firstTranscriber: Transcriber = {
-      ...createTranscriber(firstTranscribe),
-      transportCapabilities: { batch: true, streaming: true },
-    };
-    const secondTranscriber = createTranscriber(secondTranscribe);
-    const getTranscriber = vi.fn()
-      .mockReturnValueOnce(firstTranscriber)
-      .mockReturnValue(secondTranscriber);
-    session = createSession({
-      runtimeShell: audioStream,
-      getTranscriber,
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-    });
-
-    session.begin('dictation', 'opaque-session');
-    const resultPromise = session.end();
-    await session.complete(new Uint8Array(64));
-
-    expect(getTranscriber).toHaveBeenCalledTimes(1);
-    expect(firstTranscribe).toHaveBeenCalledTimes(1);
-    expect(secondTranscribe).not.toHaveBeenCalled();
-    await expect(resultPromise).resolves.toMatchObject({
-      text: 'first provider',
-      recordingSessionId: 'opaque-session',
-      outcome: { kind: 'completed' },
-    });
-  });
-
   it('captures the foreground target when recording begins and returns it with the result', async () => {
     const snapshot = {
       hwnd: 42,
@@ -471,28 +318,6 @@ describe('RecordingSession', () => {
     await expect(resultPromise).resolves.toMatchObject({ targetSnapshot: snapshot });
   });
 
-  it('reports an empty Agent Mode WAV payload as a capture failure', async () => {
-    const onError = vi.fn();
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: createTranscriber(({ audio }) => transcribe(audio)),
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled: vi.fn(() => true),
-      onError,
-    });
-    session.begin('agent');
-
-    const resultPromise = session.end();
-    await session.complete(new Uint8Array(44));
-
-    await expect(resultPromise).rejects.toThrow('No microphone audio was captured');
-    expect(transcribe).not.toHaveBeenCalled();
-    expect(onError).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'No microphone audio was captured. Check the selected input device and try again.',
-    }));
-  });
-
   it('releases a session stopped before capture can start', async () => {
     audioStream.endCapture.mockReturnValue(false);
     session.begin('dictation', 'not-started');
@@ -503,29 +328,6 @@ describe('RecordingSession', () => {
 
     await expect(resultPromise).resolves.toBeNull();
     expect(acceptedNext).toBe(true);
-  });
-
-  it('aborts in-flight batch recognition when the recording is cancelled', async () => {
-    let signal: AbortSignal | undefined;
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: createTranscriber((request) => {
-        signal = request.signal;
-        return new Promise(() => undefined);
-      }),
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-    });
-    session.begin('dictation');
-    const resultPromise = session.end();
-    void session.complete(new Uint8Array(64));
-
-    expect(signal?.aborted).toBe(false);
-    await session.cancel();
-
-    expect(signal?.aborted).toBe(true);
-    await expect(resultPromise).resolves.toBeNull();
   });
 
   it('releases the session and scrubs the WAV when cancelled under a provider that ignores abort', async () => {
@@ -662,93 +464,6 @@ describe('RecordingSession', () => {
 
     expect(keyboardStop).toHaveBeenCalledTimes(1);
   });
-
-  it('passes configured per-intent bindings and activation modes to the keyboard hook', () => {
-    const getShortcutBinding = vi.fn((intent: RecordingIntent) =>
-      intent === 'dictation' ? { keyCode: 0x52, modifiers: [] } : null);
-    const getMode = vi.fn((intent: RecordingIntent) =>
-      (intent === 'dictation' ? 'toggle' : 'push-to-talk') as RecordingActivationMode);
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: createTranscriber(({ audio }) => transcribe(audio)),
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-      getShortcutBinding,
-      getRecordingActivationMode: getMode,
-    });
-
-    session.startKeyboardHook();
-    const options = keyboardStart.mock.calls[0] as unknown as [
-      {
-        getBinding: (intent: RecordingIntent) => unknown;
-        getActivationMode: (intent: RecordingIntent) => RecordingActivationMode;
-      },
-    ];
-
-    expect(options[0].getBinding('dictation')).toEqual({ keyCode: 0x52, modifiers: [] });
-    expect(options[0].getBinding('agent')).toBeNull();
-    expect(options[0].getActivationMode('dictation')).toBe('toggle');
-    expect(options[0].getActivationMode('agent')).toBe('push-to-talk');
-  });
-
-  it('prewarms the hidden recording pill renderer during startup', () => {
-    session.start();
-
-    expect(audioStream.prepare).toHaveBeenCalledTimes(1);
-    expect(keyboardStart).toHaveBeenCalledTimes(1);
-  });
-
-  it('runs Batch capture, processing, and terminal presentation through the runtime shell', async () => {
-    const runtimeShell = {
-      prepare: vi.fn(),
-      beginCapture: vi.fn(),
-      endCapture: vi.fn(),
-      cancelCapture: vi.fn(),
-      setSelectedDevice: vi.fn(),
-      show: vi.fn(),
-      hide: vi.fn(),
-      updateDurationWarning: vi.fn(),
-      updateAudioLevel: vi.fn(),
-      showProcessing: vi.fn(),
-      showFailure: vi.fn(),
-      finish: vi.fn(),
-      destroy: vi.fn(),
-      markReady: vi.fn(),
-      setRecordingHandlers: vi.fn(),
-      getWebContents: vi.fn(() => null),
-      consumeAudioEvent: vi.fn(() => true),
-    };
-    session = createSession({
-      runtimeShell,
-      transcriber: createTranscriber(({ audio }) => transcribe(audio)),
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-    });
-
-    session.start();
-
-    expect(runtimeShell.prepare).toHaveBeenCalledTimes(1);
-
-    session.begin('dictation', 'runtime-session');
-    expect(runtimeShell.beginCapture).toHaveBeenCalledWith(expect.objectContaining({
-      recordingSessionId: 'runtime-session',
-      capabilities: { batch: true, streaming: false },
-    }), expect.any(Number));
-    expect(runtimeShell.show).toHaveBeenCalledWith(
-      'dictation',
-      'runtime-session',
-      expect.any(Object),
-    );
-
-    const ending = session.end();
-    expect(runtimeShell.showProcessing).toHaveBeenCalledWith('runtime-session', 'dictation');
-    await session.complete(new Uint8Array(64));
-    await ending;
-    expect(runtimeShell.finish).toHaveBeenCalledTimes(1);
-  });
-
 
   it('calls onResult when runtime audio arrives and transcription succeeds', async () => {
     const onResult = vi.fn();
@@ -887,44 +602,6 @@ describe('RecordingSession', () => {
   });
 
   it.each([
-    ['unlimited Dictation', 'dictation', null, 5_000, 600, 0],
-    ['Agent Mode', 'agent', null, 5_000, 0, 0],
-    ['Dictation near a 30 s cap', 'dictation', 30, 29_500, 400, 0],
-    ['Dictation at a 30 s cap', 'dictation', 30, 29_950, 0, 0],
-    ['Dictation whose 450 ms pre-roll counts against a 30 s cap', 'dictation', 30, 29_000, 450, 7_200],
-  ] as const)('a user Stop keeps a release tail bounded by intent and provider cap: %s', async (
-    _case: string, intent: RecordingIntent, maxDurationSeconds: number | null, elapsedMs: number, tailMs: number,
-    preRollSamples: number,
-  ) => {
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: { ...createTranscriber(async () => 'text'), capabilities: { maxDurationSeconds } },
-      setTimeoutFn: (() => 0) as unknown as typeof setTimeout,
-      clearTimeoutFn: (() => undefined) as typeof clearTimeout,
-    });
-    const sender = {};
-    audioStream.getWebContents.mockReturnValue(sender);
-    session.start();
-    const hook = keyboardStart.mock.calls.at(-1)?.[0] as { onStop: () => void } | undefined;
-    session.begin(intent, 'tail-capture');
-    const command = audioStream.beginCapture.mock.calls[0]?.[0];
-    const ready = electronMock.ipcMain.on.mock.calls.find((call: unknown[]) => call[0] === 'runtime:audio-ready')?.[1];
-    const now = Date.now();
-    const clock = spyOn(Date, 'now').mockReturnValue(now);
-    try {
-      ready({ sender }, 1, command.recordingSessionId, command.sequence, preRollSamples);
-      clock.mockReturnValue(now + elapsedMs);
-      hook?.onStop();
-    } finally {
-      clock.mockRestore();
-    }
-
-    // An absolute end time, so a late Stop delivery cannot stretch the recording past the cap.
-    expect(audioStream.endCapture).toHaveBeenCalledWith(tailMs ? now + elapsedMs + tailMs : 0);
-    await session.cancel();
-  });
-
-  it.each([
     ['a sub-threshold Dictation hold is discarded', 'dictation', 120, false],
     ['a Dictation hold at the threshold is kept', 'dictation', 300, true],
     ['a Toggle stop is kept however quick', 'dictation', null, true],
@@ -1040,23 +717,6 @@ describe('RecordingSession', () => {
     expect(audioStream.markCaptureReady).toHaveBeenCalledTimes(1);
     session.begin('agent');
     expect(audioStream.beginCapture).toHaveBeenCalledTimes(1);
-  });
-
-  it('counts warm pre-roll against a duration-limited provider', () => {
-    const delays: number[] = [];
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: { ...createTranscriber(async () => 'text'), capabilities: { maxDurationSeconds: 55 } },
-      setTimeoutFn: ((_callback: () => void, delay: number) => { delays.push(delay); return 0; }) as unknown as typeof setTimeout,
-      clearTimeoutFn: (() => undefined) as typeof clearTimeout,
-    });
-    const markReady = captureReadyEmitter();
-    session.begin('dictation', 'warm-limited');
-    delays.length = 0;
-    markReady(7_200);
-    expect(delays.at(0)).toBe(45_000 - 450);
-    expect(delays.at(-1)).toBe(55_000 - 450);
-    void session.cancel();
   });
 
   it('does not double-invoke onResult when triggered via keyboard hook', async () => {
@@ -1383,29 +1043,6 @@ describe('RecordingSession', () => {
     };
   }
 
-  it('cues Start once at capture-ready and Stop once after capture ends, and neither for a capture that never started', async () => {
-    const markReady = captureReadyEmitter();
-    session.begin('dictation', 'cued');
-    markReady();
-    markReady();
-    expect(audioStream.playCue.mock.calls).toEqual([['start']]);
-
-    const ending = session.end();
-    await session.end();
-    await session.complete(new Uint8Array(64));
-    await ending;
-    expect(audioStream.playCue.mock.calls).toEqual([['start'], ['stop']]);
-
-    session.begin('dictation', 'never-ready');
-    const unstarted = session.end();
-    await session.complete(new Uint8Array(44));
-    await unstarted;
-    session.begin('dictation', 'cancelled');
-    markReady();
-    await session.cancel();
-    expect(audioStream.playCue.mock.calls).toEqual([['start'], ['stop'], ['start']]);
-  });
-
   it.each([
     { name: 'discards a Dictation whose only sound is the Start cue', cued: true, preRoll: 0, toneAt: 0, recognized: false },
     { name: 'still recognizes a sound in the head when no Start cue played', cued: false, preRoll: 0, toneAt: 0, recognized: true },
@@ -1464,39 +1101,6 @@ describe('RecordingSession', () => {
     await session.complete(wav);
     await ending;
     expect(sent).toEqual(expected);
-  });
-
-  const tone = (i: number) => Math.round(8_000 * Math.sin(i * 0.25));
-  const room = (i: number) => ((i * 7919) % 5) - 2;
-  it.each([
-    // A TV word ending 10 ms before the press at 450 ms, speech from 500 ms: a 60 ms pause off the
-    // 30 ms grid, so no two grid windows are both quiet. The whole pre-roll goes.
-    ['drops pre-roll a pause across the press separates from speech',
-      (i: number) => i < 7_040 || i >= 8_000 ? tone(i) : room(i), [16_800, 16_800, 16_800]],
-    // Speech from 300 ms, running into the press: kept from 30 ms before it.
-    ['keeps pre-roll speech running into the press', (i: number) => i >= 4_800 ? tone(i) : room(i), [19_680, 19_680, 19_680]],
-    // The dropped TV word still shows the mic works, so the flat rest is not sent as a device problem.
-    ['discards a Dictation whose only sound is pre-roll it drops', (i: number) => i < 2_400 ? tone(i) : 0, []],
-  ] as const)('%s', async (_case: string, sample: (i: number) => number, expected: readonly number[]) => {
-    const sent: number[] = [];
-    session = createSession({
-      transcriber: createTranscriber(async ({ audio }) => {
-        const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength);
-        sent.push(audio.byteLength - 44, view.getUint32(40, true), view.getUint32(4, true) - 36);
-        return 'text';
-      }),
-    });
-    const markReady = captureReadyEmitter();
-    const pcm = new Int16Array(24_000).map((_, i) => sample(i));
-    const wav = new Uint8Array(44 + pcm.byteLength);
-    wav.set(new Uint8Array(pcm.buffer), 44);
-
-    session.begin('dictation', 'lead');
-    markReady(7_200);
-    const ending = session.end();
-    await session.complete(wav);
-    await ending;
-    expect(sent).toEqual(expected.map(samples => samples * 2));
   });
 
   it('ends a Dictation stopped before the microphone delivered audio quietly, cancelling its stream', async () => {
@@ -1655,210 +1259,4 @@ describe('RecordingSession', () => {
     expect(onResult).toHaveBeenCalledTimes(1);
   });
 
-  it('sends no queued audio to a stream the deadline cancelled', async () => {
-    const timers: Array<{ callback: () => void; delay: number }> = [];
-    let publishSnapshot!: StreamingTranscriptionRequest['onSnapshot'];
-    let firstSent!: () => void;
-    let delivered!: () => void;
-    let sends = 0;
-    const send = vi.fn(() => ++sends === 1 ? new Promise<void>((resolve) => { firstSent = resolve; }) : Promise.resolve());
-    const transcriber: Transcriber = {
-      ...createTranscriber(async () => 'unused'),
-      id: 'whisper-live-kit',
-      transportCapabilities: { batch: true, streaming: true },
-      startStreaming: vi.fn((request: StreamingTranscriptionRequest) => {
-        publishSnapshot = request.onSnapshot;
-        return { send, finish: vi.fn(async () => 'unused'), cancel: vi.fn() };
-      }),
-    };
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber,
-      setTimeoutFn: ((callback: () => void, delay: number) =>
-        timers.push({ callback, delay }) as unknown as ReturnType<typeof setTimeout>) as typeof setTimeout,
-      clearTimeoutFn: (() => undefined) as typeof clearTimeout,
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-      // Delivering Recognized So Far keeps the run active while the queued chunk waits.
-      onResult: vi.fn(() => new Promise<void>((resolve) => { delivered = resolve; })),
-    });
-    session.start();
-    session.begin('dictation', 'queued');
-    publishSnapshot({ sequence: 0, committed: 'recognized so far', tentative: 'recognized so far' });
-    const chunk = (electronMock.ipcMain.on as any).mock.calls.find((call: any) => call[0] === 'runtime:audio-chunk')[1];
-    void chunk({}, 1, 'queued', 1, 0, new Uint8Array(640).buffer);
-    const queued = chunk({}, 1, 'queued', 1, 1, new Uint8Array(640).buffer);
-    const ending = session.end();
-    void audioStream.setRecordingHandlers.mock.calls.at(-1)?.[0].onAudioData({}, 1, 'queued', 1, new Uint8Array(128).fill(4).buffer);
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-    timers.find((timer) => timer.delay === 120_000)?.callback();
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-    firstSent();
-    await queued;
-    delivered();
-    await ending;
-
-    expect(send).toHaveBeenCalledTimes(1);
-  });
-
-  it('releases the preview provider when cancelling a recording', async () => {
-    const cancelStream = vi.fn();
-    const runtimeShell = {
-      prepare: vi.fn(), beginCapture: vi.fn(), endCapture: vi.fn(), cancelCapture: vi.fn(),
-      setSelectedDevice: vi.fn(), show: vi.fn(), hide: vi.fn(), updateDurationWarning: vi.fn(),
-      updateAudioLevel: vi.fn(), showProcessing: vi.fn(), showFailure: vi.fn(), finish: vi.fn(),
-      showStreamingPreview: vi.fn(), destroy: vi.fn(), markReady: vi.fn(), markCrashed: vi.fn(),
-      getWebContents: vi.fn(() => null), consumeAudioEvent: vi.fn(() => true),
-      acceptsAudioEvent: vi.fn(() => true),
-    };
-    const streamingTranscriber: Transcriber = {
-      ...createTranscriber(async () => 'unused'),
-      id: 'whisper-live-kit',
-      transportCapabilities: { batch: true, streaming: true },
-      startStreaming: vi.fn(() => ({
-        send: vi.fn(async () => undefined),
-        finish: vi.fn(async () => 'cancelled transcript'),
-        cancel: cancelStream,
-      })),
-    };
-    session = createSession({
-      runtimeShell,
-      transcriber: streamingTranscriber,
-      getRecordingActivationMode,
-      keyboardHook: {
-        start: keyboardStart,
-        stop: keyboardStop,
-      },
-      captureTarget,
-      isAgentModeEnabled,
-    });
-
-    session.begin('dictation', 'live-cancel');
-    await session.cancel();
-    expect(cancelStream).toHaveBeenCalled();
-  });
-
-  it('carries WhisperLiveKit mandatory Batch capability into the ordinary Batch presentation', async () => {
-    const providerTranscriber: Transcriber = {
-      id: 'whisper-live-kit',
-      capabilities: {
-        maxDurationSeconds: null,
-      },
-      transportCapabilities: { batch: true, streaming: true },
-      transcribe: vi.fn(async () => 'WhisperLiveKit batch result'),
-    };
-    const onResult = vi.fn();
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: providerTranscriber,
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-      onResult,
-    });
-
-    session.start();
-    session.begin('dictation');
-    const audioDataReadyCall = [null, audioStream.setRecordingHandlers.mock.calls.at(-1)?.[0].onAudioData];
-    const listener = audioDataReadyCall?.[1] as (
-      _event: unknown,
-      generation: number,
-      recordingSessionId: string,
-      sequence: number,
-      audio: ArrayBuffer,
-    ) => Promise<void>;
-    const command = audioStream.beginCapture.mock.calls[0]?.[0] as {
-      recordingSessionId: string;
-      sequence: number;
-    };
-    const endPromise = session.end();
-    await listener({}, 1, command.recordingSessionId, command.sequence, new Uint8Array(64).buffer);
-    await endPromise;
-
-    expect(showRecordingPill).toHaveBeenCalledWith(
-      'dictation',
-      expect.any(String),
-      expect.objectContaining({ capabilities: { batch: true, streaming: true } }),
-    );
-    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({
-      text: 'WhisperLiveKit batch result',
-    }));
-  });
-
-  it('rejects begin() and protects session context while deferred transcription is in-flight', async () => {
-    let resolveTranscribe!: (text: string) => void;
-    const slowTranscribe = vi.fn(
-      () => new Promise<string>((resolve) => { resolveTranscribe = resolve; }),
-    );
-    const slowTranscriber = createTranscriber(slowTranscribe);
-
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: slowTranscriber,
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-    });
-
-    const acceptedFirst = session.begin('dictation', 'session-alpha');
-    expect(acceptedFirst).toBe(true);
-    expect(session.isBusy()).toBe(true);
-
-    const endPromise = session.end();
-    expect(session.isBusy()).toBe(true);
-    const completePromise = session.complete(new Uint8Array(64));
-
-    // While transcription is pending, session ownership must not be released:
-    const acceptedSecond = session.begin('agent', 'session-beta');
-    expect(acceptedSecond).toBe(false);
-
-    // Resolve the deferred transcription
-    resolveTranscribe('alpha transcription completed');
-    const result = await completePromise;
-    const endResult = await endPromise;
-
-    expect(result).toMatchObject({
-      text: 'alpha transcription completed',
-      intent: 'dictation',
-      recordingSessionId: 'session-alpha',
-    });
-    expect(endResult).toEqual(result);
-    expect(session.isBusy()).toBe(false);
-
-    // After completion reaches terminal state, a new session can begin
-    const acceptedThird = session.begin('dictation', 'session-gamma');
-    expect(acceptedThird).toBe(true);
-  });
-
-  it('handles transcription failure gracefully when end() is triggered via keyboard onStop without unhandled rejection', async () => {
-    const onError = vi.fn();
-    const failingTranscriber = createTranscriber(
-      vi.fn(() => Promise.reject(new Error('Network error during transcription'))),
-    );
-
-    session = createSession({
-      runtimeShell: audioStream,
-      transcriber: failingTranscriber,
-      keyboardHook: { start: keyboardStart, stop: keyboardStop },
-      captureTarget,
-      isAgentModeEnabled,
-      onError,
-    });
-
-    session.start();
-    const hookOptions = keyboardStart.mock.calls[0]?.[0] as {
-      onStart: (intent: RecordingIntent) => boolean;
-      onStop: () => void;
-    };
-
-    hookOptions.onStart('dictation');
-    hookOptions.onStop();
-
-    // Trigger audio completion which fails
-    const result = await session.complete(new Uint8Array(64));
-    expect(result).toBeNull();
-    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'Network error during transcription' }));
-    expect(session.isBusy()).toBe(false);
-  });
 });

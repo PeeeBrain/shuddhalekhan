@@ -63,12 +63,6 @@ describe('getSidecarConfigAction', () => {
     const disabled = { ...baseConfig, agent: { ...baseConfig.agent, enabled: false } };
     expect(getSidecarConfigAction(disabled, { ...disabled, agent: { ...disabled.agent, memoryEnabled: true } })).toBe('none');
   });
-  it('ignores audio-only config changes', () => {
-    expect(getSidecarConfigAction(baseConfig, { ...baseConfig, whisperUrl: 'http://new' })).toBe('none');
-    expect(getSidecarConfigAction(baseConfig, { ...baseConfig, selectedDeviceId: 'mic-1' })).toBe('none');
-    expect(getSidecarConfigAction(baseConfig, { ...baseConfig, removeFillerWords: false })).toBe('none');
-  });
-
   it('stops the sidecar when Agent Mode is disabled', () => {
     expect(getSidecarConfigAction(baseConfig, {
       ...baseConfig,

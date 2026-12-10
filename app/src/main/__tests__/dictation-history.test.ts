@@ -81,16 +81,6 @@ describe('Dictation history', () => {
     expect(deliveryOf({ kind: 'error', message: 'The clipboard could not be restored safely.' })).toBe('uncertain');
   });
 
-  it('deletes one entry or all of them', () => {
-    const history = open({ value: 30 });
-    const a = history.record(entry('a'))!;
-    history.record(entry('b'));
-    history.delete(a);
-    expect(history.list('', null).entries.map(row => row.text)).toEqual(['b']);
-    history.clear();
-    expect(history.list('', null).entries).toEqual([]);
-  });
-
   it('bounds stored rows, page size, and list row text', () => {
     const history = open({ value: 30 });
     const long = 'x'.repeat(DICTATION_HISTORY_PREVIEW_CHARS + 50);

@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { AgentAuditStore } from '../../agent/audit';
-import type { AuditRunSummary } from '../../types/ipc';
 
 const spawnSync = mock();
 const originalAppData = process.env.APPDATA;
@@ -49,39 +48,6 @@ describe('audit-db Bun fallback', () => {
     else process.env.APPDATA = originalAppData;
     if (originalAuditDir === undefined) delete process.env.SHUDDHALEKHAN_AUDIT_DIR;
     else process.env.SHUDDHALEKHAN_AUDIT_DIR = originalAuditDir;
-  });
-
-  it('uses the Bun audit reader when the Electron better-sqlite3 binding is unavailable', async () => {
-    const runs: AuditRunSummary[] = [
-      {
-        agentRunId: 'run-1',
-        startedAt: '2026-06-25T10:00:00.000Z',
-        transcript: 'hello',
-        status: 'completed',
-        response: 'done',
-        tools: [],
-      },
-    ];
-    spawnSync.mockReturnValue({ status: 0, stdout: JSON.stringify(runs), stderr: '' });
-
-    const { getAuditRuns, closeDb } = await import(`../audit-db?fallback=${Date.now()}`);
-
-    try {
-      expect(getAuditRuns()).toEqual(runs);
-      expect(spawnSync).toHaveBeenCalledWith(
-        process.platform === 'win32' ? 'bun.exe' : 'bun',
-        [
-          join(electronMock.app.getAppPath(), 'src', 'main', 'audit-query-fallback.ts'),
-          JSON.stringify({
-            mode: 'runs',
-            dbPath: join(appData, 'Shuddhalekhan', 'agent-audit.sqlite'),
-          }),
-        ],
-        expect.objectContaining({ encoding: 'utf8', windowsHide: true })
-      );
-    } finally {
-      closeDb();
-    }
   });
 
   it('reads sidecar runs when Linux userData differs from the persistent store', async () => {

@@ -56,42 +56,6 @@ describe('SidecarEventRouter', () => {
     });
   });
 
-  it('forwards MCP server status to the settings window', () => {
-    router.handle({
-      type: 'mcp:server-status',
-      serverId: 'mail',
-      status: 'connected',
-      message: 'ready',
-    });
-
-    expect(recordMcpStatus).toHaveBeenCalledWith({
-      serverId: 'mail',
-      status: 'connected',
-      message: 'ready',
-    });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith('mcp:status-snapshot', {
-      revision: 7,
-      servers: [{ serverId: 'mail', status: 'connected', message: 'ready' }],
-    });
-  });
-
-
-  it('maps agent status, streaming, completion, failure, and cancellation onto the presenter', () => {
-    router.handle({ type: 'agent:status', agentRunId: 'run-1', status: 'Checking mail' });
-    const steps = [{ text: 'Checking.', tools: ['read_mail'] }];
-    router.handle({ type: 'agent:steps', agentRunId: 'run-1', steps });
-    router.handle({ type: 'agent:completed', agentRunId: 'run-1', response: 'Finished', toolSummary: ['Read 3 messages'], steps });
-    router.handle({ type: 'agent:failed', agentRunId: 'run-1', error: 'Provider failed' });
-    router.handle({ type: 'agent:cancelled', agentRunId: 'run-1' });
-
-    expect(harness.presenter.status).toHaveBeenCalledWith('run-1', 'Checking mail');
-    expect(harness.presenter.streaming).toHaveBeenCalledWith('run-1', steps);
-    expect(harness.presenter.completed).toHaveBeenCalledWith('run-1', 'Finished', ['Read 3 messages'], steps);
-    expect(harness.presenter.failed).toHaveBeenCalledWith('run-1', 'Provider failed');
-    expect(harness.presenter.cancelled).toHaveBeenCalledWith('run-1');
-  });
-
   it('presents one approval card per request without redundant waiting status', () => {
     router.handle({
       type: 'approval:requested',

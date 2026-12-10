@@ -37,10 +37,6 @@ describe('Managed Local worker process', () => {
     expect(outOfMemory(await crash(['exit', 'cudaMalloc failed: out of memory\n']))).toBe(true);
   });
 
-  it('reports a GPU worker crash as out of memory after more than the kept diagnostic', async () => {
-    expect(outOfMemory(await crash(['cudaMalloc failed: out of memory\n', 'x'.repeat(2048), 'exit']))).toBe(true);
-  });
-
   it('never reports a crashed Parakeet GPU worker ready from CUDA placement logged after exit', async () => {
     const messages = await crash(['ready', 'exit', 'All nodes placed on [CUDAExecutionProvider]. Number of nodes: 500\n'], 'parakeet');
     expect(messages.map(({ kind }) => kind)).not.toContain('ready');

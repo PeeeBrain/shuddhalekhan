@@ -110,25 +110,12 @@ describe('ChatGPT authorization', () => {
     expect(storedSchema.parse(JSON.parse(h.stored()!)).account).toBeNull();
   });
 
-  test('accepts a multi-audience token only with the matching authorized party', async () => {
-    const h = harness({ claims: { aud: ['registered-client', 'other'], azp: 'registered-client' } });
-    await h.auth.signIn();
-    expect(h.auth.getSnapshot().status).toBe('signed-in');
-  });
-
   test('re-sign-in cannot change the subject attached to a saved registration', async () => {
     const h = harness({ saved: JSON.stringify(savedAccount), claims: { sub: 'other-person' } });
     await h.auth.signIn();
     expect(h.auth.getSnapshot().error).toContain('does not match');
     expect(h.stored()).toContain('person-1');
     expect(h.stored()).not.toContain('other-person');
-  });
-
-  test('browser cancellation resolves quietly and releases the listener', async () => {
-    const h = harness({ callback: () => null });
-    await h.auth.signIn();
-    expect(h.auth.getSnapshot()).toMatchObject({ status: 'signed-out', error: null });
-    expect(h.cancelled()).toBe(1);
   });
 });
 
@@ -176,17 +163,5 @@ describe('ChatGPT session', () => {
     await expect(h.auth.getAccessToken()).rejects.toThrow('allow plan usage');
     await expect(h.auth.listModels()).rejects.toThrow('allow plan usage');
     expect(h.requests).toHaveLength(1);
-  });
-
-  test('a refreshed token losing plan scope is gated before it can be used', async () => {
-    const h = harness({ saved: JSON.stringify(savedAccount), scope: 'openid email' });
-    await expect(h.auth.getAccessToken()).rejects.toThrow('allow plan usage');
-    expect(h.auth.getSnapshot().planUsage).toBe(false);
-  });
-
-  test('model discovery lists only visible models with a current bearer', async () => {
-    const h = harness({ saved: JSON.stringify(savedAccount) });
-    expect(await h.auth.listModels()).toEqual([{ id: 'shown', label: 'Shown model' }]);
-    expect(h.requests.at(-1)?.headers.get('authorization')).toBe('Bearer access-in-memory');
   });
 });

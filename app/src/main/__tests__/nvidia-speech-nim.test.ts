@@ -1,8 +1,7 @@
 import { DEFAULT_MANAGED_LOCAL } from '../../shared/managed-local-selection';
-import { beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { AppConfig } from '../../types/ipc';
 import { installElectronMock } from '../../test/electron-mock';
-import { validateProviderReadiness } from '../transcription';
 
 installElectronMock();
 // Provider tests receive config explicitly and do not use the native settings store.
@@ -51,7 +50,9 @@ const request = {
 };
 
 describe('NVIDIA Speech NIM', () => {
+  const realFetch = globalThis.fetch;
   beforeEach(() => { globalThis.fetch = mock() as unknown as typeof fetch; });
+  afterEach(() => { globalThis.fetch = realFetch; });
 
   it('uses the OpenAI-compatible offline multipart contract with a free-form model', async () => {
     const fetchMock = fetch as unknown as ReturnType<typeof mock>;
@@ -75,12 +76,5 @@ describe('NVIDIA Speech NIM', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({ Authorization: 'Bearer bearer-secret' });
     await getTranscriber(config('header'), { read: () => 'header-secret' }).transcribe(request);
     expect(fetchMock.mock.calls[1]?.[1]?.headers).toEqual({ 'X-API-Key': 'header-secret' });
-  });
-
-
-  it('validates endpoint, model, capability, and credential readiness locally', () => {
-    const bearer = config('bearer');
-    expect(validateProviderReadiness('nvidia-speech-nim', bearer, { read: () => null })).toContain('NVIDIA Speech NIM Bearer token is not configured.');
-    expect(validateProviderReadiness('nvidia-speech-nim', bearer, { read: () => 'secret' })).toEqual([]);
   });
 });

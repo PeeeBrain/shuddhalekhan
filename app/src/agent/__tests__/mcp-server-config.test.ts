@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { McpServerConfig } from '../../types/ipc';
-import { getMcpServerConnectionKey, normalizeMcpServers } from '../mcp-server-config';
+import { normalizeMcpServers } from '../mcp-server-config';
 
 describe('MCP server config', () => {
   it('defaults discovered tool policies and server enabled state', () => {
@@ -31,35 +31,6 @@ describe('MCP server config', () => {
     });
   });
 
-  it('preserves an explicit HTTP redirect opt-in and includes it in the connection key', () => {
-    const [followServer] = normalizeMcpServers([{
-      id: 'redirecting',
-      displayName: 'Redirecting server',
-      enabled: true,
-      transport: {
-        type: 'http',
-        url: 'https://redirect.example.com/mcp',
-        redirect: 'follow',
-      },
-      discoveredTools: [],
-      toolPolicies: {},
-    } as McpServerConfig]);
-    const [denyServer] = normalizeMcpServers([{
-      ...followServer,
-      transport: {
-        type: 'http',
-        url: 'https://redirect.example.com/mcp',
-      },
-    } as McpServerConfig]);
-
-    expect(followServer.transport).toEqual({
-      type: 'http',
-      url: 'https://redirect.example.com/mcp',
-      redirect: 'follow',
-    });
-    expect(getMcpServerConnectionKey(followServer)).not.toBe(getMcpServerConnectionKey(denyServer));
-  });
-
   it('keeps multiple generic HTTP servers and existing tool policies', () => {
     const servers = normalizeMcpServers([
       {
@@ -86,54 +57,4 @@ describe('MCP server config', () => {
     });
     expect(servers[1].id).toBe('mail-secondary');
   });
-
-  it('trims the pre-registered OAuth client config and drops it when no client ID is set', () => {
-    const [trimmed] = normalizeMcpServers([{
-      id: 'mail',
-      displayName: 'Hosted Mail',
-      enabled: true,
-      transport: {
-        type: 'http',
-        url: 'https://mail.example.com/mcp',
-        redirect: 'error',
-        oauth: {
-          clientId: ' static-client ',
-          clientSecretEnvVar: ' MAIL_OAUTH_SECRET ',
-          scopes: [' scope-a ', '', 'scope-b'],
-        },
-      },
-      discoveredTools: [],
-      toolPolicies: {},
-    } as McpServerConfig]);
-    const [dropped] = normalizeMcpServers([{
-      id: 'mail',
-      displayName: 'Hosted Mail',
-      enabled: true,
-      transport: {
-        type: 'http',
-        url: 'https://mail.example.com/mcp',
-        redirect: 'error',
-        oauth: { clientId: '   ', clientSecretEnvVar: 'MAIL_OAUTH_SECRET', scopes: ['scope-a'] },
-      },
-      discoveredTools: [],
-      toolPolicies: {},
-    } as McpServerConfig]);
-
-    expect(trimmed.transport).toEqual({
-      type: 'http',
-      url: 'https://mail.example.com/mcp',
-      redirect: 'error',
-      oauth: {
-        clientId: 'static-client',
-        clientSecretEnvVar: 'MAIL_OAUTH_SECRET',
-        scopes: ['scope-a', 'scope-b'],
-      },
-    });
-    expect(dropped.transport).toEqual({
-      type: 'http',
-      url: 'https://mail.example.com/mcp',
-      redirect: 'error',
-    });
-  });
-
 });

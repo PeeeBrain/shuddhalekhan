@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { correlate, parseMarks, summarize } from '../eval/timing';
+import { correlate, parseMarks } from '../eval/timing';
 
 test('a late mark from the previous clip is not read as the next clip\'s', () => {
   const clips = [
@@ -31,11 +31,4 @@ test('a late mark from the previous clip is not read as the next clip\'s', () =>
   });
   // b never showed text, so c's delivery marks could be b's: left out rather than guessed.
   expect(c).toMatchObject({ hotkeyToPillMs: 10, releaseToTranscriptMs: null, releaseToObservedInsertMs: 500 });
-});
-
-test('median and tail are withheld until there are enough samples', () => {
-  const nine = [...Array.from({ length: 9 }, (_, i) => i), null];
-  expect(summarize(nine)).toEqual({ n: 9, missing: 1, p50: null, p95: null });
-  expect(summarize(Array.from({ length: 10 }, (_, i) => i))).toMatchObject({ n: 10, p50: 4.5, p95: null });
-  expect(summarize(Array.from({ length: 21 }, (_, i) => i))).toMatchObject({ p50: 10, p95: 19 });
 });

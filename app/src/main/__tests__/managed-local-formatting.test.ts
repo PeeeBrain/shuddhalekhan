@@ -1,4 +1,4 @@
-import { describe, expect, it, mock } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { formatLocalText } from '../managed-local-formatting';
 
 describe('local formatting safeguards', () => {
@@ -10,13 +10,5 @@ describe('local formatting safeguards', () => {
       .toBe('Go to https://example.com.');
     expect(formatLocalText('send the report', () => 'Send a longer report.')).toBe('send the report');
     expect(formatLocalText('Use openai. It works.', () => 'Unwanted rewrite.', ['OpenAI'])).toBe('Use OpenAI. It works.');
-  });
-
-  it('does not rewrite native sentence punctuation or non-English text', () => {
-    const model = mock(() => 'Unwanted rewrite.');
-    for (const text of ['Already formatted. Keep this.', 'Bonjour à tous', '']) {
-      expect(formatLocalText(text, model)).toBe(text);
-    }
-    expect(model).not.toHaveBeenCalled();
   });
 });

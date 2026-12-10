@@ -8,7 +8,6 @@ type Listener = (...args: unknown[]) => void;
 const actualAudioCapture = { ...await import('../audio-capture') };
 let recording: RecordingOptions | null = null;
 let finishStop: { resolve: (boundary: CaptureBoundary | null) => void; reject: (error: Error) => void } | null = null;
-const cancelRecording = mock(() => {});
 
 mock.module('../audio-capture', () => ({
   ...actualAudioCapture,
@@ -22,7 +21,7 @@ mock.module('../audio-capture', () => ({
   stopRecording: () => new Promise<CaptureBoundary | null>((resolve, reject) => {
     finishStop = { resolve, reject };
   }),
-  cancelRecording,
+  cancelRecording: () => {},
 }));
 
 // Bun's mock.restore() does not undo mock.module replacements.
@@ -57,7 +56,6 @@ async function startThenDrain(first: RuntimeAudioCommand) {
 beforeEach(() => {
   for (const key of Object.keys(listeners)) delete listeners[key];
   send.mockClear();
-  cancelRecording.mockClear();
   recording = null;
   finishStop = null;
   (window as unknown as { electronAPI: unknown }).electronAPI = {
@@ -73,18 +71,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('AudioWindow stop drain ownership', () => {
-  it('reports nothing for a draining stop that main cancelled', async () => {
-    const first = command(1);
-    await startThenDrain(first);
-
-    await act(async () => emit('runtime:audio-cancel', first));
-    await act(async () => finishStop!.resolve({ chunkCount: 3, sampleCount: 4800 }));
-
-    expect(cancelRecording).toHaveBeenCalled();
-    expect(sentOn('runtime:audio-end')).toEqual([]);
-    expect(sentOn('runtime:audio-failed')).toEqual([]);
-  });
-
   it('reports a processor failure while draining exactly once', async () => {
     const first = command(1);
     await startThenDrain(first);

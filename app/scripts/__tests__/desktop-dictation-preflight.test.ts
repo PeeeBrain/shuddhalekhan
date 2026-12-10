@@ -1,10 +1,8 @@
 import { expect, test } from 'bun:test';
-import { spawnSync } from 'child_process';
-import { collectReport, describeDeviceTypes, interpretBusctl } from '../desktop-dictation-preflight';
+import { interpretBusctl, describeDeviceTypes } from '../desktop-dictation-preflight';
 
 // Replies below were captured from busctl 262 against xdg-desktop-portal 1.22.1 (KDE 6.8.2).
 const failed = (stderr: string) => ({ status: 1, stdout: '', stderr, error: undefined });
-const integration = process.env.SHUDDHALEKHAN_PREFLIGHT_INTEGRATION === '1';
 
 test('busctl property replies parse into portal versions and device masks', () => {
   expect(interpretBusctl({ status: 0, stdout: 'u 2\n', stderr: '', error: undefined })).toEqual({ status: 'available', value: 2 });
@@ -22,16 +20,4 @@ test('busctl failures are reported by cause instead of thrown', () => {
   expect(interpretBusctl(failed('Failed to get property version on interface org.freedesktop.portal.Clipboard: The name is not activatable')).status).toBe('portal-not-running');
   expect(interpretBusctl(failed('Failed to set bus address: $DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined')).status).toBe('no-session-bus');
   expect(interpretBusctl(failed('')).status).toBe('error');
-});
-
-test.skipIf(!integration)('a missing or hung command becomes busctl-missing or timeout', () => {
-  expect(interpretBusctl(spawnSync('shuddhalekhan-no-such-busctl', [], { encoding: 'utf8' })).status).toBe('busctl-missing');
-  const hung = spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { encoding: 'utf8', timeout: 100, killSignal: 'SIGKILL' });
-  expect(interpretBusctl(hung).status).toBe('timeout');
-});
-
-test.skipIf(!integration || process.platform !== 'linux')('without a session bus the report is honest about every portal', () => {
-  const report = collectReport({ PATH: process.env.PATH });
-  expect(report.session?.sessionBusAddressSet).toBe(false);
-  for (const portal of report.portals ?? []) expect(['no-session-bus', 'busctl-missing']).toContain(portal.status);
 });

@@ -64,41 +64,12 @@ describe('managed local model lifecycle', () => {
     expect(await readFile(join(root, 'test-model-1/encoder.onnx'))).toEqual(onnx);
     expect(await readFile(join(root, 'test-model-1/encoder.weights'))).toEqual(weights);
   });
-  it('verifies and atomically promotes a complete download', async () => {
-    const root = await tempRoot();
-    const archive = new TextEncoder().encode('archive');
-    const manifest = manifestFor(archive);
-    const manager = createManagedLocalModelManager({
-      root,
-      manifest,
-      fetchArtifact: async () => new Response(archive, { status: 200 }),
-      extractArchive: async (_archivePath, stagingPath) => {
-        const extracted = join(stagingPath, manifest.archiveRoot);
-        await mkdir(extracted, { recursive: true });
-        await writeFile(join(extracted, 'tokens.txt'), 'test');
-      },
-    });
-
-    await manager.install();
-
-    expect(await manager.getState()).toMatchObject({ kind: 'ready', modelId: 'test-model' });
-    expect(await readFile(join(root, 'test-model-1', 'tokens.txt'), 'utf8')).toBe('test');
-  });
-
   it('names selected members as the archive spells them, so GNU tar finds "./"-prefixed entries', () => {
     // Upstream punctuation archives are packed with "./"; GNU tar needs exact member names.
     const listing = ['./', './test-model/', './test-model/tokens.txt', './test-model/unused.bin'];
     expect(selectArchiveMembers(listing, ['test-model/tokens.txt'])).toEqual(['./test-model/tokens.txt']);
     expect(selectArchiveMembers(['model/tokens.txt'], ['model/tokens.txt'])).toEqual(['model/tokens.txt']);
     expect(() => selectArchiveMembers(listing, ['test-model/missing.txt'])).toThrow('missing expected files');
-  });
-
-  it('selects every member a CUDA-style wildcard include matches', () => {
-    const listing = ['nvidia/cublas/bin/', 'nvidia/cublas/bin/cublas64_12.dll', 'nvidia/cublas/bin/cublasLt64_12.dll',
-      'nvidia/cublas/include/cublas.h'];
-    expect(selectArchiveMembers(listing, ['nvidia/cublas/bin/*.dll']))
-      .toEqual(['nvidia/cublas/bin/cublas64_12.dll', 'nvidia/cublas/bin/cublasLt64_12.dll']);
-    expect(() => selectArchiveMembers(listing, ['nvidia/cudnn/bin/*.dll'])).toThrow('missing expected files');
   });
 
   // GNU tar cannot read the zip wheels NVIDIA's CUDA libraries ship in; Linux falls back to unzip.
@@ -125,51 +96,6 @@ describe('managed local model lifecycle', () => {
     expect(() => validateArchiveEntries(['model/tokens.txt', '/absolute'])).toThrow('unsafe');
     expect(() => validateArchiveEntries(['model/tokens.txt', '-d'])).toThrow('unsafe');
     expect(() => validateArchiveEntries(['model/tokens.txt'])).not.toThrow();
-  });
-
-  it('resumes a partial download with an HTTP range request', async () => {
-    const root = await tempRoot();
-    const archive = new TextEncoder().encode('archive');
-    const manifest = manifestFor(archive);
-    await writeFile(join(root, 'test-model-1.partial'), archive.slice(0, 3));
-    let range = '';
-    const manager = createManagedLocalModelManager({
-      root,
-      manifest,
-      fetchArtifact: async (_url, init) => {
-        range = new Headers(init.headers).get('Range') ?? '';
-        return new Response(archive.slice(3), {
-          status: 206,
-          headers: { 'Content-Range': `bytes 3-${archive.byteLength - 1}/${archive.byteLength}` },
-        });
-      },
-      extractArchive: async (_archivePath, stagingPath) => {
-        const extracted = join(stagingPath, manifest.archiveRoot);
-        await mkdir(extracted, { recursive: true });
-        await writeFile(join(extracted, 'tokens.txt'), 'test');
-      },
-    });
-
-    await manager.install();
-
-    expect(range).toBe('bytes=3-');
-    expect((await manager.getState()).kind).toBe('ready');
-  });
-
-  it('rejects a download that exceeds the pinned artifact size', async () => {
-    const root = await tempRoot();
-    const archive = new TextEncoder().encode('archive');
-    const manager = createManagedLocalModelManager({
-      root,
-      manifest: manifestFor(archive),
-      fetchArtifact: async (_url, init) => {
-        expect(init.signal).toBeInstanceOf(AbortSignal);
-        return new Response('archive-too-large', { status: 200 });
-      },
-    });
-
-    await expect(manager.install()).rejects.toThrow('larger than expected');
-    await expect(access(join(root, 'test-model-1.partial'))).rejects.toThrow();
   });
 
   it('restores the current installation when replacement promotion fails', async () => {

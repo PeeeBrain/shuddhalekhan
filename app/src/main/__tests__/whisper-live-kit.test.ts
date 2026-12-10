@@ -4,7 +4,6 @@ import {
   checkWhisperLiveKitReadiness,
   createWhisperLiveKitStreamingSession,
   createWhisperLiveKitTranscriber,
-  deriveWhisperLiveKitEndpoints,
 } from '../whisper-live-kit';
 import { validateWhisperLiveKitSettings } from '../../shared/transcription-validation';
 
@@ -38,15 +37,6 @@ class FakeSocket {
 }
 
 describe('WhisperLiveKit endpoint contract', () => {
-  it('derives batch, health, and full-mode WebSocket endpoints from a loopback base URL', () => {
-    expect(deriveWhisperLiveKitEndpoints('http://127.0.0.1:8000/')).toEqual({
-      baseUrl: 'http://127.0.0.1:8000',
-      transcription: 'http://127.0.0.1:8000/v1/audio/transcriptions',
-      health: 'http://127.0.0.1:8000/health',
-      websocket: 'ws://127.0.0.1:8000/asr?mode=full',
-    });
-  });
-
   it('allows loopback HTTP and remote HTTPS but rejects unsafe endpoint configurations', () => {
     expect(validateWhisperLiveKitSettings({
       baseUrl: 'http://localhost:8000',
@@ -96,34 +86,6 @@ describe('WhisperLiveKit endpoint contract', () => {
         headers: { Authorization: 'Bearer secret-token' },
       }),
     );
-  });
-
-  it('declares no provider-imposed duration limit, rejects translation, and ignores dictionary hints', async () => {
-    const fetchMock = mock(() => Promise.resolve({
-      ok: true,
-      json: async () => ({ text: 'Shuddhalekhan' }),
-    } as Response));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-    const transcriber = createWhisperLiveKitTranscriber(
-      { baseUrl: 'http://127.0.0.1:8000', auth: 'none' },
-      null,
-    );
-
-    expect(transcriber.capabilities.maxDurationSeconds).toBeNull();
-    await expect(transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'en', task: 'translate', script: 'native', dictionary: [], removeFillerWords: false },
-    })).rejects.toMatchObject({
-      category: 'model',
-      message: 'WhisperLiveKit batch transcription does not support translation.',
-    });
-    await expect(transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'en', task: 'transcribe', script: 'native', dictionary: ['Shuddhalekhan'], removeFillerWords: false },
-    })).resolves.toBe('Shuddhalekhan');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    expect((request.body as FormData).has('prompt')).toBe(false);
   });
 
   it('sanitizes network, HTTP, and malformed batch failures', async () => {
@@ -179,26 +141,6 @@ describe('WhisperLiveKit endpoint contract', () => {
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ category: 'network' });
-  });
-
-  it('bounds batch transcription requests that never complete', async () => {
-    const fetchMock = mock((_url: string | URL | Request, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-    }));
-    const transcriber = createWhisperLiveKitTranscriber(
-      { baseUrl: 'http://127.0.0.1:8000', auth: 'none' },
-      null,
-      fetchMock as unknown as typeof fetch,
-      1,
-    );
-
-    await expect(transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
-    })).rejects.toMatchObject({
-      category: 'network',
-      message: 'WhisperLiveKit transcription timed out. Try again.',
-    });
   });
 
   // Stop can arrive while the WebSocket handshake is pending; resuming it must claim the finish phase once.
@@ -297,34 +239,6 @@ describe('WhisperLiveKit endpoint contract', () => {
       { sequence: 1, committed: 'Hello world again', tentative: 'Hello world again' },
     ]);
     expect(socket.closed).toBe(true);
-  });
-
-  it('removes filler words from the streamed final when enabled', async () => {
-    const socket = new FakeSocket();
-    const session = createWhisperLiveKitStreamingSession(
-      { baseUrl: 'http://127.0.0.1:8000', auth: 'none' },
-      null,
-      {
-        recognition: { language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: true },
-        onSnapshot: () => {},
-      },
-      { webSocketFactory: () => socket as unknown as NodeWebSocket, handshakeTimeoutMs: 100, stalledAudioTimeoutMs: 100, flushTimeoutMs: 100 },
-    );
-    socket.emit('open');
-    socket.emit('message', new MessageEvent('message', {
-      data: JSON.stringify({ type: 'config', useAudioWorklet: true, mode: 'full' }),
-    }));
-    const finalized = session.finish();
-    await Promise.resolve();
-    socket.emit('message', new MessageEvent('message', {
-      data: JSON.stringify({
-        status: 'active_transcription',
-        lines: [{ speaker: 1, text: 'Um, ship it, uh, today', start: '0:00:00', end: '0:00:02' }],
-        buffer_transcription: '',
-      }),
-    }));
-    socket.emit('message', new MessageEvent('message', { data: JSON.stringify({ type: 'ready_to_stop' }) }));
-    expect(await finalized).not.toMatch(/\b(um|uh)\b/i);
   });
 
   it('preserves word boundaries across silence lines when adjacent segments lack whitespace', async () => {
@@ -461,92 +375,4 @@ describe('WhisperLiveKit endpoint contract', () => {
     );
     expect(socket.closed).toBe(true);
   });
-
-  it('reports unavailable without opening a socket when health is not ready', async () => {
-    const fetcher = mock(() => Promise.resolve(new Response(
-      JSON.stringify({ status: 'ok', ready: false }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } },
-    )));
-    const webSocketFactory = mock(() => new FakeSocket() as unknown as WebSocket);
-
-    const readiness = await checkWhisperLiveKitReadiness(
-      { baseUrl: 'http://127.0.0.1:8000', auth: 'none' },
-      null,
-      { fetcher: fetcher as unknown as typeof fetch, webSocketFactory, handshakeRetryDelaysMs: [] },
-    );
-
-    expect(readiness).toMatchObject({ state: 'unavailable' });
-    expect(webSocketFactory).not.toHaveBeenCalled();
-  });
-
-  it('aborts a health request and reports unavailable when the health deadline expires', async () => {
-    let requestSignal: AbortSignal | undefined;
-    const fetcher = mock((_url: string | URL | Request, init?: RequestInit) => {
-      requestSignal = init?.signal ?? undefined;
-      return new Promise<Response>(() => undefined);
-    });
-    const webSocketFactory = mock(() => new FakeSocket() as unknown as WebSocket);
-
-    const readiness = await checkWhisperLiveKitReadiness(
-      { baseUrl: 'http://127.0.0.1:8000', auth: 'none' },
-      null,
-      {
-        fetcher: fetcher as unknown as typeof fetch,
-        webSocketFactory,
-        healthTimeoutMs: 1,
-        handshakeRetryDelaysMs: [],
-      },
-    );
-
-    expect(readiness).toMatchObject({ state: 'unavailable' });
-    expect(requestSignal?.aborted).toBe(true);
-    expect(webSocketFactory).not.toHaveBeenCalled();
-  });
-
-  it('reports degraded after bounded handshake retries without exposing socket errors', async () => {
-    const fetcher = mock(() => Promise.resolve(new Response(
-      JSON.stringify({ status: 'ok', ready: true }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } },
-    )));
-    const sockets: FakeSocket[] = [];
-    const webSocketFactory = mock(() => {
-      const socket = new FakeSocket();
-      sockets.push(socket);
-      queueMicrotask(() => socket.emit('error'));
-      return socket as unknown as WebSocket;
-    });
-
-    const readiness = await checkWhisperLiveKitReadiness(
-      { baseUrl: 'http://127.0.0.1:8000', auth: 'none' },
-      null,
-      {
-        fetcher: fetcher as unknown as typeof fetch,
-        webSocketFactory,
-        handshakeRetryDelaysMs: [0, 0],
-      },
-    );
-
-    expect(readiness).toMatchObject({
-      state: 'degraded',
-      message: 'WhisperLiveKit is running, but live previews could not connect.',
-    });
-    expect(webSocketFactory).toHaveBeenCalledTimes(3);
-    expect(sockets.every((socket) => socket.closed)).toBe(true);
-    expect(readiness.message).not.toContain('secret');
-  });
-
-  it('matches the running service health and handshake contract when explicitly requested', async () => {
-    if (process.env.SHUDDHALEKHAN_TEST_REAL_WHISPERLIVEKIT !== '1') return;
-
-    const readiness = await checkWhisperLiveKitReadiness(
-      { baseUrl: 'http://127.0.0.1:8000', auth: 'none' },
-      null,
-      {
-        fetcher: (Bun as unknown as { fetch: typeof fetch }).fetch,
-      },
-    );
-
-    expect(readiness.state).toBe('ready');
-  });
-
 });

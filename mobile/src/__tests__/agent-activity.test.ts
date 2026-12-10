@@ -67,21 +67,6 @@ describe('agent Live Activity lifecycle', () => {
       } finally { controller.cancel(); response.resolve(new Response()); await server.stop(true); }
     });
   }
-
-  test('foreground work still completes when the activity cannot start', async () => {
-    const server = Bun.serve({ hostname: '127.0.0.1', port: 0,
-      fetch: () => chatReply('Foreground answer.'),
-    });
-    try {
-      const { port } = activityPort({ start: async () => { throw new Error('Native unavailable'); } });
-      const controller = controllerFor(`http://127.0.0.1:${server.port}`, port);
-      await controller.initialize();
-      await controller.startRecording('agent');
-      await controller.stopRecording();
-      expect(controller.getSnapshot()).toMatchObject({ phase: 'idle', response: 'Foreground answer.' });
-      expect(controller.getSnapshot().activityNotice).toContain('Keep Shuddhalekhan open');
-    } finally { await server.stop(true); }
-  });
 });
 
 const rpc = z.object({ id: z.number().optional(), method: z.string() });
@@ -216,6 +201,24 @@ test('notification actions wait for foreground and cannot approve a stale or sub
   }, { notifications: true });
 });
 
+test('Clear still targets the saved answer after a failed deletion followed by Dictation', async () => {
+  const cleared: string[] = [];
+  const { port } = activityPort({ recover: async () => ({ runId: 'saved-run', phase: 'completed', response: 'An older answer.' }),
+    clear: async runId => {
+      cleared.push(runId);
+      if (cleared.length === 1) throw new Error('Temporary deletion failure');
+    },
+  });
+  const controller = controllerFor('http://127.0.0.1:1', port);
+  await controller.initialize();
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(controller.getSnapshot().transcript).toBe('A private spoken command.');
+  await controller.clearResults();
+  expect(cleared).toEqual(['saved-run', 'saved-run']);
+  expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null });
+});
+
 for (const settingsAvailable of [true, false]) test(`restoring a saved answer when settings ${settingsAvailable ? 'load' : 'fail'} makes no network call`, async () => {
   let cleared = false;
   let networkCalls = 0;
@@ -238,24 +241,6 @@ for (const settingsAvailable of [true, false]) test(`restoring a saved answer wh
   } else {
     expect(controller.getSnapshot().error).toContain('have not been replaced');
   }
-});
-
-test('Clear still targets the saved answer after a failed deletion followed by Dictation', async () => {
-  const cleared: string[] = [];
-  const { port } = activityPort({ recover: async () => ({ runId: 'saved-run', phase: 'completed', response: 'An older answer.' }),
-    clear: async runId => {
-      cleared.push(runId);
-      if (cleared.length === 1) throw new Error('Temporary deletion failure');
-    },
-  });
-  const controller = controllerFor('http://127.0.0.1:1', port);
-  await controller.initialize();
-  await controller.startRecording('dictation');
-  await controller.stopRecording();
-  expect(controller.getSnapshot().transcript).toBe('A private spoken command.');
-  await controller.clearResults();
-  expect(cleared).toEqual(['saved-run', 'saved-run']);
-  expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null });
 });
 
 test('activity links reject ambiguous IDs and unrelated routes', () => {

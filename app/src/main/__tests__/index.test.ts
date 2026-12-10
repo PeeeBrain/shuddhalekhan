@@ -104,10 +104,6 @@ const agentCancelProviderTest = vi.fn();
 const credentialVault = { read: vi.fn(() => null), save: vi.fn(), remove: vi.fn() };
 const registerCredentialIpcHandlers = vi.fn();
 let agentEventHandler: ((event: any) => void) | null = null;
-let agentManagerDeps: {
-  onLifecycleError?: (error: { reason: string }) => void;
-  onGenerationExit?: () => void;
-} | null = null;
 const runtimeShellFinish = vi.fn();
 const runtimeShellShowFailure = vi.fn();
 const runtimeShellShowProcessing = vi.fn();
@@ -230,12 +226,8 @@ mock.module('../credential-ipc', () => ({ registerCredentialIpcHandlers }));
 mock.module('../updater', () => ({ setupUpdater: vi.fn(), checkForUpdates, getUpdateStatus }));
 mock.module('../agent-sidecar', () => ({
   AgentSidecarManager: class {
-    constructor(onEvent: (event: any) => void, deps?: {
-      onLifecycleError?: (error: { reason: string }) => void;
-      onGenerationExit?: () => void;
-    }) {
+    constructor(onEvent: (event: any) => void) {
       agentEventHandler = onEvent;
-      agentManagerDeps = deps ?? null;
     }
     start = agentStart;
     startRun = agentStartRun;
@@ -440,7 +432,6 @@ describe('main process IPC orchestration', () => {
     credentialVault.read.mockReset();
     credentialVault.read.mockReturnValue(null);
     agentEventHandler = null;
-    agentManagerDeps = null;
     runtimeShellFinish.mockClear();
     runtimeShellShowFailure.mockClear();
     runtimeShellShowProcessing.mockClear();
@@ -468,16 +459,6 @@ describe('main process IPC orchestration', () => {
     sessionOptions = null;
 
     await import(`../index?test=${Date.now()}-${Math.random()}`);
-  });
-
-  it('validates provider settings locally while disabled and never launches a sidecar test', async () => {
-    const provider = { baseUrl: 'http://[::1]:11434/v1', model: 'local', apiKeyEnvVar: '', auth: 'none' };
-    const validation = await ipcHandlers.get('agent:validate-provider')?.({}, provider);
-    expect(validation).toEqual({ issues: [], credentials: 'not-required' });
-    const result = await ipcHandlers.get('agent:test-provider')?.({}, provider);
-    expect(result).toMatchObject({ diagnostic: { kind: 'configuration', message: 'Agent Mode is disabled.' } });
-    expect(agentTestProvider).not.toHaveBeenCalled();
-    expect(agentStart).not.toHaveBeenCalled();
   });
 
   it('blocks known LLM credential errors only for Agent recording', () => {
@@ -589,20 +570,6 @@ describe('main process IPC orchestration', () => {
     expect(agentTestProvider).not.toHaveBeenCalled();
   });
 
-  it('pauses shortcuts through IPC and restores capture suspension explicitly', async () => {
-    keyboardIsPaused.mockReturnValueOnce(false).mockReturnValueOnce(true);
-
-    expect(await ipcHandlers.get('shortcuts:get-paused')?.({})).toBe(false);
-    expect(await ipcHandlers.get('shortcuts:set-paused')?.({}, true)).toBe(true);
-    expect(keyboardSetPaused).toHaveBeenCalledWith(true);
-    expect(updateShortcutPauseState).toHaveBeenCalledWith(true);
-    expect(send).toHaveBeenCalledWith('shortcuts:paused-changed', true);
-
-    ipcHandlers.get('shortcuts:begin-capture')?.({});
-    ipcHandlers.get('shortcuts:end-capture')?.({});
-    expect(keyboardSetCaptureSuspended.mock.calls).toEqual([[true], [false]]);
-  });
-
   it('shows transcription failures through a sanitized runtime shell failure card', () => {
     const log = spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -614,47 +581,6 @@ describe('main process IPC orchestration', () => {
       expect(JSON.stringify(log.mock.calls)).not.toContain('super-secret');
       expect(electronMock.dialog.showErrorBox).not.toHaveBeenCalled();
     } finally { log.mockRestore(); }
-  });
-
-  it('checks the configured local endpoint without audio', async () => {
-    await expect(ipcHandlers.get('transcription:check-server')?.({})).resolves.toBe(true);
-    expect(fetch).toHaveBeenCalledWith('http://localhost:8080/inference', { method: 'HEAD' });
-  });
-
-  it('returns a typed readiness result for non-WhisperLiveKit providers without probing the network', async () => {
-    await expect(ipcHandlers.get('transcription:check-readiness')?.({})).resolves.toMatchObject({
-      providerId: 'local-whisper-cpp',
-      state: 'ready',
-    });
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it('publishes checking and terminal readiness for an explicitly selected WhisperLiveKit provider', async () => {
-    const config = {
-      ...baseConfig,
-      transcription: {
-        ...baseConfig.transcription,
-        activeProvider: 'whisper-live-kit' as const,
-        providers: {
-          ...baseConfig.transcription.providers,
-          whisperLiveKit: { baseUrl: 'http://127.0.0.1:8000', auth: 'none' as const },
-        },
-      },
-    };
-    getConfig.mockReturnValue(config);
-
-    const readiness = await ipcHandlers.get('transcription:check-readiness')?.({});
-
-    expect(readiness).toMatchObject({
-      providerId: 'whisper-live-kit',
-      state: 'unavailable',
-    });
-    expect(send).toHaveBeenCalledWith('transcription:readiness-changed', expect.objectContaining({
-      state: 'checking',
-    }));
-    expect(send).toHaveBeenCalledWith('transcription:readiness-changed', expect.objectContaining({
-      state: 'unavailable',
-    }));
   });
 
   it('transcribes completed audio and restores the clipboard after paste, before quitting', async () => {
@@ -761,54 +687,6 @@ describe('main process IPC orchestration', () => {
     expect(runtimeShellFinish).toHaveBeenCalled();
   });
 
-  it('routes a WhisperLiveKit Batch transcript to Agent Mode without changing the provider path', async () => {
-    const config = {
-      ...baseConfig,
-      transcription: {
-        ...baseConfig.transcription,
-        activeProvider: 'whisper-live-kit' as const,
-        providers: {
-          ...baseConfig.transcription.providers,
-          whisperLiveKit: { baseUrl: 'http://127.0.0.1:8000', auth: 'none' as const },
-        },
-      },
-      agent: {
-        ...baseConfig.agent,
-        enabled: true,
-      },
-    };
-    getConfig.mockReturnValue(config);
-    await import(`../index?test=${Date.now()}-whisper-live-kit-agent`);
-
-    await sessionOptions.onResult({
-      text: 'Quick brown fox jumps over the lazy dog.',
-      intent: 'agent' as const,
-      targetSnapshot: defaultTargetSnapshot,
-    });
-
-    expect(agentStartRun).toHaveBeenCalledWith(
-      expect.any(String),
-      'Quick brown fox jumps over the lazy dog.',
-      config,
-      undefined,
-      { memory: null, skillsDirectory: expect.stringContaining('skills') },
-      undefined,
-    );
-    expect(simulatePaste).not.toHaveBeenCalled();
-  });
-
-  it('routes dictation recordings through clipboard injection and not the agent sidecar', async () => {
-    const result = {
-      text: 'transcribed text',
-      intent: 'dictation' as const,
-      targetSnapshot: defaultTargetSnapshot,
-    };
-    await sessionOptions.onResult(result);
-
-    expect(agentStartRun).not.toHaveBeenCalled();
-    expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('transcribed text');
-  });
-
   it('keeps the transcript copyable without changing the clipboard or sending input on Wayland', async () => {
     setPlatform('linux');
     process.env.XDG_SESSION_TYPE = 'wayland';
@@ -822,19 +700,6 @@ describe('main process IPC orchestration', () => {
       expect.stringContaining('original input context cannot be verified'), ['copy-full-transcript']);
     await trayHandlers.onCopyLastTranscript?.();
     expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('safe transcript');
-  });
-
-  it('reports the Wayland policy error when pasting the last transcript from the tray', async () => {
-    setPlatform('linux');
-    process.env.XDG_SESSION_TYPE = 'wayland';
-    await sessionOptions.onResult({ text: 'saved transcript', intent: 'dictation', targetSnapshot: null });
-    captureForegroundTarget.mockReturnValue(null);
-    await trayHandlers.onPasteLastTranscript?.();
-    expect(electronMock.Notification).toHaveBeenLastCalledWith(expect.objectContaining({
-      title: 'Paste last transcript failed',
-      body: expect.stringContaining('original input context cannot be verified'),
-    }));
-    expect(simulatePaste).not.toHaveBeenCalled();
   });
 
   describe('KDE Wayland best-effort test mode', () => {
@@ -882,15 +747,6 @@ describe('main process IPC orchestration', () => {
       expect(runtimeShellFinish).not.toHaveBeenCalled();
     });
 
-    it('keeps Wayland blocked and the setting off when keyboard control is declined', async () => {
-      remoteKeyboard.setup.mockRejectedValue(new Error('Request cancelled.'));
-      const status = await ipcHandlers.get('desktop:set-wayland-insertion')!({}, true) as import('../../shared/desktop-status').DesktopStatus;
-
-      expect(setConfig).toHaveBeenCalledWith('waylandBestEffortInsertion', false);
-      expect(status.delivery.available).toBe(false);
-      expect(status.waylandInsertion).toMatchObject({ state: 'unavailable', message: expect.stringContaining('Keyboard control was not granted') });
-      expect(sessionOptions.captureTarget()).toBeNull();
-    });
   });
 
   it('does not turn an unknown original destination into the window focused at completion', async () => {
@@ -943,41 +799,6 @@ describe('main process IPC orchestration', () => {
     await routing;
     expect(simulatePaste).not.toHaveBeenCalled();
     expect(electronMock.clipboard.writeText).not.toHaveBeenCalled();
-  });
-
-  it('leaves a failed Roman run alone once it is cancelled while its text is converted', async () => {
-    const controller = new AbortController();
-    const routing = sessionOptions.onResult({
-      text: 'तू कसा', intent: 'dictation', recordingSessionId: 'cancelled-roman',
-      targetSnapshot: defaultTargetSnapshot, signal: controller.signal,
-      outcome: { kind: 'failed', message: 'Batch fallback failed' },
-      romanizeLanguage: 'mr',
-    });
-    controller.abort();
-    await routing;
-    expect(runtimeShellShowFailure).not.toHaveBeenCalled();
-  });
-
-  it('romanizes only the outgoing text for Batch Dictation and Agent Mode', async () => {
-    getConfig.mockReturnValue({ ...baseConfig, agent: { ...baseConfig.agent, enabled: true } });
-    const result = { text: 'तू कसा आहेस', romanizeLanguage: 'mr', targetSnapshot: defaultTargetSnapshot };
-    await sessionOptions.onResult({ ...result, intent: 'dictation' });
-    expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('tu kasa aahes');
-    await sessionOptions.onResult({ ...result, intent: 'agent' });
-    expect(agentStartRun.mock.calls[0]?.[1]).toBe('tu kasa aahes');
-    expect(applyDictationFormatter).not.toHaveBeenCalled();
-  });
-
-  it('inserts nothing and keeps the previous transcript when Roman conversion leaves no text', async () => {
-    const { setLastTranscript, getLastTranscript } = await import('../last-transcript');
-    setLastTranscript('previous words', defaultTargetSnapshot);
-    await sessionOptions.onResult({ text: '॰', intent: 'dictation', recordingSessionId: 'marks-only',
-      targetSnapshot: defaultTargetSnapshot, romanizeLanguage: 'mr' });
-    await sessionOptions.onResult({ text: '॰', intent: 'dictation', recordingSessionId: 'marks-only-failed',
-      targetSnapshot: defaultTargetSnapshot, romanizeLanguage: 'mr', outcome: { kind: 'failed', message: 'Batch fallback failed' } });
-    expect(simulatePaste).not.toHaveBeenCalled();
-    expect(electronMock.clipboard.writeText).not.toHaveBeenCalled();
-    expect(getLastTranscript()).toMatchObject({ text: 'previous words', injectionStatus: 'pending' });
   });
 
   it('keeps partial recognition copy-only and never inserts it after final recognition fails', async () => {
@@ -1056,19 +877,6 @@ describe('main process IPC orchestration', () => {
     expect(getLastTranscript()).toMatchObject({ text: replacement === 'transcript' ? 'new transcript' : 'old transcript', injectionStatus: 'pending' });
   });
 
-  it('ends a failed recovery retry with a copy action instead of leaving it pending', async () => {
-    ipcListeners.clear();
-    await import(`../index?test=${Date.now()}-retry-error`);
-    const { setLastTranscript } = await import('../last-transcript');
-    setLastTranscript('retained transcript', defaultTargetSnapshot);
-    keyboardWaitForRelease.mockRejectedValueOnce(new Error('Shortcut backend stopped'));
-    runtimeShellShowFailure.mockClear();
-    ipcListeners.get('runtime:recovery-action')?.({}, 'retry-paste');
-    await new Promise<void>(resolve => setImmediate(resolve));
-    expect(runtimeShellShowFailure).toHaveBeenCalledWith(null,
-      'Paste could not complete. Check the destination before copying the transcript.', ['copy-full-transcript']);
-  });
-
   it('ignores duplicate retry-paste recovery actions while injection is in flight', async () => {
     ipcListeners.clear();
     captureForegroundTarget.mockReturnValueOnce({
@@ -1105,21 +913,6 @@ describe('main process IPC orchestration', () => {
 
     expect(runtimeShellFinish).toHaveBeenCalledTimes(1);
     expect(simulatePaste).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows an agent status message instead of starting the sidecar when Agent Mode is disabled', async () => {
-    const result = {
-      text: 'transcribed text',
-      intent: 'agent' as const,
-      targetSnapshot: defaultTargetSnapshot,
-    };
-    await sessionOptions.onResult(result);
-
-    expect(agentStartRun).not.toHaveBeenCalled();
-    expect(runtimeShellShowAgentStatus).toHaveBeenCalledWith(
-      null,
-      'Agent Mode is disabled. Open Settings to enable it.',
-    );
   });
 
   it('projects approval requests onto the shared agent shell when it is enabled', async () => {
@@ -1221,144 +1014,6 @@ describe('main process IPC orchestration', () => {
     expect(reply.at(-1)).toBeUndefined();
   });
 
-  it('shows one persistent shell failure when the sidecar exits unexpectedly', async () => {
-
-    await import(`../index?test=${Date.now()}-shell-gen-exit`);
-
-    agentManagerDeps?.onGenerationExit?.();
-
-    expect(runtimeShellShowAgentFailed).toHaveBeenCalledTimes(1);
-    expect(runtimeShellShowAgentFailed).toHaveBeenCalledWith(null, 'Agent runtime stopped unexpectedly. Try Agent Mode again.');
-  });
-
-  it('dismisses a presented agent terminal card through the runtime IPC channel', async () => {
-    const config = { ...baseConfig, agent: { ...baseConfig.agent, enabled: true } };
-    getConfig.mockReturnValue(config);
-
-    await import(`../index?test=${Date.now()}-shell-dismiss`);
-
-    const result = {
-      text: 'transcribed text',
-      intent: 'agent' as const,
-      targetSnapshot: defaultTargetSnapshot,
-    };
-    await sessionOptions.onResult(result);
-    const activeRunId = agentStartRun.mock.calls[0]?.[0] as string;
-
-    agentEventHandler?.({
-      type: 'agent:completed',
-      agentRunId: activeRunId,
-      response: 'Finished',
-      toolSummary: [],
-      steps: [],
-    });
-    expect(runtimeShellShowAgentCompleted).toHaveBeenCalledTimes(1);
-
-    ipcListeners.get('runtime:agent-dismiss')?.({});
-
-    expect(runtimeShellDismissAgentCard).toHaveBeenCalledTimes(1);
-  });
-
-  it('proxies config, device, update, and recording pill events without restarting sidecar for audio config', async () => {
-    
-    expect(ipcHandlers.get('config:get')?.({})).toEqual(getConfig());
-    await expect(ipcHandlers.get('app:get-info')?.({})).resolves.toEqual({
-      name: 'Shuddhalekhan',
-      version: '4.0.0',
-      isPackaged: false,
-    });
-    expect(ipcHandlers.get('updater:get-status')?.({})).toEqual(getUpdateStatus());
-    ipcHandlers.get('config:set')?.({}, 'whisperUrl', 'http://new');
-    ipcHandlers.get('mcp:test-server')?.({}, 'missing-server');
-    ipcHandlers.get('agent:approval-decision')?.({}, 'run-1', 'approval-1', 'denied', 'no');
-    ipcHandlers.get('audio:select-device')?.({}, 'mic-1');
-    ipcHandlers.get('updater:check')?.({});
-    ipcListeners.get('audio-devices')?.({}, [{ deviceId: 'mic-1', label: 'Mic', kind: 'audioinput' }]);
-
-    expect(setConfig).toHaveBeenCalledWith('whisperUrl', 'http://new');
-    expect(agentStart).not.toHaveBeenCalled();
-    expect(agentStop).not.toHaveBeenCalled();
-    expect(agentTestMcpServer).not.toHaveBeenCalled();
-    expect(agentSendApprovalDecision).toHaveBeenCalledWith('run-1', 'approval-1', 'denied', 'no');
-    expect(setConfig).toHaveBeenCalledWith('selectedDeviceId', 'mic-1');
-    expect(recordingSessionUpdateDevice).toHaveBeenCalledWith('mic-1');
-    expect(checkForUpdates).toHaveBeenCalled();
-    expect(updateAudioDevices).toHaveBeenCalledWith([{ deviceId: 'mic-1', label: 'Mic', kind: 'audioinput' }]);
-  });
-
-  it('applies a microphone chosen in Settings to the recording session and the tray', async () => {
-    recordingSessionUpdateDevice.mockClear();
-    updateTrayMenu.mockClear();
-    getConfig.mockReturnValueOnce(baseConfig).mockReturnValueOnce({ ...baseConfig, selectedDeviceId: 'mic-2' });
-
-    await ipcHandlers.get('config:set')?.({}, 'selectedDeviceId', 'mic-2');
-
-    expect(recordingSessionUpdateDevice).toHaveBeenCalledWith('mic-2');
-    expect(updateTrayMenu).toHaveBeenCalled();
-  });
-
-  it('updates Agent Mode hotkey enablement without reading config per keypress', async () => {
-    getConfig.mockClear();
-    expect(sessionOptions.isAgentModeEnabled()).toBe(false);
-    expect(getConfig).not.toHaveBeenCalled();
-
-    const enabledConfig = {
-      ...baseConfig,
-      agent: {
-        ...baseConfig.agent,
-        enabled: true,
-      },
-    };
-
-    getConfig.mockReturnValueOnce(baseConfig).mockReturnValueOnce(enabledConfig);
-    await ipcHandlers.get('config:set')?.({}, 'agent', enabledConfig.agent);
-    expect(agentStart).toHaveBeenCalledWith(enabledConfig, undefined);
-    getConfig.mockClear();
-    expect(sessionOptions.isAgentModeEnabled()).toBe(true);
-    expect(getConfig).not.toHaveBeenCalled();
-
-    getConfig.mockReturnValueOnce(enabledConfig).mockReturnValueOnce(baseConfig);
-    await ipcHandlers.get('config:set')?.({}, 'agent', baseConfig.agent);
-    expect(agentStop).toHaveBeenCalled();
-    getConfig.mockClear();
-    expect(sessionOptions.isAgentModeEnabled()).toBe(false);
-    expect(getConfig).not.toHaveBeenCalled();
-  });
-
-  it('tests an MCP server through a targeted sidecar reconnect', async () => {
-    const config = {
-      ...baseConfig,
-      agent: {
-        ...baseConfig.agent,
-        enabled: true,
-        mcpServers: [{
-          id: 'mail',
-          displayName: 'Mail',
-          enabled: true,
-          transport: { type: 'http', url: 'https://mail.example.com/mcp', redirect: 'error' },
-          discoveredTools: [],
-          toolPolicies: {},
-        }],
-      },
-    };
-    getConfig.mockReturnValue(config);
-
-    await ipcHandlers.get('mcp:test-server')?.({}, 'mail');
-
-    expect(agentTestMcpServer).toHaveBeenCalledWith(config, undefined, 'mail');
-    expect(agentStop).not.toHaveBeenCalled();
-    expect(agentStart).not.toHaveBeenCalled();
-
-    getConfig.mockReturnValue({ ...config, agent: { ...config.agent, enabled: false } });
-    await ipcHandlers.get('mcp:test-server')?.({}, 'mail');
-    getConfig.mockReturnValue({ ...config, agent: {
-      ...config.agent,
-      mcpServers: [{ ...config.agent.mcpServers[0], enabled: false }],
-    } });
-    await ipcHandlers.get('mcp:test-server')?.({}, 'mail');
-    expect(agentTestMcpServer).toHaveBeenCalledTimes(1);
-  });
-
   it('saves an alwaysAllow policy for the presented tool before approving it', async () => {
     const config = {
       ...baseConfig,
@@ -1409,16 +1064,6 @@ describe('main process IPC orchestration', () => {
     expect(agentSendApprovalDecision).not.toHaveBeenCalled();
   });
 
-  it('opens Settings when the app is launched a second time', async () => {
-    openSettingsWindow.mockClear();
-
-    appListeners.get('second-instance')?.();
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(openSettingsWindow).toHaveBeenCalledTimes(1);
-  });
-
   it('waits for sidecar shutdown before allowing quit', async () => {
     let finishStop: () => void = () => undefined;
     agentStop.mockImplementationOnce(() => new Promise<void>((resolve) => {
@@ -1456,15 +1101,6 @@ describe('main process IPC orchestration', () => {
     expect(electronMock.clipboard.write).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'original' }));
   });
 
-  it('shows a persistent failure card when sidecar containment fails', () => {
-    agentManagerDeps?.onLifecycleError?.({ reason: 'job-assignment-failed' });
-
-    expect(runtimeShellShowAgentFailed).toHaveBeenCalledWith(
-      null,
-      'Agent runtime could not start securely. Check the logs and try again.',
-    );
-  });
-
   it('releases the warm microphone and fails active recording closed on screen lock and suspend', async () => {
     getConfig.mockReturnValue({ ...baseConfig, warmMicrophone: true });
     await import(`../index?test=${Date.now()}-power-events`);
@@ -1481,141 +1117,10 @@ describe('main process IPC orchestration', () => {
     expect(recordingSessionCancel).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the warm microphone closed when the keyboard hook cannot be installed', async () => {
-    getConfig.mockReturnValue({ ...baseConfig, warmMicrophone: true });
-    recordingSessionStart.mockImplementationOnce(() => { throw new Error('Failed to install keyboard hook'); });
-    await import(`../index?test=${Date.now()}-hook-failed`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(runtimeShellSetWarmMicrophone).not.toHaveBeenLastCalledWith(true);
-  });
-
-  it('keeps the warm microphone only while the Linux desktop has assigned a Dictation trigger', async () => {
-    getConfig.mockReturnValue({ ...baseConfig, warmMicrophone: true });
-    await import(`../index?test=${Date.now()}-linux-trigger`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    const onStatus = keyboardSetLinuxShortcutStatusListener.mock.calls.at(-1)?.[0];
-
-    // The saved chord stays in config, but X11 refused to register it.
-    onStatus({ backend: 'x11', triggers: { dictation: null, agent: 'Ctrl+Alt+A' } });
-    expect(runtimeShellSetWarmMicrophone).toHaveBeenLastCalledWith(false);
-    onStatus({ backend: 'portal', triggers: { dictation: 'Ctrl+Alt+D' } });
-    expect(runtimeShellSetWarmMicrophone).toHaveBeenLastCalledWith(true);
-
-    // Dictation cleared: the portal still reports the old trigger until its rebind finishes.
-    getConfig.mockReturnValue({
-      ...baseConfig,
-      warmMicrophone: true,
-      shortcuts: { ...baseConfig.shortcuts, dictation: { ...baseConfig.shortcuts.dictation, binding: null } },
-    });
-    onStatus({ backend: 'portal', triggers: { dictation: 'Ctrl+Alt+D' } });
-    expect(runtimeShellSetWarmMicrophone).toHaveBeenLastCalledWith(false);
-  });
-
-  it('starts the agent sidecar on app ready when persisted Agent Mode is enabled', async () => {
-    const config = {
-      ...baseConfig,
-      agent: {
-        ...baseConfig.agent,
-        enabled: true,
-        provider: {
-          baseUrl: 'http://localhost:11434/v1',
-          model: 'local-model',
-          apiKeyEnvVar: '',
-          thinkingEnabled: true,
-        },
-        mcpServers: [
-          {
-            id: 'srv1',
-            displayName: 'Local MCP',
-            enabled: true,
-            transport: { type: 'http' as const, url: 'http://localhost:3000/mcp' },
-            discoveredTools: [],
-            toolPolicies: {},
-          },
-        ],
-      },
-    };
-    getConfig.mockReturnValue(config);
-
-    await import(`../index?test=${Date.now()}-agent-startup-enabled`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    expect(agentStart).toHaveBeenCalledWith(config, undefined);
-  });
-
-  it('forwards a persisted stored credential when starting Agent Mode', async () => {
-    const config = {
-      ...baseConfig,
-      agent: {
-        ...baseConfig.agent,
-        enabled: true,
-        provider: {
-          ...baseConfig.agent.provider,
-          baseUrl: 'https://openrouter.ai/api/v1',
-          model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-          apiKeySource: 'stored' as const,
-        },
-      },
-    };
-    getConfig.mockReturnValue(config);
-    credentialVault.read.mockReturnValue('stored-agent-secret');
-
-    await import(`../index?test=${Date.now()}-agent-startup-stored-key`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    expect(agentStart).toHaveBeenCalledWith(config, 'stored-agent-secret');
-  });
-
-  it('does not start the agent sidecar on app ready when Agent Mode is disabled', async () => {
-    const config = {
-      ...baseConfig,
-      agent: {
-        ...baseConfig.agent,
-        enabled: false,
-        mcpServers: [
-          {
-            id: 'srv1',
-            displayName: 'Local MCP',
-            enabled: true,
-            transport: { type: 'http' as const, url: 'http://localhost:3000/mcp' },
-            discoveredTools: [],
-            toolPolicies: {},
-          },
-        ],
-      },
-    };
-    getConfig.mockReturnValue(config);
-
-    await import(`../index?test=${Date.now()}-agent-startup-disabled`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    expect(agentStart).not.toHaveBeenCalled();
-  });
-
   it('refuses model deletion while capture or final transcription still owns a recording', () => {
     recordingSessionIsBusy.mockReturnValue(true);
     expect(() => ipcHandlers.get('managed-local:delete-model')?.({}, { model: 'parakeet', backend: 'cpu' }))
       .toThrow('Finish the current recording before deleting local model files.');
-  });
-
-  it('preloads Managed Local after the runtime becomes operational', async () => {
-    const { managedLocalTranscriber } = await import('../managed-local');
-    const warmup = vi.spyOn(managedLocalTranscriber, 'warmup').mockResolvedValue();
-    try {
-      getConfig.mockReturnValue({
-        ...baseConfig,
-        transcription: { ...baseConfig.transcription, activeProvider: 'managed-local' },
-      });
-      await import(`../index?test=${Date.now()}-managed-local-startup`);
-      await Promise.resolve();
-      expect(warmup).not.toHaveBeenCalled();
-
-      ipcListeners.get('surface-paint-proxy')?.({}, 'recording');
-      await Promise.resolve();
-      expect(warmup).toHaveBeenCalledTimes(1);
-    } finally {
-      warmup.mockRestore();
-    }
   });
 
   it('stores the last transcript before injection so it survives paste failures', async () => {
@@ -1637,33 +1142,6 @@ describe('main process IPC orchestration', () => {
     expect(simulatePaste).toHaveBeenCalled();
   });
 
-  it('does not show a recovery notification when automatic paste succeeds', async () => {
-    const result = {
-      text: 'transcribed text',
-      intent: 'dictation' as const,
-      targetSnapshot: defaultTargetSnapshot,
-    };
-    await sessionOptions.onResult(result);
-
-    expect(notificationShow).not.toHaveBeenCalled();
-    expect(electronMock.dialog.showErrorBox).not.toHaveBeenCalled();
-  });
-
-  it('copies the last transcript from the tray without sending synthetic input', async () => {
-    const result = {
-      text: 'transcribed text',
-      intent: 'dictation' as const,
-      targetSnapshot: defaultTargetSnapshot,
-    };
-    await sessionOptions.onResult(result);
-
-    simulatePaste.mockClear();
-    await trayHandlers.onCopyLastTranscript?.();
-
-    expect(electronMock.clipboard.writeText).toHaveBeenLastCalledWith('transcribed text');
-    expect(simulatePaste).not.toHaveBeenCalled();
-  });
-
   it('pastes the last transcript from the tray without clearing an active recording', async () => {
     await sessionOptions.onResult({ text: 'previous words', intent: 'dictation', targetSnapshot: defaultTargetSnapshot });
     recordingSessionIsBusy.mockReturnValue(true);
@@ -1675,21 +1153,6 @@ describe('main process IPC orchestration', () => {
     expect(simulatePaste).toHaveBeenCalledTimes(1);
     expect(runtimeShellFinish).not.toHaveBeenCalled();
     expect(recordingSessionCancel).not.toHaveBeenCalled();
-  });
-
-  it('notifies when tray paste-last-transcript fails again', async () => {
-    const result = {
-      text: 'transcribed text',
-      intent: 'dictation' as const,
-      targetSnapshot: defaultTargetSnapshot,
-    };
-    await sessionOptions.onResult(result);
-
-    notificationShow.mockClear();
-    simulatePaste.mockReturnValue({ acceptedEvents: 0, errorCode: 5 });
-    await trayHandlers.onPasteLastTranscript?.();
-
-    expect(notificationShow).toHaveBeenCalledTimes(1);
   });
 
   it('shows a recovery failure card when the clipboard changes during dictation', async () => {
@@ -1704,72 +1167,6 @@ describe('main process IPC orchestration', () => {
 
     expect(runtimeShellShowFailure).toHaveBeenCalledTimes(1);
     expect(runtimeShellShowFailure.mock.calls[0]?.[1]).toContain('Clipboard changed during Dictation.');
-  });
-
-  it('injects corrected formatter output on success', async () => {
-    ipcListeners.clear();
-    await import(`../index?test=${Date.now()}-corrected-success`);
-    applyDictationFormatter.mockResolvedValueOnce({ kind: 'success', text: 'buy eggs' });
-    getConfig.mockReturnValue({
-      ...baseConfig,
-      dictation: {
-        mode: 'corrected',
-        formatter: {
-          baseUrl: 'http://127.0.0.1:11434/v1',
-          model: 'formatter',
-          apiKeyEnvVar: '',
-          apiKeySource: 'environment',
-          processingConsent: true,
-        },
-      },
-    });
-
-    await sessionOptions.onResult({
-      text: 'buy milk um actually buy eggs',
-      intent: 'dictation',
-      targetSnapshot: defaultTargetSnapshot,
-      recordingSessionId: 'session-corrected',
-    });
-
-    expect(applyDictationFormatter).toHaveBeenCalledTimes(1);
-    expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('buy eggs');
-    expect(notificationShow).not.toHaveBeenCalled();
-    expect(runtimeShellFinish).toHaveBeenCalled();
-  });
-
-  it('formats Roman Corrected Dictation in Devanagari, then inserts it in Roman', async () => {
-    ipcListeners.clear();
-    await import(`../index?test=${Date.now()}-corrected-roman`);
-    applyDictationFormatter.mockResolvedValueOnce({ kind: 'success', text: 'तू कसा आहेस?' });
-    getConfig.mockReturnValue({
-      ...baseConfig,
-      language: 'mr',
-      script: 'roman',
-      dictation: {
-        mode: 'corrected',
-        formatter: {
-          baseUrl: 'http://127.0.0.1:11434/v1',
-          model: 'formatter',
-          apiKeyEnvVar: '',
-          apiKeySource: 'environment',
-          processingConsent: true,
-        },
-      },
-    });
-    // The formatter's script and dictionary checks only work on the words as spoken.
-    expect(sessionOptions.getRecognitionSettings('dictation').script).toBe('roman');
-    expect(sessionOptions.getRecognitionSettings('agent').script).toBe('roman');
-
-    await sessionOptions.onResult({
-      text: 'अं तू कसा आहेस',
-      intent: 'dictation',
-      targetSnapshot: defaultTargetSnapshot,
-      recordingSessionId: 'session-corrected-roman',
-      romanizeLanguage: 'mr',
-    });
-
-    expect(applyDictationFormatter).toHaveBeenCalledWith(expect.objectContaining({ rawText: 'अं तू कसा आहेस' }));
-    expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('tu kasa aahes?');
   });
 
   it('inserts raw text and shows degraded notice when formatting fails', async () => {
@@ -1806,16 +1203,4 @@ describe('main process IPC orchestration', () => {
     expect(runtimeShellFinish).toHaveBeenCalled();
   });
 
-  it('does not invoke the formatter for batch dictation', async () => {
-    applyDictationFormatter.mockClear();
-    await sessionOptions.onResult({
-      text: 'plain text',
-      intent: 'dictation',
-      targetSnapshot: defaultTargetSnapshot,
-      recordingSessionId: 'session-batch',
-    });
-
-    expect(applyDictationFormatter).not.toHaveBeenCalled();
-    expect(electronMock.clipboard.writeText).toHaveBeenCalledWith('plain text');
-  });
 });

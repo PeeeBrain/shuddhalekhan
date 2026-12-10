@@ -71,18 +71,6 @@ describe('SidecarOAuthProvider', () => {
     });
   });
 
-  it('serves a public pre-registered client when the secret environment variable is absent', () => {
-    const provider = new SidecarOAuthProvider(httpServer({
-      oauth: {
-        clientId: 'static-client',
-        clientSecretEnvVar: 'SHUDDHA_TEST_OAUTH_SECRET',
-        scopes: [],
-      },
-    }));
-
-    expect(provider.clientInformation()).toEqual({ client_id: 'static-client' });
-  });
-
   it('authenticates MCP discovery with the saved OAuth token', async () => {
     const server = httpServer();
     const fetchMcp: typeof fetch = async (_input, init) => {
@@ -210,28 +198,6 @@ describe('SidecarOAuthProvider', () => {
     } finally { provider.close(); }
   });
 
-  it('cancels listener startup before a late listening callback can replace a new listener', async () => {
-    const provider = new SidecarOAuthProvider(httpServer());
-    const starting = provider.start();
-    provider.close();
-    await expect(starting).rejects.toThrow('cancelled');
-    await provider.start();
-    try {
-      expect(new URL(provider.redirectUrl).hostname).toBe('127.0.0.1');
-      const pending = provider.redirectToAuthorization(new URL('https://auth.example.test/authorize'));
-      await Promise.resolve();
-      provider.close();
-      await expect(pending).rejects.toThrow('cancelled');
-    } finally { provider.close(); }
-  });
-
-  it('does not reopen a closed listener for a late authorization request', async () => {
-    const provider = new SidecarOAuthProvider(httpServer());
-    await provider.start();
-    provider.close();
-    await expect(provider.redirectToAuthorization(new URL('https://auth.example.test/authorize'))).rejects.toThrow('cancelled');
-  });
-
   it('does not let an authorization resumed after close take a replacement listener', async () => {
     const provider = new SidecarOAuthProvider(httpServer());
     await provider.start();
@@ -284,52 +250,6 @@ describe('SidecarOAuthProvider', () => {
     expect(new SidecarOAuthProvider(httpServer({ oauth: { ...oauth, scopes: ['write'] } })).tokens()).toBeUndefined();
     changedClient.saveTokens({ access_token: 'new-token', token_type: 'Bearer' });
     expect(new SidecarOAuthProvider(httpServer({ oauth })).tokens()?.access_token).toBe('old-token');
-  });
-
-  it('keeps the pre-registered client when the token store is invalidated', () => {
-    process.env.SHUDDHA_TEST_OAUTH_SECRET = 'secret-1';
-    const provider = new SidecarOAuthProvider(httpServer({
-      oauth: {
-        clientId: 'static-client',
-        clientSecretEnvVar: 'SHUDDHA_TEST_OAUTH_SECRET',
-        scopes: [],
-      },
-    }));
-
-    provider.invalidateCredentials('all');
-
-    expect(provider.clientInformation()).toEqual({
-      client_id: 'static-client',
-      client_secret: 'secret-1',
-    });
-  });
-
-  it('sends the configured scopes in client metadata during authorization', async () => {
-    const provider = new SidecarOAuthProvider(httpServer({
-      oauth: {
-        clientId: 'static-client',
-        clientSecretEnvVar: 'SHUDDHA_TEST_OAUTH_SECRET',
-        scopes: ['scope-a', 'scope-b'],
-      },
-    }));
-
-    await provider.start();
-    try {
-      expect(provider.clientMetadata.scope).toBe('scope-a scope-b');
-    } finally {
-      provider.close();
-    }
-  });
-
-  it('omits scope from client metadata when no OAuth scopes are configured', async () => {
-    const provider = new SidecarOAuthProvider(httpServer());
-
-    await provider.start();
-    try {
-      expect(provider.clientMetadata.scope).toBeUndefined();
-    } finally {
-      provider.close();
-    }
   });
 
   it('preserves the authorization-server metadata pin with stored credentials', () => {

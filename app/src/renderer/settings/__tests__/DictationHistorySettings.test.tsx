@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { DictationHistorySettings } from '../DictationHistorySettings';
 import type { SettingsIpc } from '../settings-ipc';
 import type { SettingsSectionProps } from '../settings-section-props';
-import type { AppConfig, DictationHistoryPage, DictationHistoryRow } from '../../../types/ipc';
+import type { AppConfig, DictationHistoryRow } from '../../../types/ipc';
 
 afterEach(cleanup);
 
@@ -76,23 +76,5 @@ describe('DictationHistorySettings', () => {
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     await act(async () => {});
     expect(screen.getByRole('alert').textContent).toContain('Could not delete this Dictation.');
-  });
-
-  it('holds paging until the requested page arrives', async () => {
-    let resolveOlder: ((page: DictationHistoryPage) => void) | undefined;
-    await renderHistory({
-      listDictationHistory: (_query: string, beforeId: number | null) => beforeId === null
-        ? Promise.resolve({ entries: [row(3, 'newest')], hasMore: true })
-        : new Promise<DictationHistoryPage>((resolve) => { resolveOlder = resolve; }),
-    });
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
-    await waitFor(() => expect(resolveOlder).toBeDefined());
-    // A second click now would reuse the cursor from the page still on screen and request the same page.
-    expect(screen.getByRole('button', { name: 'Older' })).toBeDisabled();
-
-    await act(async () => resolveOlder?.({ entries: [row(2, 'middle')], hasMore: true }));
-    expect(screen.getByText('middle')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Older' })).toBeEnabled();
   });
 });

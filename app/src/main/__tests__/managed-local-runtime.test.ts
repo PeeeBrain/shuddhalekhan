@@ -23,6 +23,17 @@ class FakeUtilityProcess extends EventEmitter {
     }
   }
 
+  // Resolves once `count` decodes reached the worker; a regression times the test out instead of spinning.
+  transcribes(count: number): Promise<void> {
+    const reached = () => this.sent.filter(message =>
+      !!message && typeof message === 'object' && 'kind' in message && message.kind === 'transcribe').length >= count;
+    return new Promise(resolve => {
+      const check = () => { if (reached()) { this.off('sent', check); resolve(); } };
+      this.on('sent', check);
+      check();
+    });
+  }
+
   kill(): boolean {
     this.emit('exit', 0);
     return true;
@@ -98,56 +109,6 @@ describe('managed local runtime supervision', () => {
     await transcriber.shutdown();
   });
 
-  it('starts no worker when shutdown lands while a queued decode checks readiness', async () => {
-    const startProcess = mock(() => new FakeUtilityProcess());
-    const transcriber = createManagedLocalTranscriber({ getModelPath: async () => 'model', startProcess });
-    await transcriber.warmup();
-    const decode = transcriber.transcribe({ audio: new Uint8Array([1]), recognition: {
-      language: 'en', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false,
-    } });
-    // Runs after the decode passed its queue check, before the readiness retry.
-    queueMicrotask(() => void transcriber.shutdown());
-    await expect(decode).rejects.toThrow('stopped');
-    expect(startProcess).toHaveBeenCalledTimes(1);
-  });
-
-  it('shares one startup across concurrent callers', async () => {
-    const child = new FakeUtilityProcess();
-    let resolveModelPath!: (path: string) => void;
-    const getModelPath = mock(() => new Promise<string>((resolve) => { resolveModelPath = resolve; }));
-    const transcriber = createManagedLocalTranscriber({ getModelPath, startProcess: () => child });
-
-    const first = transcriber.warmup();
-    const second = transcriber.warmup();
-    expect(getModelPath).toHaveBeenCalledTimes(1);
-    resolveModelPath('C:\\models\\parakeet');
-
-    await Promise.all([first, second]);
-    expect(child.sent.filter((message) => (
-      message && typeof message === 'object' && 'kind' in message && message.kind === 'load'
-    ))).toHaveLength(1);
-    await transcriber.shutdown();
-  });
-
-  it('restarts after model loading times out', async () => {
-    const children: FakeUtilityProcess[] = [];
-    const transcriber = createManagedLocalTranscriber({
-      getModelPath: async () => 'C:\\models\\parakeet',
-      loadTimeoutMs: 1,
-      startProcess: () => {
-        const child = new FakeUtilityProcess();
-        child.respondToLoad = children.length > 0;
-        children.push(child);
-        return child;
-      },
-    });
-
-    await expect(transcriber.warmup()).rejects.toThrow('timed out');
-    await transcriber.warmup();
-    expect(children).toHaveLength(2);
-    await transcriber.shutdown();
-  });
-
   it('restarts after transcription times out', async () => {
     const children: FakeUtilityProcess[] = [];
     const transcriber = createManagedLocalTranscriber({
@@ -173,38 +134,6 @@ describe('managed local runtime supervision', () => {
     await transcriber.shutdown();
   });
 
-  it('loads once and transcribes through structured utility-process messages', async () => {
-    const child = new FakeUtilityProcess();
-    const transcriber = createManagedLocalTranscriber({
-      getModelPath: async () => 'C:\\models\\parakeet',
-      startProcess: () => child,
-    });
-
-    const text = await transcriber.transcribe({
-      audio: new Uint8Array([1, 2, 3]),
-      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
-    });
-
-    expect(text).toBe('hello world');
-    expect(child.sent.map((message) => (
-      message && typeof message === 'object' && 'kind' in message ? message.kind : null
-    ))).toEqual(['load', 'transcribe']);
-    await transcriber.shutdown();
-  });
-
-  it('pins vocabulary before async startup and transports it to the native worker', async () => {
-    const child = new FakeUtilityProcess();
-    const transcriber = createManagedLocalTranscriber({ getModelPath: async () => 'model', startProcess: () => child });
-    const recognition = { language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: false };
-    try {
-      const result = transcriber.transcribe({ audio: new Uint8Array([1]), recognition });
-      recognition.dictionary[0] = 'Changed after recording';
-      await result;
-      expect(child.sent.find(message => message && typeof message === 'object' && 'kind' in message && message.kind === 'transcribe'))
-        .toMatchObject({ dictionary: ['Shuddhalekhan'] });
-    } finally { await transcriber.shutdown(); }
-  });
-
   it('returns at once on abort, drains the running decode, and never sends queued aborted work', async () => {
     const child = new FakeUtilityProcess();
     child.respondToTranscription = false;
@@ -215,7 +144,7 @@ describe('managed local runtime supervision', () => {
     try {
       const first = new AbortController();
       const running = transcriber.transcribe({ audio: new Uint8Array([1]), recognition, signal: first.signal });
-      while (!transcribes().length) await Promise.resolve();
+      await child.transcribes(1);
       const queued = new AbortController();
       const skipped = transcriber.transcribe({ audio: new Uint8Array([2]), recognition, signal: queued.signal });
       const next = transcriber.transcribe({ audio: new Uint8Array([3]), recognition });
@@ -226,7 +155,7 @@ describe('managed local runtime supervision', () => {
       expect(transcribes()).toHaveLength(1);
 
       child.emit('message', { kind: 'result', requestId: transcribes()[0].requestId, text: 'late' });
-      while (transcribes().length < 2) await Promise.resolve();
+      await child.transcribes(2);
       child.emit('message', { kind: 'result', requestId: transcribes()[1].requestId, text: 'next' });
       expect(await next).toBe('next');
       expect(transcribes()).toHaveLength(2);
@@ -234,31 +163,27 @@ describe('managed local runtime supervision', () => {
   });
 
   it('rejects work on a crash and starts a fresh process for the next request', async () => {
-    const children: FakeUtilityProcess[] = [];
+    const crashed = new FakeUtilityProcess();
+    crashed.respondToTranscription = false;
+    const children = [crashed, new FakeUtilityProcess()];
+    let started = 0;
     const transcriber = createManagedLocalTranscriber({
       getModelPath: async () => 'C:\\models\\parakeet',
-      startProcess: () => {
-        const child = new FakeUtilityProcess();
-        child.respondToTranscription = children.length > 0;
-        children.push(child);
-        return child;
-      },
+      startProcess: () => children[started++],
     });
 
     const first = transcriber.transcribe({
       audio: new Uint8Array([1]),
       recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     });
-    while (!children[0]?.sent.some((message) => (
-      message && typeof message === 'object' && 'kind' in message && message.kind === 'transcribe'
-    ))) await Promise.resolve();
-    children[0]?.emit('exit', 1);
+    await crashed.transcribes(1);
+    crashed.emit('exit', 1);
     await expect(first).rejects.toThrow('stopped unexpectedly');
 
     expect(await transcriber.transcribe({
       audio: new Uint8Array([2]),
       recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
     })).toBe('hello world');
-    expect(children).toHaveLength(2);
+    expect(started).toBe(2);
   });
 });

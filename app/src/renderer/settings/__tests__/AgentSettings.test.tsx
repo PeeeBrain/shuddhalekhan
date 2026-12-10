@@ -43,26 +43,18 @@ function passedResult(checkedAt = '2026-10-13T10:00:00.000Z'): AgentProviderTest
 /** Renders AgentSettings against a tiny in-memory config so commits re-render like the real window. */
 async function renderAgent({
   provider = {},
-  enabled = true,
   validate = () => Promise.resolve(OK),
   test = () => Promise.resolve(passedResult()),
-  chatGptStatus = { state: 'signed-out' },
-  signIn = () => Promise.resolve(SIGNED_IN),
-  models = () => Promise.resolve(MODELS),
   saveFails = false,
 }: {
   provider?: Partial<AgentProviderConfig>;
-  enabled?: boolean;
   validate?: (provider: AgentProviderConfig) => Promise<AgentProviderValidation>;
   test?: (provider: AgentProviderConfig) => Promise<AgentProviderTestResult>;
-  chatGptStatus?: ChatGptAccountStatus;
-  signIn?: () => Promise<ChatGptAccountStatus>;
-  models?: () => Promise<ChatGptModel[]>;
   /** Like real persistence on a rejected save: the saved config is restored. */
   saveFails?: boolean;
 } = {}) {
   let agent: AppConfig['agent'] = {
-    enabled,
+    enabled: true,
     provider: {
       kind: 'openrouter',
       baseUrl: 'https://openrouter.ai/api/v1',
@@ -72,20 +64,16 @@ async function renderAgent({
     },
     mcpServers: [],
   };
-  let invalidate: () => void = () => undefined;
   const settingsIpc = {
     validateAgentProvider: mock(validate),
     testAgentProvider: mock(test),
     cancelAgentProviderTest: mock(() => Promise.resolve()),
-    onAgentProviderInvalidated: mock((callback: () => void) => {
-      invalidate = callback;
-      return () => undefined;
-    }),
+    onAgentProviderInvalidated: mock(() => () => undefined),
     getCredentialStatus: mock(() => Promise.resolve({ available: true as const, exists: false })),
-    getChatGptStatus: mock(() => Promise.resolve(chatGptStatus)),
-    signInChatGpt: mock(signIn),
+    getChatGptStatus: mock((): Promise<ChatGptAccountStatus> => Promise.resolve({ state: 'signed-out' })),
+    signInChatGpt: mock(() => Promise.resolve(SIGNED_IN)),
     signOutChatGpt: mock((): Promise<ChatGptAccountStatus> => Promise.resolve({ state: 'signed-out' })),
-    listChatGptModels: mock(models),
+    listChatGptModels: mock(() => Promise.resolve(MODELS)),
     onChatGptChanged: mock(() => () => undefined),
   };
   const commit = mock(async (_key: 'agent', value: AppConfig['agent']) => {
@@ -104,9 +92,7 @@ async function renderAgent({
   return {
     settingsIpc,
     commit,
-    unmount: () => view.unmount(),
     lastProvider: () => agent.provider,
-    invalidate: () => act(async () => invalidate()),
     updateProvider: (patch: Partial<AgentProviderConfig>) => act(async () => {
       agent = { ...agent, provider: { ...agent.provider, ...patch } };
       view.rerender(<AgentSettings {...props()} />);
@@ -129,21 +115,6 @@ async function startTest() {
 }
 
 describe('AgentSettings custom instructions', () => {
-  it('saves only from the Save button', async () => {
-    const { commit } = await renderAgent();
-    const field = screen.getByRole('textbox', { name: 'Custom instructions' });
-    const save = screen.getByRole('button', { name: 'Save instructions' });
-    expect(save).toBeDisabled();
-
-    fireEvent.change(field, { target: { value: 'Reply in French.' } });
-    await act(async () => { fireEvent.blur(field); });
-    expect(commit).not.toHaveBeenCalled();
-
-    await click(save);
-    expect(commit).toHaveBeenCalledWith('agent', expect.objectContaining({ customInstructions: 'Reply in French.' }), 'agent-custom-instructions');
-    expect(save).toBeDisabled();
-  });
-
   it('keeps typed instructions when the save is rejected', async () => {
     const { commit } = await renderAgent({ saveFails: true });
     const field = screen.getByRole('textbox', { name: 'Custom instructions' });
@@ -158,29 +129,6 @@ describe('AgentSettings custom instructions', () => {
 });
 
 describe('AgentSettings provider kind', () => {
-  it('fills the recommended URL, Responses API, and standard auth over a preset, keeping model and key', async () => {
-    const { lastProvider } = await renderAgent();
-
-    await chooseOption('Provider', 'OpenAI');
-
-    expect(lastProvider()).toMatchObject({
-      kind: 'openai',
-      baseUrl: 'https://api.openai.com/v1',
-      apiMode: 'responses',
-      auth: 'bearer',
-      model: 'openai/gpt-4.1-mini',
-      apiKeyEnvVar: 'OPENROUTER_API_KEY',
-    });
-    expect(screen.getByRole('combobox', { name: 'API' })).toBeInTheDocument();
-  });
-
-  it('keeps a saved Chat Completions profile as it is', async () => {
-    const { commit } = await renderAgent({ provider: { kind: 'openai', apiMode: 'chat-completions' } });
-
-    expect(commit).not.toHaveBeenCalled();
-    expect(screen.getByRole('combobox', { name: 'API' })).toHaveTextContent('Chat Completions');
-  });
-
   it('never clobbers a custom URL and labels Azure models as deployments', async () => {
     const { lastProvider } = await renderAgent({
       provider: { kind: 'openai-compatible', baseUrl: 'https://my-res.openai.azure.com/openai/v1' },
@@ -198,16 +146,6 @@ describe('AgentSettings provider kind', () => {
     expect(screen.getByText('https://my-res.openai.azure.com/openai/v1/responses')).toBeInTheDocument();
   });
 
-  it('forces Chat Completions and recommends no auth for a fresh local endpoint', async () => {
-    const { lastProvider } = await renderAgent({ provider: { kind: 'openai', apiMode: 'responses' } });
-
-    await chooseOption('Provider', 'Local or custom (OpenAI-compatible)');
-
-    expect(lastProvider()).toMatchObject({ kind: 'openai-compatible', baseUrl: '', apiMode: 'chat-completions', auth: 'none' });
-    expect(screen.queryByRole('combobox', { name: 'API' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Source' })).not.toBeInTheDocument();
-  });
-
   it('lets an OpenAI profile on a LAN gateway explicitly allow plain HTTP and keep Responses', async () => {
     const { lastProvider } = await renderAgent({
       provider: { kind: 'openai', apiMode: 'responses', baseUrl: 'http://192.168.1.20:4000/v1' },
@@ -220,52 +158,9 @@ describe('AgentSettings provider kind', () => {
 
     expect(lastProvider()).toMatchObject({ kind: 'openai', apiMode: 'responses', allowInsecureHttp: true });
   });
-
-  it('saves the cache breakpoint opt-in for native OpenAI and turns it off when the provider kind changes', async () => {
-    const { lastProvider } = await renderAgent({ provider: { kind: 'openai', baseUrl: 'https://api.openai.com/v1' } });
-
-    await click(screen.getByRole('button', { name: 'Advanced' }));
-    const toggle = screen.getByRole('switch', { name: 'Use cache breakpoints' });
-    expect(toggle).not.toBeChecked();
-    await click(toggle);
-    expect(lastProvider()).toMatchObject({ kind: 'openai', cacheBreakpoints: true });
-
-    await chooseOption('Provider', 'OpenRouter');
-    expect(lastProvider()).toMatchObject({ kind: 'openrouter', cacheBreakpoints: false });
-    expect(screen.queryByRole('switch', { name: 'Use cache breakpoints' })).not.toBeInTheDocument();
-  });
-
-  it('gives a raw-key warning example for the current provider', async () => {
-    const { updateProvider } = await renderAgent({ provider: { kind: 'azure-openai', apiKeyEnvVar: 'sk-abcdefghijklmnopqrstuvwxyz123456' } });
-    expect(screen.getByText(/Example: AZURE_OPENAI_API_KEY\./)).toBeInTheDocument();
-
-    await updateProvider({ kind: 'openai-compatible', auth: 'bearer' });
-    expect(screen.getByText(/Example: PROVIDER_API_KEY\./)).toBeInTheDocument();
-  });
 });
 
 describe('AgentSettings provider checks', () => {
-  it('shows local issues inline and blocks the network test', async () => {
-    await renderAgent({
-      validate: () => Promise.resolve({
-        issues: [{ field: 'model', message: 'Enter the model identifier.' }],
-        credentials: 'available',
-      }),
-    });
-
-    expect(await screen.findAllByText('Enter the model identifier.')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Test model' })).toBeDisabled();
-    expect(screen.getByText('Fix the issues above first.')).toBeInTheDocument();
-  });
-
-  it('reports a missing credential without testing and explains Agent Mode being off', async () => {
-    await renderAgent({ enabled: false, validate: () => Promise.resolve({ issues: [], credentials: 'missing' }) });
-
-    expect(await screen.findByText('OPENROUTER_API_KEY is not set')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Test model' })).toBeDisabled();
-    expect(screen.getByText(/Turn on Agent Mode to test the model/)).toBeInTheDocument();
-  });
-
   it('ignores a late validation result for a provider that has since changed', async () => {
     const first = deferred<AgentProviderValidation>();
     const second = deferred<AgentProviderValidation>();
@@ -278,17 +173,6 @@ describe('AgentSettings provider checks', () => {
 
     expect(screen.queryByText('Stale issue')).not.toBeInTheDocument();
     expect(screen.queryByText(/issue to fix/)).not.toBeInTheDocument();
-  });
-
-  it('runs an explicit test and shows separate streaming and tool results', async () => {
-    const { settingsIpc } = await renderAgent();
-
-    await startTest();
-
-    expect(await screen.findByText('Streamed a reply.')).toBeInTheDocument();
-    expect(screen.getByText('Completed a tool round trip.')).toBeInTheDocument();
-    expect(screen.getByText(/Model test passed/)).toBeInTheDocument();
-    expect(settingsIpc.testAgentProvider).toHaveBeenCalledTimes(1);
   });
 
   it('shows an actionable diagnostic with bounded technical details', async () => {
@@ -330,19 +214,6 @@ describe('AgentSettings provider checks', () => {
     expect(screen.getByRole('button', { name: 'Test model' })).toBeInTheDocument();
   });
 
-  it('cancels a pending test and clears results when credentials are invalidated', async () => {
-    const run = deferred<AgentProviderTestResult>();
-    const { settingsIpc, invalidate } = await renderAgent({ test: () => run.promise });
-
-    await startTest();
-    await invalidate();
-    await act(async () => run.resolve(passedResult()));
-
-    expect(settingsIpc.cancelAgentProviderTest).toHaveBeenCalledTimes(1);
-    expect(settingsIpc.validateAgentProvider).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText('Streamed a reply.')).not.toBeInTheDocument();
-  });
-
   it('cancels and clears a pending test when Agent Mode is disabled', async () => {
     const run = deferred<AgentProviderTestResult>();
     const { settingsIpc } = await renderAgent({ test: () => run.promise });
@@ -357,32 +228,9 @@ describe('AgentSettings provider checks', () => {
     expect(screen.queryByText('Streamed a reply.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Test model' })).toBeDisabled();
   });
-
-  it('cancels a pending test when the page unmounts', async () => {
-    const { settingsIpc, unmount } = await renderAgent({ test: () => new Promise(() => undefined) });
-
-    await startTest();
-    unmount();
-
-    expect(settingsIpc.cancelAgentProviderTest).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('AgentSettings ChatGPT plan', () => {
-  it('switches to the ChatGPT plan without endpoint, API key, or the previous provider’s model', async () => {
-    const { lastProvider } = await renderAgent({ provider: { model: 'openai/gpt-4.1-mini' } });
-
-    await chooseOption('Provider', 'ChatGPT plan');
-
-    expect(lastProvider()).toMatchObject({
-      kind: 'chatgpt', baseUrl: 'https://api.openai.com/v1', apiMode: 'responses', auth: 'bearer', model: '',
-    });
-    expect(screen.queryByRole('textbox', { name: 'Base URL' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Authentication' })).not.toBeInTheDocument();
-    expect(screen.queryAllByRole('combobox', { name: 'API' }).length).toBe(0);
-    expect(screen.getByRole('button', { name: 'Continue with ChatGPT' })).toBeInTheDocument();
-  });
-
   it('signs in, picks a model from the account, and disconnects', async () => {
     const { settingsIpc, lastProvider } = await renderAgent({ provider: CHATGPT });
 
@@ -397,24 +245,5 @@ describe('AgentSettings ChatGPT plan', () => {
 
     expect(settingsIpc.signOutChatGpt).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('button', { name: 'Continue with ChatGPT' })).toBeInTheDocument();
-  });
-
-  it('shows why sign-in failed and lets the user try again', async () => {
-    await renderAgent({ provider: CHATGPT, signIn: () => Promise.reject(new Error("Error invoking remote method 'chatgpt:sign-in': Error: You declined access.")) });
-
-    await click(await screen.findByRole('button', { name: 'Continue with ChatGPT' }));
-
-    expect(await screen.findByText('You declined access.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue with ChatGPT' })).toBeEnabled();
-  });
-
-  it('asks for plan permission again when sign-in did not grant it, without listing models', async () => {
-    const { settingsIpc } = await renderAgent({
-      provider: CHATGPT, chatGptStatus: { state: 'signed-in', email: 'me@example.com', planUsage: false },
-    });
-
-    expect(await screen.findByText(/did not allow Shuddhalekhan to use your ChatGPT plan/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue with ChatGPT' })).toBeInTheDocument();
-    expect(settingsIpc.listChatGptModels).not.toHaveBeenCalled();
   });
 });

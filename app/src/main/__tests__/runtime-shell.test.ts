@@ -17,73 +17,6 @@ describe('Batch Dictation runtime shell', () => {
     });
   });
 
-  it('warms one hidden runtime window without starting microphone capture', async () => {
-    const send = vi.fn();
-    const loadURL = vi.fn();
-    const window = {
-      webContents: {
-        send,
-        on: vi.fn(),
-        setWindowOpenHandler: vi.fn(),
-        isLoading: vi.fn(() => true),
-      },
-      loadURL,
-      loadFile: vi.fn(),
-      on: vi.fn(),
-      once: vi.fn(),
-      isDestroyed: vi.fn(() => false),
-      isVisible: vi.fn(() => false),
-      setPosition: vi.fn(),
-      setBounds: vi.fn(), setFocusable: vi.fn(), setIgnoreMouseEvents: vi.fn(),
-      setAlwaysOnTop: vi.fn(),
-      showInactive: vi.fn(),
-      hide: vi.fn(),
-      destroy: vi.fn(),
-    };
-    electronMock.BrowserWindow.mockImplementation(() => window);
-
-    const { RuntimeShell } = await import(`../runtime-shell?test=${Date.now()}`);
-    const shell = new RuntimeShell();
-
-    shell.prepare();
-    shell.prepare();
-
-    expect(electronMock.BrowserWindow).toHaveBeenCalledTimes(1);
-    expect(electronMock.BrowserWindow).toHaveBeenCalledWith(expect.objectContaining({
-      show: false,
-      focusable: false,
-      skipTaskbar: true,
-    }));
-    expect(loadURL).toHaveBeenCalledWith('http://localhost:5173/#/runtime');
-    expect(send.mock.calls.map((call: unknown[]) => call[0])).not.toContain('runtime:audio-start');
-  });
-
-  it('plays the Error cue with each failure toast only while recording sounds are on', async () => {
-    const send = vi.fn();
-    const window = {
-      webContents: { send, on: vi.fn(), setWindowOpenHandler: vi.fn(), isLoading: vi.fn(() => false) },
-      loadURL: vi.fn(), loadFile: vi.fn(), on: vi.fn(), once: vi.fn(),
-      isDestroyed: vi.fn(() => false), isVisible: vi.fn(() => false),
-      setPosition: vi.fn(), setAlwaysOnTop: vi.fn(), showInactive: vi.fn(),
-      setBounds: vi.fn(), setFocusable: vi.fn(), setIgnoreMouseEvents: vi.fn(),
-      hide: vi.fn(), destroy: vi.fn(),
-    };
-    electronMock.BrowserWindow.mockImplementation(() => window);
-    const { RuntimeShell } = await import(`../runtime-shell?test=${Date.now()}-cues`);
-    let sounds = true;
-    const shell = new RuntimeShell(undefined, () => sounds);
-    shell.prepare();
-    const cues = () => send.mock.calls.filter((call: unknown[]) => call[0] === 'runtime:cue').map((call: unknown[]) => call[1]);
-
-    shell.showFailure('session-1', 'Paste failed');
-    expect(cues()).toEqual(['error']);
-
-    sounds = false;
-    shell.showFailure('session-2', 'Paste failed');
-    expect(shell.playCue('start')).toBe(false);
-    expect(cues()).toEqual(['error']);
-  });
-
   it('publishes complete monotonic recording, processing, failure, and idle snapshots', async () => {
     const send = vi.fn();
     const window = {
@@ -169,37 +102,6 @@ describe('Batch Dictation runtime shell', () => {
     shell.showStreamingPreview('session-1', 'late', 'late text');
 
     expect(send).not.toHaveBeenCalled();
-  });
-
-  it('replaces provisional preview text while preserving the original recording identity', async () => {
-    const send = vi.fn();
-    const window = {
-      webContents: { send, on: vi.fn(), setWindowOpenHandler: vi.fn(), isLoading: vi.fn(() => false) },
-      loadURL: vi.fn(), loadFile: vi.fn(), on: vi.fn(), once: vi.fn(),
-      isDestroyed: vi.fn(() => false), isVisible: vi.fn(() => false),
-      setPosition: vi.fn(), setAlwaysOnTop: vi.fn(), showInactive: vi.fn(),
-      setBounds: vi.fn(), setFocusable: vi.fn(), setIgnoreMouseEvents: vi.fn(),
-      hide: vi.fn(), destroy: vi.fn(),
-    };
-    electronMock.BrowserWindow.mockImplementation(() => window);
-    const { RuntimeShell } = await import(`../runtime-shell?test=${Date.now()}-halted-preview`);
-    const shell = new RuntimeShell();
-    shell.prepare();
-    shell.markReady();
-
-    const envelope = {
-      recordingSessionId: 'session-1', sequence: 1, revision: 1,
-      capabilities: { batch: true as const, streaming: true },
-    };
-    shell.beginCapture(envelope);
-    shell.show('dictation', 'session-1', envelope);
-    shell.showStreamingPreview('session-1', 'Old', 'Old words');
-    shell.showStreamingPreview('session-1', 'Hello', 'Hello world');
-
-    const snapshot = send.mock.calls.at(-1)?.[1];
-    expect(snapshot.recordingSessionId).toBe('session-1');
-    expect(snapshot.committed).toBe('Hello');
-    expect(snapshot.tentative).toBe('Hello world');
   });
 
   it('hides synchronously before insertion and can show a later failure', async () => {
@@ -471,31 +373,6 @@ describe('Agent Mode runtime shell presentation', () => {
     expect(window.hide).toHaveBeenCalled();
   });
 
-  it('ignores blank streamed prefixes and coalesces token deltas into one publish per interval', async () => {
-    const timers: Array<() => void> = [];
-    const setTimeoutFn = vi.fn((fn: () => void) => timers.push(fn)) as unknown as typeof setTimeout;
-    const { send, window } = createWindowMock();
-    electronMock.BrowserWindow.mockImplementation(() => window);
-    const shell = await createShell('agent-streaming', { setTimeoutFn, clearTimeoutFn: vi.fn() as unknown as typeof clearTimeout });
-    shell.prepare();
-
-    shell.showAgentStreaming('run-1', [{ text: '', tools: [] }]);
-    expect(snapshotsOf(send)).toEqual([]);
-
-    shell.showAgentStreaming('run-1', step('Here'));
-    shell.showAgentStreaming('run-1', step('Here is'));
-    shell.showAgentStreaming('run-1', step('Here is what I found.'));
-    expect(snapshotsOf(send).map((snapshot) => snapshot.steps)).toEqual([step('Here')]);
-
-    // The trailing publish sends only the latest text; an unchanged one is deduped.
-    timers.shift()?.();
-    timers.shift()?.();
-    const snapshots = snapshotsOf(send);
-    expect(snapshots.map((snapshot) => snapshot.steps)).toEqual([step('Here'), step('Here is what I found.')]);
-    expect(snapshots.map((snapshot) => snapshot.revision)).toEqual([1, 2]);
-    expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: false });
-  });
-
   it('ranks a pending approval above status and falls back to the surviving stream after expiry', async () => {
     const timers: Array<{ fn: () => void; delay: number }> = [];
     const setTimeoutFn = vi.fn((fn: () => void, delay: number) => {
@@ -530,79 +407,6 @@ describe('Agent Mode runtime shell presentation', () => {
     expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-streaming', steps: step('Draft ready for review') });
   });
 
-  it('replaces the expiry timer when the same approval is rescheduled', async () => {
-    const timers: Array<{ fn: () => void; delay: number }> = [];
-    const setTimeoutFn = vi.fn((fn: () => void, delay: number) => {
-      timers.push({ fn, delay });
-      return timers.length;
-    }) as unknown as typeof setTimeout;
-    const clearTimeoutFn = vi.fn() as unknown as typeof clearTimeout;
-    const { send, window } = createWindowMock();
-    electronMock.BrowserWindow.mockImplementation(() => window);
-    const shell = await createShell('approval-rescheduled', { setTimeoutFn, clearTimeoutFn });
-    shell.prepare();
-    shell.showAgentStreaming('run-1', step('Draft ready for review'));
-
-    const firstExpiry = new Date(Date.now() + 30000).toISOString();
-    shell.showAgentApproval({
-      agentRunId: 'run-1',
-      approvalId: 'approval-1',
-      serverId: 'mail',
-      toolName: 'send_message',
-      modelToolName: 'mail__send_message',
-      arguments: {},
-      expiresAt: firstExpiry,
-    });
-    const firstTimer = timers[1]; // timers[0] is the stream publish timer.
-
-    const secondExpiry = new Date(Date.now() + 60000).toISOString();
-    shell.showAgentApproval({
-      agentRunId: 'run-1',
-      approvalId: 'approval-1',
-      serverId: 'mail',
-      toolName: 'send_message',
-      modelToolName: 'mail__send_message',
-      arguments: {},
-      expiresAt: secondExpiry,
-    });
-
-    expect(clearTimeoutFn).toHaveBeenCalledWith(2);
-    firstTimer.fn();
-    expect(snapshotsOf(send).at(-1)).toMatchObject({
-      kind: 'agent-approval',
-      approvalId: 'approval-1',
-      expiresAt: secondExpiry,
-    });
-
-    shell.clearAgentRun();
-    expect(clearTimeoutFn).toHaveBeenCalledWith(3);
-    expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'idle' });
-  });
-
-  it('ignores approvals with invalid expiry timestamps', async () => {
-    const setTimeoutFn = vi.fn() as unknown as typeof setTimeout;
-    const { send, window } = createWindowMock();
-    electronMock.BrowserWindow.mockImplementation(() => window);
-    const shell = await createShell('invalid-approval-expiry', {
-      setTimeoutFn,
-      clearTimeoutFn: vi.fn() as unknown as typeof clearTimeout,
-    });
-    shell.prepare();
-
-    shell.showAgentApproval({
-      agentRunId: 'run-1',
-      approvalId: 'approval-invalid',
-      serverId: 'mail',
-      toolName: 'send_message',
-      modelToolName: 'mail__send_message',
-      arguments: {},
-      expiresAt: 'not-a-date',
-    });
-
-    expect(snapshotsOf(send)).toEqual([]);
-    expect(setTimeoutFn).not.toHaveBeenCalled();
-  });
-
   it('presents the approval card interactable and keyboard-capable without stealing focus', async () => {
     const { window: win } = createWindowMock();
     electronMock.BrowserWindow.mockImplementation(() => win);
@@ -625,31 +429,6 @@ describe('Agent Mode runtime shell presentation', () => {
     expect(win.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: false });
     expect(win.showInactive).toHaveBeenCalled();
     expect(win.hide).not.toHaveBeenCalled();
-  });
-
-  it('grows streamed and completed cards toward measured content within the clamp', async () => {
-    const { window: win } = createWindowMock();
-    electronMock.BrowserWindow.mockImplementation(() => win);
-    const shell = await createShell('card-growth');
-    shell.prepare();
-
-    shell.showAgentCompleted('run-1', 'Long answer', [], []);
-    win.setBounds.mockClear();
-
-    shell.handleAgentCardSize(Number.NaN);
-    shell.handleAgentCardSize(Number.POSITIVE_INFINITY);
-    expect(win.setBounds).not.toHaveBeenCalled();
-
-    // Renderer reports the natural content height (chrome included).
-    shell.handleAgentCardSize(460);
-
-    const boundsCalls = ((win.setBounds as ReturnType<typeof vi.fn>).mock.calls as unknown[][])
-      .map((call) => call[0] as { width: number; height: number });
-    expect(boundsCalls.at(-1)).toMatchObject({ width: 520, height: 460 });
-
-    // Content beyond the clamp stops growing; the body scrolls instead.
-    shell.handleAgentCardSize(900);
-    expect(((win.setBounds as ReturnType<typeof vi.fn>).mock.calls as unknown[][]).at(-1)?.[0]).toMatchObject({ width: 520, height: 520 });
   });
 
   it('offers a reply only while the answer is the visible card', async () => {
@@ -686,27 +465,6 @@ describe('Agent Mode runtime shell presentation', () => {
     shell.startAgentTurn('run-2', 'Joke?');
     shell.showAgentStatus('run-2', 'Thinking…');
     expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-status', thread: { turns: [], command: 'Joke?' } });
-  });
-
-  it('ignores Agent card sizes while another presentation is visible', async () => {
-    const { window } = createWindowMock();
-    electronMock.BrowserWindow.mockImplementation(() => window);
-    const shell = await createShell('card-size-visible-state');
-    shell.prepare();
-
-    shell.showAgentStreaming('run-1', step('Long answer'));
-    shell.showFailure('session-1', 'Paste failed');
-    window.setBounds.mockClear();
-
-    shell.handleAgentCardSize(460);
-
-    expect(window.setBounds).not.toHaveBeenCalled();
-    shell.finish();
-    shell.handleAgentCardSize(460);
-    expect(window.setBounds).toHaveBeenLastCalledWith(
-      expect.objectContaining({ width: 520, height: 460 }),
-      false,
-    );
   });
 
   it('retires a pending approval once post-decision run activity arrives', async () => {

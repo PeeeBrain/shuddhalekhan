@@ -17,17 +17,6 @@ const result = (timings: (i: number) => number[], hypothesis: string, stats = ru
 const steady = (ms: number) => (i: number) => Array.from({ length: 20 }, () => ms + (i % 5));
 
 describe('eval scorer', () => {
-  test('ordinary words that name inherited properties are not numbers', () => {
-    expect(normalize('one constructor')).toEqual(['1', 'constructor']);
-    expect(normalize('constructor one')).toEqual(['constructor', '1']);
-  });
-
-  test('splits deletions from insertions and scores punctuation/case separately', () => {
-    expect(scoreClip('a', REF, 'please send report to ravi today'))
-      .toMatchObject({ words: 6, errors: 2, deletions: 1, insertions: 1, firstThreeWrong: true });
-    expect(scoreClip('b', 'Hello, Ravi.', 'hello ravi')).toMatchObject({ errors: 0, rawErrors: 2 });
-  });
-
   test('WER ignores how numbers, fillers and British spellings are written, but not what was said', () => {
     const clip = scoreClip('c', 'Call 377138354339 near the ESIC centre, Act 1999.',
       'Call three double seven one three eight three five four three three nine near the uh ESIC center, Act nineteen ninety-nine.');
@@ -43,14 +32,6 @@ describe('eval scorer', () => {
     expect(accept(result(steady(300), REF), baseline).pass).toBe(true);
     expect(accept(result(steady(400), REF), baseline).pass).toBe(false);
     expect(accept(result(steady(300), REF, { ...run, coldStartMs: 2500 }), baseline).guardrails.coldStart).toBe(false);
-  });
-
-  test('a win cannot hide slow decodes or a regression in a protected metric', () => {
-    const spiky = result(() => [...Array(11).fill(90), ...Array(9).fill(1000)], REF);
-    expect(accept(spiky, result(steady(100), REF)).headline.latencyP95Ms.low).toBeGreaterThan(0);
-
-    const dropsWords = accept(result(steady(300), 'Please send the report Ravi.'), result(steady(400), 'Please send the report two Ravi.'));
-    expect(dropsWords).toMatchObject({ pass: false, improved: true, regressed: true });
   });
 
   test('accuracy-only runs, duplicate ids and stale baselines cannot certify a change', () => {

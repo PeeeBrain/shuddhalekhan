@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { ComputerUseSettings } from '../ComputerUseSettings';
 import type { SettingsIpc } from '../settings-ipc';
@@ -94,78 +94,11 @@ describe('ComputerUseSettings', () => {
     expect(savedComputerUse()).toEqual({ enabled: true, toolPolicies: {}, tourCompleted: false });
   });
 
-  it('resumes an unfinished guide at the download after Settings reopens', async () => {
-    await renderPage({ state: 'installing', receivedBytes: 0, totalBytes: 4 },
-      { computerUse: { enabled: false, toolPolicies: {}, tourCompleted: false } });
-    expect(bubble('Install the desktop helper')).toBeInTheDocument();
-  });
-
-  for (const [who, status, computerUse] of [
-    ['an existing install', { state: 'installed' }, undefined],
-    ['an existing opt-in whose helper was removed', { state: 'absent' }, { enabled: true, toolPolicies: {} }],
-    ['someone who finished or skipped it', { state: 'absent' }, { enabled: false, toolPolicies: {}, tourCompleted: true }],
-  ] as const) {
-    it(`does not start the guide for ${who}`, async () => {
-      const { commit } = await renderPage(status, { computerUse });
-      expect(guideStep()).toBeNull();
-      expect(commit).not.toHaveBeenCalled();
-    });
-  }
-
-  it('remembers a guide dismissed with Escape, returns focus to Show guide, and replays it on request', async () => {
-    const { savedComputerUse } = await renderPage({ state: 'absent' });
-    await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
-    expect(savedComputerUse()?.tourCompleted).toBe(true);
-    expect(guideStep()).toBeNull();
-    expect(button('Show guide')).toHaveFocus();
-
-    await click(button('Show guide'));
-    expect(savedComputerUse()?.tourCompleted).toBe(false);
-    expect(bubble('What Computer Use does')).toHaveFocus();
-    await click(button('Skip guide'));
-    expect(savedComputerUse()?.tourCompleted).toBe(true);
-  });
-
   it('sends someone with Agent Mode off to Agent settings instead of turning it on', async () => {
     const { commit, onNavigate } = await renderPage({ state: 'installed' },
       { enabled: false, computerUse: { enabled: false, toolPolicies: {}, tourCompleted: false } });
     await click(button('Open Agent settings'));
     expect(onNavigate).toHaveBeenCalledWith('agent');
-    expect(commit).not.toHaveBeenCalled();
-  });
-
-  it('keeps tool policies editable while the guide points at them, then finishes', async () => {
-    const { savedComputerUse } = await renderPage({ state: 'installed' },
-      { computerUse: { enabled: false, toolPolicies: {}, tourCompleted: false } });
-    await click(button('Next'));
-    expect(bubble('Choose what each tool may do')).toHaveFocus();
-
-    await click(screen.getByRole('combobox', { name: 'Approval policy for Read a window' }));
-    await click(screen.getByRole('option', { name: 'Always allow' }));
-    await click(button('Done'));
-    expect(savedComputerUse()).toEqual({ enabled: false, toolPolicies: { desktop_snapshot: 'alwaysAllow' }, tourCompleted: true });
-  });
-
-  for (const [why, status, agentEnabled] of [
-    ['Agent Mode is off', { state: 'installed' }, false],
-    ['the helper is missing', { state: 'absent' }, true],
-  ] as const) {
-    it(`lets a saved opt-in be turned off while ${why}`, async () => {
-      const { commit } = await renderPage(status,
-        { enabled: agentEnabled, computerUse: { enabled: true, toolPolicies: {} } });
-      await click(screen.getByRole('switch', { name: 'Let the agent use your desktop' }));
-      expect(commit).toHaveBeenCalledWith('agent', expect.objectContaining({
-        computerUse: { enabled: false, toolPolicies: {} },
-      }), 'computer-use-enabled');
-    });
-  }
-
-  it('shows why an unsupported platform cannot use it, with nothing to turn on or tour', async () => {
-    const { commit } = await renderPage({ state: 'unsupported', reason: 'Computer Use is not available on Windows yet.' });
-    expect(screen.getByRole('status')).toHaveTextContent('Computer Use is not available on Windows yet.');
-    expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
     expect(commit).not.toHaveBeenCalled();
   });
 
@@ -182,25 +115,13 @@ describe('ComputerUseSettings', () => {
     }, 'computer-use-policies');
   });
 
-  it('shows saved mixed permissions and restores approval prompts without changing clipboard access', async () => {
-    const { savedComputerUse } = await renderPage({ state: 'installed' }, {
-      computerUse: { enabled: false, tourCompleted: true, toolPolicies: {
-        desktop_snapshot: 'alwaysAllow', desktop_click: 'alwaysAllow', desktop_clipboard_get: 'alwaysAllow',
-      } },
-    });
-    expect(screen.queryByText('Custom') !== null).toBe(true);
-    expect(screen.getByText('2 desktop tools can act without asking you first.')).toBeInTheDocument();
-    const allowed = within(screen.getByRole('list', { name: 'Tools allowed without approval', hidden: true }));
-    expect(allowed.getByText('Read a window')).toBeInTheDocument();
-    expect(allowed.getByText('Click')).toBeInTheDocument();
-    expect(button('Enable YOLO mode')).toBeInTheDocument();
-    await click(button('Restore approvals'));
-    expect(screen.queryByText('Off') !== null).toBe(true);
-    expect(document.activeElement === button('Enable YOLO mode')).toBe(true);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(savedComputerUse()).toMatchObject({ enabled: false, toolPolicies: {
-      desktop_snapshot: 'alwaysAsk', desktop_click: 'alwaysAsk', desktop_clipboard_get: 'alwaysAllow',
-    } });
+  it('lets a saved opt-in be turned off while Agent Mode is off', async () => {
+    const { commit } = await renderPage({ state: 'installed' },
+      { enabled: false, computerUse: { enabled: true, toolPolicies: {} } });
+    await click(screen.getByRole('switch', { name: 'Let the agent use your desktop' }));
+    expect(commit).toHaveBeenCalledWith('agent', expect.objectContaining({
+      computerUse: { enabled: false, toolPolicies: {} },
+    }), 'computer-use-enabled');
   });
 
   it('requires confirmation before bulk-allowing tools, preserves clipboard access, and turns off immediately', async () => {

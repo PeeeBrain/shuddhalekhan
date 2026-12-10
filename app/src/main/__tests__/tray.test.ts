@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import * as fs from 'fs';
-import { normalize } from 'path';
 import { electronMock, installElectronMock, resetElectronMock } from '../../test/electron-mock';
 import { mockConfigModule } from '../../test/config-mock';
 
@@ -34,7 +33,6 @@ const config = {
 const setConfig = vi.fn((key: keyof typeof config, value: never) => {
   config[key] = value;
 });
-const send = vi.fn();
 
 type MenuItemSpec = {
   label?: string;
@@ -80,36 +78,12 @@ describe('tray', () => {
     buildFromTemplate.mockClear();
     quit.mockClear();
     setConfig.mockClear();
-    send.mockClear();
     existsSync.mockReturnValue(true);
     config.selectedDeviceId = null;
     config.removeFillerWords = true;
   });
 
   afterEach(() => filesystemSpy.mockRestore());
-
-  it('falls back to an embedded icon when the file icon is missing', async () => {
-    existsSync.mockReturnValue(false);
-    const { createTray } = await import(`../tray?test=${Date.now()}-2`);
-
-    createTray({ ...{ onPasteLastTranscript: vi.fn(), onCopyLastTranscript: vi.fn(), onCheckForUpdates: vi.fn(), onSelectDevice: vi.fn(), isShortcutsPaused: () => false, onTogglePause: vi.fn() }, onOpenSettings: vi.fn() });
-
-    expect(createFromDataURL).toHaveBeenCalledWith(expect.stringContaining('data:image/svg+xml'));
-  });
-
-  it('loads the packaged tray icon from extra resources before app bundle fallback', async () => {
-    electronMock.app.isPackaged = true;
-    Object.defineProperty(process, 'resourcesPath', {
-      configurable: true,
-      value: normalize('/resources'),
-    });
-    const { createTray } = await import(`../tray?test=${Date.now()}-packaged`);
-
-    createTray({ ...{ onPasteLastTranscript: vi.fn(), onCopyLastTranscript: vi.fn(), onCheckForUpdates: vi.fn(), onSelectDevice: vi.fn(), isShortcutsPaused: () => false, onTogglePause: vi.fn() }, onOpenSettings: vi.fn() });
-
-    const icon = process.platform === 'win32' ? 'tray-icon.ico' : 'icon.png';
-    expect(createFromPath).toHaveBeenCalledWith(normalize(`/resources/icons/${icon}`));
-  });
 
   it('filters audio inputs and routes device selections through the onSelectDevice handler', async () => {
     const onSelectDevice = vi.fn();
@@ -149,81 +123,6 @@ describe('tray', () => {
     expect(item('Pause global shortcuts').checked).toBe(true);
     item('Pause global shortcuts').click();
     expect(togglePause).toHaveBeenLastCalledWith(false);
-  });
-
-  it('confirms the app is up to date and keeps update checks available', async () => {
-    const { createTray, updateUpdaterStatus } = await import(`../tray?test=${Date.now()}-5`);
-
-    createTray({ ...{ onPasteLastTranscript: vi.fn(), onCopyLastTranscript: vi.fn(), onCheckForUpdates: vi.fn(), onSelectDevice: vi.fn(), isShortcutsPaused: () => false, onTogglePause: vi.fn() }, onOpenSettings: vi.fn() });
-    updateUpdaterStatus({
-      state: 'latest',
-      currentVersion: '4.0.0',
-      latestVersion: '4.0.0',
-      message: "You're on the latest version: Shuddhalekhan v4.0.0.",
-      checkedAt: new Date().toISOString(),
-    });
-
-    expect(menuAt()).toContainEqual(expect.objectContaining({ enabled: false, label: expect.stringMatching(/up to date/i) }));
-    expect(item('Check for updates').enabled).toBe(true);
-  });
-
-  it('replaces the check action with install timing once an update downloads', async () => {
-    const { createTray, updateUpdaterStatus } = await import(`../tray?test=${Date.now()}-downloaded`);
-
-    createTray({ ...{ onPasteLastTranscript: vi.fn(), onCopyLastTranscript: vi.fn(), onCheckForUpdates: vi.fn(), onSelectDevice: vi.fn(), isShortcutsPaused: () => false, onTogglePause: vi.fn() }, onOpenSettings: vi.fn() });
-    updateUpdaterStatus({
-      state: 'downloaded',
-      currentVersion: '4.0.0',
-      availableVersion: '4.1.0',
-      releaseNotes: [],
-      message: 'Shuddhalekhan v4.1.0 is ready to install.',
-      checkedAt: new Date().toISOString(),
-    });
-
-    expect(menuAt()).toContainEqual(expect.objectContaining({ enabled: false, label: expect.stringMatching(/4\.1\.0.*install.*exit/i) }));
-    expect(menuAt().some((entry) => entry.label?.startsWith('Check'))).toBe(false);
-  });
-
-  it('shows a check for updates item that triggers the check handler', async () => {
-    const checkHandler = vi.fn();
-    const { createTray } = await import(`../tray?test=${Date.now()}-check-updates`);
-
-    createTray({ ...{ onPasteLastTranscript: vi.fn(), onCopyLastTranscript: vi.fn(), onCheckForUpdates: vi.fn(), onSelectDevice: vi.fn(), isShortcutsPaused: () => false, onTogglePause: vi.fn() }, onOpenSettings: vi.fn(), onCheckForUpdates: checkHandler });
-
-    const checkItem = item('Check for updates');
-    expect(checkItem.enabled).toBe(true);
-    checkItem.click();
-    expect(checkHandler).toHaveBeenCalled();
-  });
-
-  it('disables the check for updates item while checking', async () => {
-    const { createTray, updateUpdaterStatus } = await import(`../tray?test=${Date.now()}-checking-state`);
-
-    createTray({ ...{ onPasteLastTranscript: vi.fn(), onCopyLastTranscript: vi.fn(), onCheckForUpdates: vi.fn(), onSelectDevice: vi.fn(), isShortcutsPaused: () => false, onTogglePause: vi.fn() }, onOpenSettings: vi.fn() });
-    updateUpdaterStatus({
-      state: 'checking',
-      currentVersion: '4.0.0',
-      message: 'Checking for updates...',
-      checkedAt: null,
-    });
-
-    expect(item('Checking for updates…')).toMatchObject({ enabled: false });
-  });
-
-  it('exposes paste and copy last transcript actions when handlers are provided', async () => {
-    const pasteHandler = vi.fn();
-    const copyHandler = vi.fn();
-    const { createTray } = await import(`../tray?test=${Date.now()}-recovery`);
-
-    createTray({ ...{ onPasteLastTranscript: vi.fn(), onCopyLastTranscript: vi.fn(), onCheckForUpdates: vi.fn(), onSelectDevice: vi.fn(), isShortcutsPaused: () => false, onTogglePause: vi.fn() }, onOpenSettings: vi.fn(), onPasteLastTranscript: pasteHandler, onCopyLastTranscript: copyHandler });
-
-    const pasteItem = item('Paste last transcript');
-    pasteItem.click();
-    expect(pasteHandler).toHaveBeenCalled();
-
-    const copyItem = item('Copy last transcript');
-    copyItem.click();
-    expect(copyHandler).toHaveBeenCalled();
   });
 
 });

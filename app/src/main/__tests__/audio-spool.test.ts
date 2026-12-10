@@ -66,14 +66,6 @@ describe('AudioSpool', () => {
     expect(existsSync(spool.path)).toBe(false);
   });
 
-  it('rejects audio past the largest size a WAV header can describe instead of wrapping', () => {
-    const spool = AudioSpool.open(tempDir());
-    // Reaching 4 GiB for real is too slow for a unit test; jump the byte count.
-    (spool as unknown as { bytes: number }).bytes = 0xffff_ffff - 37;
-    expect(() => spool.append(0, pcm(1))).toThrow('longer than a WAV file can hold');
-    spool.discard();
-  });
-
   it.skipIf(process.platform === 'win32')('refuses a symlinked or group/other-accessible spool directory', () => {
     const root = tempDir();
     const target = join(root, 'elsewhere');

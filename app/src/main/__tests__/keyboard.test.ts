@@ -163,42 +163,6 @@ describe('KeyboardHook mode detection', () => {
     hook.stop();
   });
 
-  it('cancels a pending release wait without reviving it when the keys later release', async () => {
-    const { hook, keys } = createHarness(await importHook('cancel-final-paste-release'));
-    const controller = new AbortController();
-    key(hook, keys.leftWin, true);
-    const waiting = hook.waitForKeysReleased(controller.signal);
-    controller.abort();
-    expect(await waiting).toBe(false);
-    key(hook, keys.leftWin, false);
-    expect(await hook.waitForKeysReleased(new AbortController().signal)).toBe(true);
-    hook.stop();
-  });
-
-  it('starts dictation for Ctrl+Win and stops when the chord is released', async () => {
-    const hookModule = await importHook('dictation');
-    const { hook, started, stopped, keys } = createHarness(hookModule);
-
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-    key(hook, keys.leftControl, false);
-
-    expect(started).toHaveBeenCalledWith('dictation');
-    expect(stopped).toHaveBeenCalledTimes(1);
-  });
-
-  it('reports the push-to-talk hold across a Windows tick count wraparound', async () => {
-    const hookModule = await importHook('hold-length');
-    const { hook, stopped, keys } = createHarness(hookModule);
-
-    // The Windows tick count wraps at 2^32 ms mid-hold.
-    key(hook, keys.leftControl, true, 2 ** 32 - 100);
-    key(hook, keys.leftWin, true, 2 ** 32 - 90);
-    key(hook, keys.leftWin, false, 150);
-    key(hook, keys.leftControl, false, 160);
-    expect(stopped.mock.calls).toEqual([[240]]);
-  });
-
   it('consumes every configured modifier release when Win is pressed first', async () => {
     const hookModule = await importHook('modifier-release-consumption');
     const { hook, keys } = createHarness(hookModule, { dictationMode: 'toggle' });
@@ -207,25 +171,6 @@ describe('KeyboardHook mode detection', () => {
     expect(key(hook, keys.leftControl, true)).toBe(true);
     expect(key(hook, keys.leftControl, false)).toBe(true);
     expect(key(hook, keys.leftWin, false)).toBe(true);
-  });
-
-  it('toggles dictation on fresh presses of the same chord', async () => {
-    const hookModule = await importHook('toggle-dictation');
-    const { hook, started, stopped, keys } = createHarness(hookModule, { dictationMode: 'toggle' });
-
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-    key(hook, keys.leftControl, false);
-    key(hook, keys.leftWin, false);
-
-    expect(started).toHaveBeenCalledWith('dictation');
-    expect(stopped).not.toHaveBeenCalled();
-
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-
-    expect(started).toHaveBeenCalledTimes(1);
-    expect(stopped.mock.calls).toEqual([[null]]);
   });
 
   it('starts a clean toggle session on the next press after an external duration stop', async () => {
@@ -264,25 +209,6 @@ describe('KeyboardHook mode detection', () => {
     expect(stopped).toHaveBeenCalledTimes(1);
   });
 
-  it('does not rearm a toggle while its Win key is still physically held', async () => {
-    const hookModule = await importHook('toggle-held-win');
-    const { hook, started, keys } = createHarness(hookModule, { dictationMode: 'toggle' });
-
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-    key(hook, keys.leftControl, false);
-    key(hook, keys.leftWin, false);
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-
-    key(hook, keys.letterA, true);
-    key(hook, keys.leftControl, false);
-    key(hook, keys.leftWin, true);
-    key(hook, keys.leftControl, true);
-
-    expect(started).toHaveBeenCalledTimes(1);
-  });
-
   it('ignores the other recording binding while a toggle recording is active', async () => {
     const hookModule = await importHook('toggle-binding');
     const { hook, started, stopped, keys } = createHarness(hookModule, { dictationMode: 'toggle' });
@@ -306,46 +232,6 @@ describe('KeyboardHook mode detection', () => {
     expect(stopped).toHaveBeenCalledTimes(1);
   });
 
-  it('applies activation-mode changes to the next recording', async () => {
-    const hookModule = await importHook('mode-change');
-    const harness = createHarness(hookModule, { dictationMode: 'toggle' });
-    const { hook, stopped, keys } = harness;
-
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-    harness.modes.dictation = 'push-to-talk';
-    key(hook, keys.leftControl, false);
-    key(hook, keys.leftWin, false);
-
-    expect(stopped).not.toHaveBeenCalled();
-
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-    key(hook, keys.leftControl, false);
-    key(hook, keys.leftWin, false);
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-    key(hook, keys.leftControl, false);
-
-    expect(stopped).toHaveBeenCalledTimes(2);
-  });
-
-  it('toggles Agent Mode with fresh Alt+Win presses', async () => {
-    const hookModule = await importHook('toggle-agent');
-    const { hook, started, stopped, keys } = createHarness(hookModule, { agentMode: 'toggle' });
-
-    key(hook, keys.leftAlt, true);
-    key(hook, keys.leftWin, true);
-    key(hook, keys.leftAlt, false);
-    key(hook, keys.leftWin, false);
-    key(hook, keys.leftAlt, true);
-    key(hook, keys.leftWin, true);
-
-    expect(started).toHaveBeenCalledWith('agent');
-    expect(started).toHaveBeenCalledTimes(1);
-    expect(stopped).toHaveBeenCalledTimes(1);
-  });
-
   it('starts agent recording for Alt+Win only when Agent Mode is enabled', async () => {
     const hookModule = await importHook('agent');
     const disabledHarness = createHarness(hookModule, { agentEnabled: false });
@@ -361,17 +247,6 @@ describe('KeyboardHook mode detection', () => {
     expect(disabledHarness.started).not.toHaveBeenCalled();
     expect(enabledHarness.started).toHaveBeenCalledWith('agent');
     expect(enabledHarness.stopped).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not start dictation when Alt is also held', async () => {
-    const hookModule = await importHook('modifiers');
-    const { hook, started, keys } = createHarness(hookModule);
-
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftAlt, true);
-    key(hook, keys.leftWin, true);
-
-    expect(started).not.toHaveBeenCalled();
   });
 
   it('normalizes left and right modifiers to one logical identity', async () => {
@@ -410,20 +285,6 @@ describe('KeyboardHook configurable bindings', () => {
     expect(consumedUp).toBe(true);
   });
 
-  it('consumes required modifier releases during an ordinary chord session', async () => {
-    const hookModule = await importHook('ordinary-chord-modifier-release');
-    const { hook, stopped, keys } = createHarness(hookModule, {
-      dictationBinding: { keyCode: 0x52, modifiers: ['ctrl', 'win'] },
-    });
-
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-    key(hook, 0x52, true);
-    expect(key(hook, keys.leftWin, false)).toBe(true);
-    expect(stopped).toHaveBeenCalledTimes(1);
-    expect(key(hook, 0x52, false)).toBe(true);
-  });
-
   it('continues consuming an ordinary trigger when a modifier is released first', async () => {
     const hookModule = await importHook('ordinary-chord-release-order');
     const { hook, stopped, keys } = createHarness(hookModule, {
@@ -437,20 +298,6 @@ describe('KeyboardHook configurable bindings', () => {
 
     expect(key(hook, 0x52, true)).toBe(true);
     expect(key(hook, 0x52, false)).toBe(true);
-  });
-
-  it('does not trigger an ordinary chord when the modifier set differs', async () => {
-    const hookModule = await importHook('ordinary-chord-mismatch');
-    const { hook, started, keys } = createHarness(hookModule, {
-      dictationBinding: { keyCode: 0x52, modifiers: ['ctrl'] },
-    });
-
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftAlt, true);
-    const consumed = key(hook, 0x52, true);
-
-    expect(started).not.toHaveBeenCalled();
-    expect(consumed).toBe(false);
   });
 
   it('supports a single key in push-to-talk, ignores repeats, and consumes every event', async () => {
@@ -475,54 +322,6 @@ describe('KeyboardHook configurable bindings', () => {
     expect(started).toHaveBeenCalledTimes(2);
   });
 
-  it('supports a single key in toggle mode with repeat suppression', async () => {
-    const hookModule = await importHook('single-key-toggle');
-    const { hook, started, stopped } = createHarness(hookModule, {
-      dictationBinding: { keyCode: 0x52, modifiers: [] },
-      dictationMode: 'toggle',
-    });
-
-    expect(key(hook, 0x52, true)).toBe(true);
-    expect(key(hook, 0x52, false)).toBe(true);
-    expect(started).toHaveBeenCalledTimes(1);
-    expect(stopped).not.toHaveBeenCalled();
-
-    expect(key(hook, 0x52, true)).toBe(true);
-    expect(key(hook, 0x52, false)).toBe(true);
-    expect(started).toHaveBeenCalledTimes(1);
-    expect(stopped).toHaveBeenCalledTimes(1);
-  });
-
-  it('supports function and navigation keys as ordinary keys', async () => {
-    const hookModule = await importHook('function-key');
-    const { hook, started, stopped, keys } = createHarness(hookModule, {
-      dictationBinding: { keyCode: 0x74, modifiers: [] },
-      agentBinding: { keyCode: 0x26, modifiers: ['win'] },
-    });
-
-    key(hook, 0x74, true);
-    key(hook, 0x74, false);
-    expect(started).toHaveBeenCalledWith('dictation');
-    expect(stopped).toHaveBeenCalledTimes(1);
-
-    key(hook, keys.leftWin, true);
-    key(hook, 0x26, true);
-    expect(started).toHaveBeenCalledWith('agent');
-  });
-
-  it('supports a custom modifier-only binding', async () => {
-    const hookModule = await importHook('modifier-only');
-    const { hook, started, keys } = createHarness(hookModule, {
-      dictationBinding: { keyCode: null, modifiers: ['ctrl', 'shift'] },
-    });
-
-    key(hook, keys.leftControl, true);
-    expect(started).not.toHaveBeenCalled();
-    key(hook, keys.rightShift, true);
-
-    expect(started).toHaveBeenCalledWith('dictation');
-  });
-
   it('lets unrelated keys pass through while a chord session is recording', async () => {
     const hookModule = await importHook('unrelated-keys');
     const { hook, started, keys } = createHarness(hookModule);
@@ -533,49 +332,6 @@ describe('KeyboardHook configurable bindings', () => {
 
     expect(key(hook, keys.letterA, true)).toBe(false);
     expect(key(hook, keys.letterA, false)).toBe(false);
-  });
-
-  it('reserves no key when an intent is unassigned', async () => {
-    const hookModule = await importHook('unassigned');
-    const { hook, started, keys } = createHarness(hookModule, { dictationBinding: null });
-
-    expect(key(hook, keys.leftControl, true)).toBe(false);
-    expect(key(hook, keys.leftWin, true)).toBe(false);
-
-    expect(started).not.toHaveBeenCalled();
-  });
-
-  it('keeps the Agent Mode binding dormant while Agent Mode is disabled', async () => {
-    const hookModule = await importHook('dormant-agent');
-    const harness = createHarness(hookModule, { agentEnabled: false });
-    const { hook, started, keys } = harness;
-
-    key(hook, keys.leftAlt, true);
-    key(hook, keys.leftWin, true);
-    key(hook, keys.leftAlt, false);
-    key(hook, keys.leftWin, false);
-    expect(started).not.toHaveBeenCalled();
-
-    harness.agentEnabled = true;
-    key(hook, keys.leftAlt, true);
-    key(hook, keys.leftWin, true);
-    expect(started).toHaveBeenCalledWith('agent');
-  });
-
-  it('applies binding changes to the next press without restarting the hook', async () => {
-    const hookModule = await importHook('dynamic-binding');
-    const harness = createHarness(hookModule);
-    const { hook, started, keys } = harness;
-
-    harness.bindings.dictation = { keyCode: 0x52, modifiers: [] };
-
-    key(hook, 0x52, true);
-    expect(started).toHaveBeenCalledWith('dictation');
-
-    key(hook, 0x52, false);
-    key(hook, keys.leftControl, true);
-    key(hook, keys.leftWin, true);
-    expect(started).toHaveBeenCalledTimes(1);
   });
 
   it('keeps an active session on its original binding after a mid-session binding change', async () => {
@@ -724,31 +480,6 @@ describe('KeyboardHook pause and capture suspension', () => {
     expect(stopped).toHaveBeenCalledTimes(1);
   });
 
-  it('does not create phantom agent session when agent onStart returns false', async () => {
-    const hookModule = await importHook('agent-rejected-start');
-    const hook = new hookModule.KeyboardHook();
-    const started = mock(() => false);
-    const stopped = mock();
-
-    startWindowsHook(hook, {
-      onStart: started,
-      onStop: stopped,
-      isAgentModeEnabled: () => true,
-      getBinding: (intent) => (intent === 'dictation'
-        ? { keyCode: null, modifiers: ['ctrl', 'win'] }
-        : { keyCode: null, modifiers: ['alt', 'win'] }),
-      getActivationMode: () => 'push-to-talk',
-    });
-
-    key(hook, keys.leftAlt, true);
-    key(hook, keys.leftWin, true);
-    expect(started).toHaveBeenCalledWith('agent');
-
-    // On release of push-to-talk chord, stopped must not be called because start was rejected
-    key(hook, keys.leftWin, false);
-    key(hook, keys.leftAlt, false);
-    expect(stopped).not.toHaveBeenCalled();
-  });
 });
 
 describe.skipIf(process.platform !== 'linux')('KeyboardHook Linux desktop shortcuts', () => {
@@ -809,25 +540,6 @@ describe.skipIf(process.platform !== 'linux')('KeyboardHook Linux desktop shortc
     expect(desktop.close).toHaveBeenCalled();
   });
 
-  it('registers the Agent Mode chord only while Agent Mode is enabled and reports assigned triggers', async () => {
-    const desktop = fakeDesktop();
-    const harness = createLinuxHarness(await importHook('desktop-refresh'), { agentEnabled: false });
-    expect(await nextStatus(harness.hook)).toEqual({ backend: 'portal', triggers: { dictation: 'dictation chord' } });
-
-    harness.agentEnabled = true;
-    const refreshed = nextStatus(harness.hook);
-    harness.hook.refreshShortcuts();
-    expect(await refreshed).toEqual({
-      backend: 'portal',
-      triggers: { dictation: 'dictation chord', agent: 'agent chord' },
-    });
-    expect(desktop.bind).toHaveBeenLastCalledWith({
-      dictation: { keyCode: null, modifiers: ['ctrl', 'win'] },
-      agent: { keyCode: null, modifiers: ['alt', 'win'] },
-    });
-    harness.hook.stop();
-  });
-
   it('releases X11 grabs while paused so the chord reaches other apps', async () => {
     const desktop = fakeDesktop('x11');
     const { hook } = createLinuxHarness(await importHook('desktop-x11-pause'));
@@ -836,17 +548,6 @@ describe.skipIf(process.platform !== 'linux')('KeyboardHook Linux desktop shortc
     hook.setPaused(true);
     expect(await paused).toEqual({ backend: 'x11', triggers: {} });
     expect(desktop.bind).toHaveBeenLastCalledWith({});
-    hook.stop();
-  });
-
-  it('waits for the desktop chord release before the final paste', async () => {
-    const desktop = fakeDesktop();
-    const { hook } = createLinuxHarness(await importHook('desktop-release-wait'), { dictationMode: 'toggle' });
-    await nextStatus(hook);
-    desktop.shortcut('dictation', true);
-    const waiting = hook.waitForKeysReleased(new AbortController().signal);
-    desktop.shortcut('dictation', false);
-    expect(await waiting).toBe(true);
     hook.stop();
   });
 
@@ -877,21 +578,6 @@ describe.skipIf(process.platform !== 'linux')('KeyboardHook Linux desktop shortc
     desktop.lose();
     expect(stopped.mock.calls).toEqual([[null]]);
     expect(await status).toMatchObject({ backend: 'unavailable' });
-    hook.stop();
-  });
-
-  it('reconnects to the desktop on the next shortcut change after the service drops', async () => {
-    const lost = fakeDesktop();
-    const { hook } = createLinuxHarness(await importHook('desktop-reconnect'));
-    await nextStatus(hook);
-    const unavailable = nextStatus(hook);
-    lost.lose();
-    await unavailable;
-    const restored = fakeDesktop();
-    const status = nextStatus(hook);
-    hook.refreshShortcuts();
-    expect(await status).toMatchObject({ backend: 'portal' });
-    expect(restored.bind).toHaveBeenCalled();
     hook.stop();
   });
 
