@@ -8,11 +8,11 @@ import { findChrome } from '../../main/browser-use';
 import { createBrowserUseRun } from '../browser-use';
 
 // Sites (Skyscanner, IndiGo) block the agent browser, and the user's own CAPTCHA attempt after taking over, when it
-// announces itself as automated or headless. Spawns real Chrome: set SHUDDHALEKHAN_AGENT_BROWSER to the helper binary.
+// announces itself as automated or headless, or claims Chrome without Chrome's client hints. Spawns real Chrome: set SHUDDHALEKHAN_AGENT_BROWSER to the helper binary.
 const executable = process.env.SHUDDHALEKHAN_AGENT_BROWSER;
 describe.skipIf(!executable)('agent browser on a live Chrome', () => {
   it('does not tell sites it is automated or headless', async () => {
-    const server = createServer((request, response) => response.end(`<p id="ua">${request.headers['user-agent']}</p>`));
+    const server = createServer((request, response) => response.end(`<p id="ua">${request.headers['user-agent']}</p><p id="hints">${request.headers['sec-ch-ua']}</p>`));
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
     const profileDirectory = mkdtempSync(join(tmpdir(), 'sl-ab-test-'));
@@ -23,9 +23,10 @@ describe.skipIf(!executable)('agent browser on a live Chrome', () => {
     const call = (name: string, input: unknown) => run.tools[`native-browser__${name}`]!.execute!(input, { abortSignal: undefined } as never) as Promise<string>;
     try {
       await call('browser_open', { url: `http://127.0.0.1:${port}/` });
-      const seen = await call('browser_eval', { script: 'JSON.stringify({ header: document.getElementById("ua").textContent, ua: navigator.userAgent, webdriver: navigator.webdriver })' });
-      const { header, ua, webdriver } = JSON.parse(JSON.parse(seen));
+      const seen = await call('browser_eval', { script: 'JSON.stringify({ header: document.getElementById("ua").textContent, hints: document.getElementById("hints").textContent, ua: navigator.userAgent, webdriver: navigator.webdriver })' });
+      const { header, hints, ua, webdriver } = JSON.parse(JSON.parse(seen));
       for (const agent of [header, ua]) expect(agent).toMatch(/ Chrome\/\d+\.0\.0\.0 /);
+      expect(hints).toContain('Google Chrome');
       expect(webdriver).toBe(false);
     } finally {
       await run.close();

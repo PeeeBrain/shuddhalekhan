@@ -179,7 +179,6 @@ export function createBrowserUseRun(options: {
     };
     // Sites block a browser that says it is automated (navigator.webdriver) or headless (HeadlessChrome in its user agent),
     // even while the user solves their CAPTCHA after taking over. The agent's actions still come from this app.
-    env.AGENT_BROWSER_ARGS = '--disable-blink-features=AutomationControlled';
     // Windows Chrome keeps each version in a folder beside chrome.exe; an old one would open a window on `--version`.
     // A staged update (new_chrome.exe) adds the next version's folder while chrome.exe still runs the older one.
     const folder = dirname(chromeExecutable);
@@ -189,11 +188,15 @@ export function createBrowserUseRun(options: {
       ? (existsSync(join(folder, 'new_chrome.exe')) ? majors[0] : majors.at(-1))
       : await promisify(execFile)(chromeExecutable, ['--version'], { timeout: 5000 })
         .then(({ stdout }) => /\b(\d+)\.\d+\.\d+/.exec(stdout)?.[1], () => undefined);
+    let agent: string | undefined;
     if (major) {
       // Chrome's own reduced user agent: the same on every Windows, and on every Linux.
       const platform = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64';
-      env.AGENT_BROWSER_USER_AGENT = `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+      agent = `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
     }
+    // Chrome's own switch, not AGENT_BROWSER_USER_AGENT: that override drops the sec-ch-ua headers every real Chrome
+    // sends, which bot checks catch. Newline-separated, as the user agent has commas.
+    env.AGENT_BROWSER_ARGS = ['--disable-blink-features=AutomationControlled', ...(agent ? [`--user-agent=${agent}`] : [])].join('\n');
     for (const name of sessionVariables) {
       const entry = process.env[name];
       if (entry !== undefined) env[name] = entry;
