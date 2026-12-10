@@ -1,7 +1,9 @@
 import { COMPUTER_USE_SOURCE_ID, COMPUTER_USE_TOOLS, computerUseToolPolicy } from '../shared/computer-use';
 import { createComputerUseRun } from './computer-use';
+import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
+import { createBrowserUseRun } from './browser-use';
 import { APPROVAL_TIMEOUT_MESSAGE } from '@shuddhalekhan/shared/agent-prompt';
-import { humanizeName } from '@shuddhalekhan/shared/mcp';
+import { humanizeName, modelToolName } from '@shuddhalekhan/shared/mcp';
 import { createInterface } from 'readline';
 import { randomUUID } from 'crypto';
 import { logSidecar, parseElectronMessage, writeJsonLine } from './protocol';
@@ -10,7 +12,7 @@ import { testAgentProvider } from './provider-test';
 import { failedProviderTest } from '../shared/agent-provider';
 import type { ModelMessage } from 'ai';
 import type { AppConfig } from '../types/ipc';
-import type { ApprovalDecisionMessage } from './protocol';
+import type { ApprovalDecisionMessage, ConfigUpdateMessage } from './protocol';
 import type { ToolApprovalDecision, ToolApprovalRequest } from './runtime';
 import { AgentAuditStore } from './audit';
 import { McpRegistry } from './mcp-registry';
@@ -27,6 +29,125 @@ let config: AppConfig | null = null;
 let agentApiKey: string | undefined;
 let computerUseExecutable: string | undefined;
 const computerUseRuns = new Set<ReturnType<typeof createComputerUseRun>>();
+let browserUse: ConfigUpdateMessage['browserUse'];
+
+/**
+ * The agent browser lives as long as its answer: a reply continues on the same page, with the sites already allowed.
+ * It closes when the answer is dismissed, a new command (not a reply) starts, a run is cancelled, Browser Use is turned
+ * off or removed, or it sits idle.
+ */
+type BrowserSession = {
+  run: ReturnType<typeof createBrowserUseRun>;
+  controller: AbortController;
+  /** The browser paths it was opened with; other paths mean another session. */
+  key: string;
+  /** The command using it now; null between commands. */
+  owner: AgentExecution | null;
+  /** The user has it, in a visible Chrome window; it never idles out from under them. */
+  driving: boolean;
+  idle?: ReturnType<typeof setTimeout>;
+};
+const BROWSER_IDLE_MS = 5 * 60_000;
+let browserSession: BrowserSession | null = null;
+/** The last session's close: Chrome holds the profile until it settles, so nothing opens or deletes it before. */
+let browserClosing = Promise.resolve();
+
+/** The helper's daemon is not in this process group: a close that fails can only be logged; its idle timeout ends Chrome. */
+function closeBrowserSession(): Promise<void> {
+  const session = browserSession;
+  if (!session) return browserClosing;
+  browserSession = null;
+  clearTimeout(session.idle);
+  session.controller.abort();
+  browserClosing = session.run.close().catch((error: unknown) => logSidecar('Browser Use did not close cleanly', error))
+    .then(() => { if (!browserSession) writeJsonLine({ type: 'browser:closed' }); });
+  return browserClosing;
+}
+
+function idleBrowserSession(session: BrowserSession): void {
+  clearTimeout(session.idle);
+  if (session.driving) return;
+  session.idle = setTimeout(() => {
+    if (browserSession === session && !session.owner) void closeBrowserSession();
+  }, BROWSER_IDLE_MS);
+  session.idle.unref();
+}
+
+function openBrowserSession(paths: NonNullable<ConfigUpdateMessage['browserUse']>): BrowserSession {
+  const controller = new AbortController();
+  const key = JSON.stringify(paths);
+  const session: BrowserSession = { controller, key, owner: null, driving: false, run: null! };
+  session.run = createBrowserUseRun({
+    ...paths,
+    signal: controller.signal,
+    approveSite: (site, name, input, signal) => {
+      const owner = session.owner;
+      if (!owner) return Promise.resolve({ approved: false, message: 'Rejected: no Agent command is running.' });
+      return requestToolApproval(owner, {
+        serverId: BROWSER_USE_SOURCE_ID, toolName: name, modelToolName: modelToolName(BROWSER_USE_SOURCE_ID, name), arguments: input, site,
+      }, signal);
+    },
+    onLive: port => { if (browserSession === session) writeJsonLine({ type: 'browser:live', port }); },
+    onToolStarted: name => {
+      const run = session.owner;
+      if (!run) return;
+      // Page content is as private as window content: the audit log and replies treat it the same.
+      run.audit.markComputerUseExecuted();
+      reportTool(run, BROWSER_USE_SOURCE_ID, name);
+    },
+    onToolFinished: metadata => {
+      session.owner?.audit.record('browser_use_tool_execute', metadata);
+      if (session.run.closed && browserSession === session) void closeBrowserSession();
+    },
+  });
+  browserSession = session;
+  return session;
+}
+
+const TAKE_OVER_ANSWER = 'You took over the agent browser, so I stopped here. Reply when you want me to continue.';
+
+/** Shows the browser for the user to drive, or hides it again on the same page for the agent. */
+function showBrowser(session: BrowserSession, headed: boolean): void {
+  void session.run.show(headed).catch((error: unknown) => {
+    logSidecar('The agent browser did not relaunch', error);
+    // Nothing is left to drive; closing clears the live view and the card's "open in a Chrome window".
+    if (browserSession === session) void closeBrowserSession();
+  });
+}
+
+function handBackBrowser(session: BrowserSession): void {
+  if (!session.driving) return;
+  session.driving = false;
+  showBrowser(session, false);
+}
+
+/** The user drives the browser in a visible window: the running command ends as an answer they can reply to. */
+function takeOverBrowser(): void {
+  const session = browserSession;
+  if (!session || session.driving) return;
+  session.driving = true;
+  clearTimeout(session.idle);
+  showBrowser(session, true);
+  const run = session.owner;
+  if (!run || !ownsExecution(run)) return;
+  run.phase = 'completed';
+  run.takenOver = true;
+  auditStore.record(run.agentRunId, 'run_interrupted', { reason: 'The user took over the agent browser.' });
+  rejectPendingApproval(run, 'The user took over the browser.');
+  run.controller.abort();
+  lastConversation = {
+    agentRunId: run.agentRunId, provider: run.provider, usedComputerUse: true,
+    messages: [...run.history, { role: 'user', content: run.transcript }, { role: 'assistant', content: TAKE_OVER_ANSWER }],
+  };
+  writeJsonLine({ type: 'agent:completed', agentRunId: run.agentRunId, response: TAKE_OVER_ANSWER, toolSummary: [], steps: [] });
+}
+
+function reportTool(run: AgentExecution, serverId: string, name: string): void {
+  if (!ownsExecution(run)) return;
+  const status = `Using ${humanizeName(name)}`;
+  run.audit.record('status', { status, tool: `${serverId}.${name}` });
+  writeJsonLine({ type: 'agent:status', agentRunId: run.agentRunId, status });
+}
 
 async function closeComputerUseRuns(runs = [...computerUseRuns]): Promise<void> {
   await Promise.all(runs.map(run => run.close().then(() => computerUseRuns.delete(run)))).catch((error: unknown) => {
@@ -43,6 +164,12 @@ type AgentExecution = {
   phase: 'running' | 'completed' | 'failed' | 'cancelled';
   /** This execution's helper session; once closed, its calls are refused without asking. */
   native?: { readonly closed: boolean } | null;
+  browser?: { readonly closed: boolean } | null;
+  /** What a take-over needs to leave a conversation the user can reply to. */
+  transcript: string;
+  history: ModelMessage[];
+  provider: string;
+  takenOver?: boolean;
 };
 // The audit run id survives replies; this object identifies just one execution.
 let execution: AgentExecution | null = null;
@@ -155,14 +282,26 @@ function handleLine(line: string): void {
       if (!message.config.agent.enabled) lastConversation = null;
       const previousExecutable = computerUseExecutable;
       const previousComputerUse = config?.agent.computerUse;
+      const previousBrowserUse = JSON.stringify(browserUse);
       config = message.config;
       computerUseExecutable = config.agent.enabled && config.agent.computerUse?.enabled
         ? message.computerUseExecutable : undefined;
+      browserUse = config.agent.enabled && config.agent.browserUse?.enabled ? message.browserUse : undefined;
+      const browserChanged = JSON.stringify(browserUse) !== previousBrowserUse;
+      if (browserChanged && pendingApproval?.serverId === BROWSER_USE_SOURCE_ID) {
+        rejectPendingApproval(pendingApproval.execution, 'Browser Use is unavailable for this run.');
+      }
+      if (browserChanged && execution?.phase === 'running' && execution.browser?.closed === false && !pendingApproval) {
+        const status = 'Browser Use stopped for this command because its settings changed.';
+        execution.audit.record('status', { status });
+        writeJsonLine({ type: 'agent:status', agentRunId: execution.agentRunId, status });
+      }
+      if (browserChanged) void closeBrowserSession();
       // An action already running without asking must stop once it would have to ask.
       const lostAlwaysAllow = COMPUTER_USE_TOOLS.some(({ name }) =>
         computerUseToolPolicy(previousComputerUse, name) === 'alwaysAllow'
         && computerUseToolPolicy(message.config.agent.computerUse, name) !== 'alwaysAllow');
-      if (computerUseExecutable !== previousExecutable || lostAlwaysAllow || message.computerUseCloseRequestId) {
+      if (computerUseExecutable !== previousExecutable || lostAlwaysAllow) {
         if (pendingApproval?.serverId === COMPUTER_USE_SOURCE_ID) {
           rejectPendingApproval(pendingApproval.execution, 'Computer Use is unavailable for this run.');
         }
@@ -172,10 +311,13 @@ function handleLine(line: string): void {
           execution.audit.record('status', { status });
           writeJsonLine({ type: 'agent:status', agentRunId: execution.agentRunId, status });
         }
-        const requestId = message.computerUseCloseRequestId;
-        void closeComputerUseRuns().then(() => {
-          if (requestId) writeJsonLine({ type: 'computer-use:closed', requestId });
-        });
+        void closeComputerUseRuns();
+      }
+      // Removing a helper turns its feature off in this same update: wait until whatever is off has stopped.
+      const requestId = message.nativeCloseRequestId;
+      if (requestId) {
+        void Promise.all([!computerUseExecutable && closeComputerUseRuns(), !browserUse && closeBrowserSession()])
+          .then(() => writeJsonLine({ type: 'native:closed', requestId }));
       }
       agentApiKey = message.agentApiKey;
       logSidecar('received config update');
@@ -194,6 +336,18 @@ function handleLine(line: string): void {
       break;
     case 'agent:cancel':
       handleAgentCancel(message.agentRunId);
+      break;
+    case 'browser:take-over':
+      takeOverBrowser();
+      break;
+    case 'browser:hand-back':
+      if (!browserSession) break;
+      handBackBrowser(browserSession);
+      if (!browserSession.owner) idleBrowserSession(browserSession);
+      break;
+    case 'browser:close':
+      // A finished command may still be cleaning up; only a running one keeps its browser.
+      if (browserSession?.owner?.phase !== 'running') void closeBrowserSession();
       break;
     case 'approval:decision':
       handleApprovalDecision(message);
@@ -222,14 +376,16 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
   if (previous?.phase === 'running') {
     previous.phase = 'cancelled';
     auditStore.record(previous.agentRunId, 'run_interrupted');
-    previous.controller.abort();
+    // Answered before the abort, which would otherwise expire a pending site approval instead.
     rejectPendingApproval(previous, 'Agent run was interrupted.');
+    previous.controller.abort();
     writeJsonLine({ type: 'agent:cancelled', agentRunId: previous.agentRunId });
   }
 
   const run: AgentExecution = {
     agentRunId, controller: new AbortController(), phase: 'running',
     audit: auditStore.forExecution(agentRunId, previousConversation?.usedComputerUse),
+    transcript, history: previousConversation?.messages ?? [], provider,
   };
   execution = run;
   const runController = run.controller;
@@ -237,6 +393,7 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
   const currentConfig = config;
   const currentAgentApiKey = agentApiKey;
   const nativeExecutable = computerUseExecutable;
+  const browserPaths = browserUse;
   if (!currentConfig) {
     writeJsonLine({ type: 'agent:failed', agentRunId, error: 'No config available' });
     run.phase = 'failed';
@@ -246,6 +403,22 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
   try {
     await configUpdateQueue;
     if (!ownsExecution(run) || runController.signal.aborted) return;
+    // A reply continues in the answer's browser; anything else starts from a fresh one (Chrome opens a profile once).
+    const browserKey = browserPaths && JSON.stringify(browserPaths) === JSON.stringify(browserUse) ? JSON.stringify(browserPaths) : null;
+    if (browserSession && !(previousConversation && browserSession.key === browserKey && !browserSession.run.closed)) void closeBrowserSession();
+    await browserClosing;
+    if (!ownsExecution(run) || runController.signal.aborted) return;
+    // Claimed before waiting on MCP servers, so a take-over meanwhile ends this run like any other.
+    // Browser Use may have been turned off or removed while the old browser closed.
+    if (browserPaths && browserKey && browserKey === JSON.stringify(browserUse)) {
+      const session = browserSession ?? openBrowserSession(browserPaths);
+      session.owner = run;
+      // A reply hands back; its first browser call queues behind the hidden relaunch.
+      handBackBrowser(session);
+      clearTimeout(session.idle);
+    }
+    const browser = browserSession?.owner === run ? browserSession.run : null;
+    run.browser = browser;
     const availability = await mcpRegistry.settle(5000);
     if (!ownsExecution(run) || runController.signal.aborted) return;
     if (availability.connected < availability.enabled) {
@@ -256,16 +429,9 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
     // A replacement command must not open its native client while the
     // previous command's cancellation is still stopping a desktop action.
     if (nativeExecutable && computerUseRuns.size > 0) await closeComputerUseRuns();
-    if (!ownsExecution(run) || runController.signal.aborted) return;
 
-    const reportTool = (serverId: string, name: string) => {
-      if (!ownsExecution(run)) return;
-      const status = `Using ${humanizeName(name)}`;
-      run.audit.record('status', { status, tool: `${serverId}.${name}` });
-      writeJsonLine({ type: 'agent:status', agentRunId, status });
-    };
     const toolSnapshot = mcpRegistry.createRunSnapshot(
-      run.audit.record, tool => reportTool(tool.serverId, tool.toolName)
+      run.audit.record, tool => reportTool(run, tool.serverId, tool.toolName)
     );
     const native = nativeExecutable && nativeExecutable === computerUseExecutable ? createComputerUseRun({
       executable: nativeExecutable,
@@ -273,7 +439,7 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
       getConfig: () => computerUseExecutable === nativeExecutable ? config?.agent.computerUse : undefined,
       onToolStarted: name => {
         run.audit.markComputerUseExecuted();
-        reportTool(COMPUTER_USE_SOURCE_ID, name);
+        reportTool(run, COMPUTER_USE_SOURCE_ID, name);
       },
       onToolFinished: metadata => {
         run.audit.record('computer_use_tool_execute', metadata);
@@ -287,7 +453,7 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
     try {
       let finalAnswer = '';
       const messages = await runAgent(agentRunId, transcript, currentConfig, {
-        ...toolSnapshot.tools, ...native?.tools,
+        ...toolSnapshot.tools, ...native?.tools, ...browser?.tools,
       }, runController.signal, {
         onStatus: (status) => {
           if (!ownsExecution(run)) return;
@@ -326,7 +492,7 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
         },
       }, currentAgentApiKey, context, previousConversation?.messages);
       // A newer run may have started while this one finished; only the latest answer can be replied to.
-      if (messages && execution === run && run.phase === 'completed' && config?.agent.enabled) {
+      if (messages && execution === run && run.phase === 'completed' && !run.takenOver && config?.agent.enabled) {
         const usedComputerUse = run.audit.usedComputerUse || previousConversation?.usedComputerUse === true;
         lastConversation = {
           agentRunId, provider, usedComputerUse,
@@ -350,6 +516,13 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
       error: err instanceof Error ? err.message : String(err),
     });
     run.phase = 'failed';
+  } finally {
+    // An answered command's browser waits for a reply, a dismissal or its idle timeout; any other has no reply to wait for.
+    if (browserSession?.owner === run) {
+      browserSession.owner = null;
+      if (run.phase === 'completed') idleBrowserSession(browserSession);
+      else void closeBrowserSession();
+    }
   }
 }
 
@@ -358,8 +531,9 @@ function handleAgentCancel(agentRunId: string): void {
   if (run?.agentRunId === agentRunId && ownsExecution(run)) {
     run.phase = 'cancelled';
     auditStore.record(agentRunId, 'run_interrupted');
-    run.controller.abort();
     rejectPendingApproval(run, 'Agent run was interrupted.');
+    run.controller.abort();
+    if (browserSession?.owner === run) void closeBrowserSession();
   }
   writeJsonLine({
     type: 'agent:cancelled',
@@ -367,7 +541,8 @@ function handleAgentCancel(agentRunId: string): void {
   });
 }
 
-async function requestToolApproval(run: AgentExecution, request: ToolApprovalRequest): Promise<ToolApprovalDecision> {
+/** `signal` is the call's own: the loop's tool timeout can end it first, and the card must not outlive it. */
+async function requestToolApproval(run: AgentExecution, request: ToolApprovalRequest, signal?: AbortSignal): Promise<ToolApprovalDecision> {
   const { agentRunId } = run;
   const previousQueue = approvalQueue;
   let releaseQueue: () => void = () => undefined;
@@ -377,6 +552,10 @@ async function requestToolApproval(run: AgentExecution, request: ToolApprovalReq
 
   await previousQueue;
 
+  if (signal?.aborted) {
+    releaseQueue();
+    return { approved: false, message: APPROVAL_TIMEOUT_MESSAGE };
+  }
   if (!ownsExecution(run)) {
     releaseQueue();
     return { approved: false, message: 'Rejected: agent run is no longer active.' };
@@ -385,6 +564,10 @@ async function requestToolApproval(run: AgentExecution, request: ToolApprovalReq
   if (request.serverId === COMPUTER_USE_SOURCE_ID && (!computerUseExecutable || run.native?.closed !== false)) {
     releaseQueue();
     return { approved: false, message: 'Computer Use is unavailable for this run.' };
+  }
+  if (request.serverId === BROWSER_USE_SOURCE_ID && (!browserUse || run.browser?.closed !== false)) {
+    releaseQueue();
+    return { approved: false, message: 'Browser Use is unavailable for this run.' };
   }
 
   return new Promise<ToolApprovalDecision>((resolve) => {
@@ -395,22 +578,26 @@ async function requestToolApproval(run: AgentExecution, request: ToolApprovalReq
         clearTimeout(pendingApproval.timeout);
         pendingApproval = null;
       }
+      signal?.removeEventListener('abort', expire);
       releaseQueue();
       run.audit.record('approval_decision', {
         approvalId,
         serverId: request.serverId,
         toolName: request.toolName,
         modelToolName: request.modelToolName,
+        ...(request.site ? { site: request.site } : {}),
         approved: decision.approved,
         message: decision.approved ? undefined : decision.message,
       });
       resolve(decision);
     };
 
-    const timeout = setTimeout(() => {
+    const expire = () => {
       writeJsonLine({ type: 'agent:status', agentRunId, status: 'Tool approval expired.' });
       finish({ approved: false, message: APPROVAL_TIMEOUT_MESSAGE });
-    }, APPROVAL_TIMEOUT_MS);
+    };
+    const timeout = setTimeout(expire, APPROVAL_TIMEOUT_MS);
+    signal?.addEventListener('abort', expire, { once: true });
 
     pendingApproval = {
       execution: run,
@@ -427,6 +614,7 @@ async function requestToolApproval(run: AgentExecution, request: ToolApprovalReq
       modelToolName: request.modelToolName,
       arguments: request.arguments,
       expiresAt,
+      ...(request.site ? { site: request.site } : {}),
     });
 
     writeJsonLine({
@@ -438,6 +626,7 @@ async function requestToolApproval(run: AgentExecution, request: ToolApprovalReq
       modelToolName: request.modelToolName,
       arguments: request.arguments,
       expiresAt,
+      ...(request.site ? { site: request.site } : {}),
     });
   });
 }
@@ -473,8 +662,8 @@ async function shutdown(): Promise<void> {
   providerTest?.controller.abort();
   const run = execution;
   if (run && ownsExecution(run)) {
-    run.controller.abort();
     rejectPendingApproval(run, 'Agent Mode stopped before you answered.');
+    run.controller.abort();
   }
   await configUpdateQueue.catch(() => undefined);
   // The aborted run records its own interruption; a tool that ignores the abort must not hold MCP cleanup hostage.
@@ -484,7 +673,7 @@ async function shutdown(): Promise<void> {
     new Promise<false>((resolve) => setTimeout(resolve, RUN_SETTLE_TIMEOUT_MS, false).unref()),
   ]);
   if (!settled && runningId) auditStore.record(runningId, 'run_interrupted', { reason: 'Agent Mode stopped before the run finished.' });
-  await Promise.all([mcpRegistry.close(), closeComputerUseRuns()]);
+  await Promise.all([mcpRegistry.close(), closeComputerUseRuns(), closeBrowserSession()]);
   auditStore.close();
 }
 

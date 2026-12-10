@@ -1,6 +1,7 @@
 import { createElement, type ComponentType } from 'react';
-import { BookOpen, Bot, Brain, FileText, History, House, Info, Keyboard, MousePointerClick, Plug, Puzzle, ScrollText } from 'lucide-react';
+import { BookOpen, Bot, Brain, FileText, Globe, History, House, Info, Keyboard, MousePointerClick, Plug, Puzzle, ScrollText } from 'lucide-react';
 import { ComputerUseSettings } from './ComputerUseSettings';
+import { BrowserUseSettings } from './BrowserUseSettings';
 import { HomeSettings } from './HomeSettings';
 import { TranscriptionSettings } from './TranscriptionSettings';
 import { ShortcutsSettings } from './ShortcutsSettings';
@@ -49,6 +50,7 @@ export const SETTINGS_NAV_GROUPS = [
       // Folded while Agent Mode is off; they stay configurable, and nothing about them is deleted.
       { id: 'mcp', label: 'MCP Servers', icon: Plug, component: McpPage, folded: true },
       { id: 'computer-use', label: 'Computer Use', icon: MousePointerClick, component: ComputerUseSettings, folded: true },
+      { id: 'browser-use', label: 'Browser Use', icon: Globe, component: BrowserUseSettings, folded: true },
       { id: 'plugins', label: 'Plugins', icon: Puzzle, component: PluginsSettings, folded: true },
       { id: 'skills', label: 'Skills', icon: BookOpen, component: SkillsSettings, folded: true },
       { id: 'memory', label: 'Memory', icon: Brain, component: MemorySettings, folded: true },

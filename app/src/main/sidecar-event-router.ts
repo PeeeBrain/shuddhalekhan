@@ -3,6 +3,7 @@ import type { SidecarEvent } from '../agent/protocol';
 import type { McpServerRuntimeStatus, McpStatusSnapshot } from '../types/ipc';
 import type { AgentPresenter } from './agent-presentation';
 import { COMPUTER_USE_SOURCE_ID } from '../shared/computer-use';
+import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
 
 interface SidecarEventRouterDeps {
   getSettingsWindow: () => BrowserWindow | null;
@@ -14,6 +15,8 @@ interface SidecarEventRouterDeps {
   recordMcpStatus: (status: McpServerRuntimeStatus) => McpStatusSnapshot;
   onAgentTerminal?: (agentRunId: string) => void;
   onMemoryEvent?: (event: Extract<SidecarEvent, { type: 'memory:propose' | 'memory:status' }>) => void;
+  /** The agent browser opened (its stream port) or closed (null); it is not tied to one run. */
+  onBrowser?: (port: number | null) => void;
 }
 
 type SidecarEventHandler<T extends SidecarEvent['type']> = (event: Extract<SidecarEvent, { type: T }>) => void;
@@ -34,6 +37,8 @@ export function createSidecarEventRouter(deps: SidecarEventRouterDeps): SidecarE
   const handlers: SidecarEventHandlers = {
     'memory:propose': event => deps.onMemoryEvent?.(event),
     'memory:status': event => deps.onMemoryEvent?.(event),
+    'browser:live': event => deps.onBrowser?.(event.port),
+    'browser:closed': () => deps.onBrowser?.(null),
     'sidecar:ready': () => {
       console.log('Agent sidecar ready');
     },
@@ -68,6 +73,7 @@ export function createSidecarEventRouter(deps: SidecarEventRouterDeps): SidecarE
       // decide whether an explicit status precedes the approval card.
       const mcpServers = deps.getConfig().agent.mcpServers;
       const serverDisplayName = event.serverId === COMPUTER_USE_SOURCE_ID ? 'Computer Use'
+        : event.serverId === BROWSER_USE_SOURCE_ID ? 'Browser Use'
         : mcpServers.find((s) => s.id === event.serverId)?.displayName;
       deps.presenter.approval({
         agentRunId: event.agentRunId,
@@ -78,6 +84,7 @@ export function createSidecarEventRouter(deps: SidecarEventRouterDeps): SidecarE
         modelToolName: event.modelToolName,
         arguments: event.arguments,
         expiresAt: event.expiresAt,
+        ...(event.site ? { site: event.site } : {}),
       });
     }),
     'agent:completed': whenActive((event) => {

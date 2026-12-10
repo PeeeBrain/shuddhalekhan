@@ -1,5 +1,8 @@
 import { createComputerUseInstaller } from './computer-use';
 import { COMPUTER_USE_SOURCE_ID, COMPUTER_USE_TOOLS, computerUseToolPolicy } from '../shared/computer-use';
+import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
+import { createBrowserUseInstaller, findChrome } from './browser-use';
+import { BrowserLiveView } from './browser-live-view';
 import { handle } from './typed-ipc';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
@@ -10,6 +13,7 @@ import { createTray, getAudioDevices, updateAudioDevices, updateTrayMenu, update
 import {
   getConfig,
   disableComputerUse,
+  disableBrowserUse,
   getChatGptHostId,
   setChatGptHostId,
   getChatGptClientId,
@@ -156,6 +160,7 @@ function resetMcpStatusSnapshot(): void {
 // A runtime-generation boundary invalidates every live server status.
 function notifyAgentRuntimeStopped(message: string): void {
   resetMcpStatusSnapshot();
+  showBrowser(null);
   // One persistent failure card for unexpected loss; replacement,
   // disablement, and shutdown never reach this path.
   runtimeShell.showAgentFailed(activeAgentRun?.id ?? null, message);
@@ -175,12 +180,34 @@ const sidecarEventRouter = createSidecarEventRouter({
   onAgentTerminal: (agentRunId) => {
     if (activeAgentRun?.id === agentRunId) activeAgentRun = null;
   },
+  onBrowser: port => showBrowser(port),
 });
+const browserLiveView = new BrowserLiveView(frame => runtimeShell.sendBrowserFrame(frame));
+/** The sidecar's agent browser opened (its stream port) or closed (null), including with the sidecar itself. */
+function showBrowser(port: number | null): void {
+  if (port === null) browserLiveView.close();
+  else browserLiveView.connect(port);
+  runtimeShell.setBrowserLive(port !== null);
+}
+function handBackBrowser(): void {
+  if (!runtimeShell.isBrowserDriving()) return;
+  runtimeShell.setBrowserDriving(false);
+  agentSidecar.sendBrowser('browser:hand-back');
+}
 const computerUse = createComputerUseInstaller(getPersistentStoreDirectory(), status => {
   getSettingsWindow()?.webContents.send('computer-use:status-changed', status);
 });
+const browserUse = createBrowserUseInstaller(getPersistentStoreDirectory(), status => {
+  getSettingsWindow()?.webContents.send('browser-use:status-changed', { ...status, chrome: findChrome() !== null });
+});
 const agentSidecar = new AgentSidecarManager(sidecarEventRouter.handle, {
   computerUseExecutable: computerUse.executable,
+  // Resolved again for each command, like Computer Use: an install or a Chrome install needs no restart.
+  browserUse: () => {
+    const executable = browserUse.executable();
+    const chromeExecutable = findChrome();
+    return executable && chromeExecutable ? { executable, profileDirectory: browserUse.profileDirectory, chromeExecutable } : undefined;
+  },
   onLifecycleError: () => {
     notifyAgentRuntimeStopped('Agent runtime could not start securely. Check the logs and try again.');
   },
@@ -602,6 +629,8 @@ async function startAgentRun(text: string, config: AppConfig): Promise<void> {
   if (activeAgentRun !== execution) return;
   const latest = getConfig();
   if (!latest.agent.enabled) { activeAgentRun = null; return; }
+  // Only now is there a command: a reply takes the browser back in the sidecar, a new one closes it.
+  runtimeShell.setBrowserDriving(false);
   agentSidecar.startRun(
     agentRunId,
     text,
@@ -761,25 +790,35 @@ handle('computer-use:get-status', computerUse.status);
 // Each Agent command resolves the helper again, so an install needs no sidecar restart.
 handle('computer-use:install', computerUse.install);
 handle('computer-use:cancel-install', computerUse.cancelInstall);
-handle('computer-use:uninstall', () => computerUse.uninstall(async () => {
-  disableComputerUse();
+/** Turns a native tool off and waits until the sidecar has stopped using its helper, so its files can be removed. */
+async function disableAndCloseNativeTool(feature: 'computerUse' | 'browserUse'): Promise<void> {
+  const disable = feature === 'computerUse' ? disableComputerUse : disableBrowserUse;
+  disable();
   publishAgentConfig();
   const config = getConfig();
-  await agentSidecar.closeComputerUse(config, getAgentSidecarApiKey(config, credentialVault)).catch(async () => {
+  await agentSidecar.closeNativeTools(config, getAgentSidecarApiKey(config, credentialVault)).catch(async () => {
     // The helper did not confirm it stopped; stopping the sidecar ends it with its parent.
     if (activeAgentRun) {
-      notifyAgentRuntimeStopped('Agent Mode restarted to remove Computer Use. Try the command again.');
+      notifyAgentRuntimeStopped(`Agent Mode restarted to remove ${feature === 'computerUse' ? 'Computer Use' : 'Browser Use'}. Try the command again.`);
       activeAgentRun = null;
     }
     await agentSidecar.stop();
+    showBrowser(null);
     const latest = getConfig();
     if (latest.agent.enabled) agentSidecar.start(latest, getAgentSidecarApiKey(latest, credentialVault));
   });
-  if (getConfig().agent.computerUse?.enabled) {
-    disableComputerUse();
+  if (getConfig().agent[feature]?.enabled) {
+    disable();
     publishAgentConfig();
   }
-}));
+}
+handle('computer-use:uninstall', () => computerUse.uninstall(() => disableAndCloseNativeTool('computerUse')));
+
+const browserUseStatus = (status = browserUse.status()) => ({ ...status, chrome: findChrome() !== null });
+handle('browser-use:get-status', () => browserUseStatus());
+handle('browser-use:install', async () => browserUseStatus(await browserUse.install()));
+handle('browser-use:cancel-install', browserUse.cancelInstall);
+handle('browser-use:uninstall', async () => browserUseStatus(await browserUse.uninstall(() => disableAndCloseNativeTool('browserUse'))));
 
 handle('managed-local:get-model', managedLocalSnapshot);
 handle('managed-local:install-model', (_event, target: unknown) => installManagedLocalModel(target));
@@ -834,6 +873,7 @@ async function applyConfig<K extends keyof AppConfig>(key: K, value: AppConfig[K
   if (sidecarAction === 'stop') {
     await agentSidecar.stop();
     resetMcpStatusSnapshot();
+    showBrowser(null);
   } else if (sidecarAction === 'start') {
     agentSidecar.start(config, getAgentSidecarApiKey(config, credentialVault));
   }
@@ -856,7 +896,9 @@ handle(
     if (decision !== 'approved' && decision !== 'denied' && decision !== 'always-allow') {
       throw new Error('Invalid approval decision');
     }
-    const approval = decision === 'always-allow' ? runtimeShell.getPendingApproval(approvalId) : null;
+    // A site approval lasts for its browser session only; "always" is never stored for it.
+    const pending = decision === 'always-allow' ? runtimeShell.getPendingApproval(approvalId) : null;
+    const approval = pending?.serverId === BROWSER_USE_SOURCE_ID ? null : pending;
     if (approval) {
       const config = getConfig();
       if (approval.serverId === COMPUTER_USE_SOURCE_ID) {
@@ -936,7 +978,16 @@ ipcMain.on('runtime:agent-card-size', (_event, height: number) => {
 
 ipcMain.on('runtime:agent-dismiss', () => {
   runtimeShell?.dismissAgentCard();
+  // Dismissing the answer ends its browser session; the sidecar keeps one a run still owns.
+  agentSidecar.sendBrowser('browser:close');
 });
+
+ipcMain.on('browser:take-over', () => {
+  runtimeShell.setBrowserDriving(true);
+  if (runtimeShell.isBrowserDriving()) agentSidecar.sendBrowser('browser:take-over');
+});
+ipcMain.on('browser:hand-back', handBackBrowser);
+ipcMain.on('browser:ack', (_event, seq?: unknown) => browserLiveView.ack(Number.isInteger(seq) ? seq as number : undefined));
 
 ipcMain.on('surface-paint-proxy', (_event, surface: string) => {
   if (surface === 'recording') runtimeReadiness.markShellPaintReady();
@@ -1070,7 +1121,7 @@ if (!gotSingleInstanceLock) {
     void recordingSession.cancel();
     recordingSession.stop();
     // allSettled: one failed cleanup must not quit before the clipboard restore runs.
-    void Promise.allSettled([agentSidecar.stop(), computerUse.cancelInstall(), managedLocalTranscriber.shutdown(), waylandDelivery?.disable(), restorePendingClipboard()]).finally(() => {
+    void Promise.allSettled([agentSidecar.stop(), computerUse.cancelInstall(), browserUse.cancelInstall(), managedLocalTranscriber.shutdown(), waylandDelivery?.disable(), restorePendingClipboard()]).finally(() => {
       resetMcpStatusSnapshot();
       closeDb();
       quitCleanupComplete = true;

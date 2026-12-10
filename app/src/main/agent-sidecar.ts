@@ -5,7 +5,7 @@ import type { AgentProviderConfig, AgentProviderTestResult, AppConfig } from '..
 import { failedProviderTest } from '../shared/agent-provider';
 import { providerTestCancelled, providerTestTimedOut } from '../shared/agent-provider-test';
 import { MCP_REGISTRY_CLOSE_TIMEOUT_MS, PROVIDER_TEST_RESPONSE_TIMEOUT_MS, SIDECAR_SHUTDOWN_TIMEOUT_MS } from '../shared/agent-timeouts';
-import type { ElectronToSidecarMessage, SidecarEvent } from '../agent/protocol';
+import type { ConfigUpdateMessage, ElectronToSidecarMessage, SidecarEvent } from '../agent/protocol';
 import { JsonlProcessManager, type JsonlProcessLaunch } from './jsonl-process-manager';
 import { getPersistentStoreDirectory } from './store-path';
 import { resolveAuditDbPath } from '../shared/audit-db';
@@ -43,12 +43,15 @@ export type SidecarManagerDeps = {
   onLifecycleError?: (error: SidecarLifecycleError) => void;
   onGenerationExit?: () => void;
   computerUseExecutable?: () => string | undefined;
+  /** Browser Use's helper, agent profile and Chrome, while installed and found; undefined turns it off. */
+  browserUse?: () => ConfigUpdateMessage['browserUse'];
 };
 
 
 export class AgentSidecarManager {
   private providerTest: { requestId: string; resolve: (result: AgentProviderTestResult) => void; cancelTimeout: () => void } | null = null;
-  private computerUseClose?: { requestId: string; finish: (closed: boolean) => void };
+/** One waiter per helper removal in flight: Computer Use and Browser Use can be removed at once. */
+  private readonly nativeCloses = new Map<string, (closed: boolean) => void>();
   private generation: Generation | null = null;
   private process: GenerationProcess | null = null;
   private readonly jobPort: JobObjectPort;
@@ -57,6 +60,7 @@ export class AgentSidecarManager {
   private readonly onLifecycleError?: (error: SidecarLifecycleError) => void;
   private readonly onGenerationExit?: () => void;
   private readonly computerUseExecutable?: () => string | undefined;
+  private readonly browserUse?: SidecarManagerDeps['browserUse'];
 
   constructor(
     private readonly onEvent: SidecarEventHandler,
@@ -73,21 +77,33 @@ export class AgentSidecarManager {
     this.onLifecycleError = deps.onLifecycleError;
     this.onGenerationExit = deps.onGenerationExit;
     this.computerUseExecutable = deps.computerUseExecutable;
+    this.browserUse = deps.browserUse;
   }
 
   start(config: AppConfig, agentApiKey?: string): void {
     this.ensureGeneration();
+    this.sendOrQueue(this.configUpdate(config, agentApiKey));
+  }
+
+  private configUpdate(config: AppConfig, agentApiKey?: string): ConfigUpdateMessage {
     const computerUseExecutable = config.agent.enabled && config.agent.computerUse?.enabled
       ? this.computerUseExecutable?.() : undefined;
-    this.sendOrQueue({
+    const browserUse = config.agent.enabled && config.agent.browserUse?.enabled ? this.browserUse?.() : undefined;
+    return {
       type: 'config:update',
       config,
       ...(agentApiKey ? { agentApiKey } : {}),
       ...(computerUseExecutable ? { computerUseExecutable } : {}),
-    });
+      ...(browserUse ? { browserUse } : {}),
+    };
   }
 
-  async closeComputerUse(config: AppConfig, agentApiKey?: string): Promise<void> {
+  /** Take over, hand back, or (answer dismissed) close the agent browser. */
+  sendBrowser(type: 'browser:take-over' | 'browser:hand-back' | 'browser:close'): void {
+    if (this.generation) this.sendOrQueue({ type });
+  }
+
+  async closeNativeTools(config: AppConfig, agentApiKey?: string): Promise<void> {
     const state = this.generation?.state;
     if (!state || state.kind === 'stopped') return;
     if (state.kind === 'stopping') return state.promise;
@@ -95,14 +111,15 @@ export class AgentSidecarManager {
     const closed = await new Promise<boolean>(resolve => {
       const cancel = this.scheduleTimeout(() => finish(false), MCP_REGISTRY_CLOSE_TIMEOUT_MS);
       const finish = (closed: boolean) => {
-        this.computerUseClose = undefined;
+        this.nativeCloses.delete(requestId);
         cancel();
         resolve(closed);
       };
-      this.computerUseClose = { requestId, finish };
-      this.sendOrQueue({ type: 'config:update', config, agentApiKey, computerUseCloseRequestId: requestId });
+      this.nativeCloses.set(requestId, finish);
+      // The other helper's paths stay: removing one native tool must not stop the other.
+      this.sendOrQueue({ ...this.configUpdate(config, agentApiKey), nativeCloseRequestId: requestId });
     });
-    if (!closed) throw new Error('Computer Use could not be stopped. Retry uninstalling.');
+    if (!closed) throw new Error('The agent tools could not be stopped. Retry removing.');
   }
 
   startRun(agentRunId: string, transcript: string, config: AppConfig, agentApiKey?: string, context?: AgentRunContext, continueFrom?: string): void {
@@ -278,8 +295,8 @@ export class AgentSidecarManager {
   private handleEvent(generation: Generation, event: SidecarEvent): void {
     if (this.generation !== generation) return;
 
-    if (event.type === 'computer-use:closed') {
-      if (event.requestId === this.computerUseClose?.requestId) this.computerUseClose.finish(true);
+    if (event.type === 'native:closed') {
+      this.nativeCloses.get(event.requestId)?.(true);
       return;
     }
     if (event.type === 'provider:test-result') {
@@ -314,7 +331,7 @@ export class AgentSidecarManager {
     generation.state = { kind: 'stopped' };
     if (this.generation === generation) {
       this.finishProviderTest(failedProviderTest({ kind: 'provider', message: 'The Agent runtime stopped during the model test.', action: 'Retry the model test.' }));
-      this.computerUseClose?.finish(true);
+      for (const finish of [...this.nativeCloses.values()]) finish(true);
       this.generation = null;
       this.process?.stop();
       this.process = null;

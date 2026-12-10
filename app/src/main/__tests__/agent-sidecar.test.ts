@@ -212,18 +212,23 @@ describe('AgentSidecarManager', () => {
       stdoutLines.emit('line', JSON.stringify({ type: 'sidecar:ready', protocolVersion: 1 }));
       expect(sentMessages().at(-1)).toMatchObject({ type: 'config:update', computerUseExecutable });
       let closed = false;
-      const completion = manager.closeComputerUse(disabled).then(() => { closed = true; });
+      const completion = manager.closeNativeTools(disabled).then(() => { closed = true; });
       const update = sentMessages().at(-1);
       expect(update).toMatchObject({ type: 'config:update', config: disabled });
       expect(update).not.toHaveProperty('computerUseExecutable');
-      stdoutLines.emit('line', JSON.stringify({ type: 'computer-use:closed', requestId: 'stale' }));
+      stdoutLines.emit('line', JSON.stringify({ type: 'native:closed', requestId: 'stale' }));
       await Promise.resolve();
       expect(closed).toBe(false);
+      // Removing the other helper meanwhile keeps this removal's own wait.
+      const other = manager.closeNativeTools(disabled);
+      const otherUpdate = sentMessages().at(-1);
       stdoutLines.emit('line', JSON.stringify({
-        type: 'computer-use:closed', requestId: update?.computerUseCloseRequestId,
+        type: 'native:closed', requestId: update?.nativeCloseRequestId,
       }));
       await completion;
       expect(closed).toBe(true);
+      stdoutLines.emit('line', JSON.stringify({ type: 'native:closed', requestId: otherUpdate?.nativeCloseRequestId }));
+      await other;
     } finally {
       child.emit('exit', 0, null);
     }

@@ -9,6 +9,7 @@ export interface AgentApprovalPresentation {
   modelToolName: string;
   arguments: unknown;
   expiresAt: string;
+  site?: string;
 }
 
 /**

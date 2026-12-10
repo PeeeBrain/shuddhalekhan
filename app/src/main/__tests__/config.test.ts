@@ -101,22 +101,29 @@ describe('config store', () => {
     expect(getConfig().dictionary).toEqual(shorter);
   });
 
-  it('normalizes older Computer Use settings, protects the internal MCP id, and preserves policies', async () => {
-    const { getConfig, setConfig, disableComputerUse } = await import(`../config?test=${Date.now()}-computer-use`);
+  it('normalizes older Computer and Browser Use settings, protects their internal MCP ids, and preserves them on save', async () => {
+    const { getConfig, setConfig, disableComputerUse, disableBrowserUse } = await import(`../config?test=${Date.now()}-computer-use`);
     const legacy = { enabled: false, provider: { baseUrl: '', model: '', apiKeyEnvVar: '' }, mcpServers: [] };
     storeData.set('agent', legacy);
     expect(getConfig().agent.computerUse).toEqual({ enabled: false, toolPolicies: {} });
+    expect(getConfig().agent.browserUse).toEqual({ enabled: false });
     storeData.set('agent', {
       ...legacy,
-      mcpServers: [{ id: 'native-computer' }],
+      mcpServers: [{ id: 'native-computer' }, { id: 'native-browser' }],
+      browserUse: { enabled: true, observation: 'hybrid' },
       computerUse: { enabled: true, tourCompleted: false, toolPolicies: { desktop_click: 'alwaysAllow', desktop_type: 'allow', desktop_exec: 'alwaysAllow' } },
     });
-    const { computerUse, ...oldPatch } = getConfig().agent;
+    const { computerUse, browserUse, ...oldPatch } = getConfig().agent;
+    expect(browserUse).toEqual({ enabled: true });
     expect(computerUse).toEqual({ enabled: true, tourCompleted: false, toolPolicies: { desktop_click: 'alwaysAllow' } });
     expect(oldPatch.mcpServers).toEqual([]);
     expect(() => Reflect.apply(setConfig, null, ['agent', { ...oldPatch, mcpServers: [{ id: 'native-computer' }] }])).toThrow('reserved');
+    expect(() => Reflect.apply(setConfig, null, ['agent', { ...oldPatch, mcpServers: [{ id: 'native-browser' }] }])).toThrow('reserved for Browser Use');
     setConfig('agent', { ...oldPatch, customInstructions: 'Be brief.' });
     expect(getConfig().agent.computerUse).toEqual(computerUse);
+    expect(getConfig().agent.browserUse).toEqual(browserUse);
+    disableBrowserUse();
+    expect(getConfig().agent.browserUse).toEqual({ enabled: false });
     disableComputerUse();
     expect(getConfig().agent.computerUse).toEqual({ enabled: false, tourCompleted: false, toolPolicies: { desktop_click: 'alwaysAllow' } });
     setConfig('agent', { ...getConfig().agent, computerUse: { enabled: false, toolPolicies: {}, tourCompleted: true } });

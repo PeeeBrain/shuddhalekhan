@@ -9,6 +9,7 @@ import {
   type ComputerUseConfig,
   type ComputerUseStatus,
   type ComputerUseToolGroup,
+  type HelperStatus,
 } from '../../shared/computer-use';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -214,6 +215,8 @@ export function ComputerUseSettings({ config, persistence, settingsIpc, onNaviga
       <SettingsCard>
         <EngineRow
           ref={targetOf('install')}
+          title="Desktop helper"
+          description={`Install once to let Agent Mode work with your desktop apps. ${HELPER_NOTE}`}
           status={status}
           busy={busy}
           onInstall={() => void run(settingsIpc.installComputerUse, 'Could not install Computer Use.')}
@@ -469,9 +472,12 @@ function TourSpotlight({ step, target }: { step: TourStep; target: HTMLElement }
 
 const formatMegabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
-function EngineRow({ ref, status, busy, onInstall, onCancel, onRemove }: {
+/** A managed helper's install row: download progress, Install, Cancel, Retry and Remove. */
+export function EngineRow({ ref, title, description, status, busy, onInstall, onCancel, onRemove }: {
   ref?: Ref<HTMLDivElement>;
-  status: ComputerUseStatus | null;
+  title: string;
+  description: string;
+  status: HelperStatus | null;
   busy: boolean;
   onInstall: () => void;
   onCancel: () => void;
@@ -481,14 +487,14 @@ function EngineRow({ ref, status, busy, onInstall, onCancel, onRemove }: {
     <div ref={ref} className="flex scroll-mt-14 flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-border/50 py-3.5 last:border-b-0">
       <div className="min-w-0 max-w-xl space-y-0.5">
         <p className="flex items-center gap-2 text-sm font-medium">
-          Desktop helper
+          {title}
         </p>
         <p className="text-xs leading-5 text-muted-foreground">
-          Install once to let Agent Mode work with your desktop apps. {HELPER_NOTE}
+          {description}
         </p>
         {status?.state === 'installing' ? (
           <div className="w-64 max-w-full space-y-1.5 pt-1">
-            <Progress value={status.receivedBytes / Math.max(1, status.totalBytes) * 100} label="Desktop helper download" />
+            <Progress value={status.receivedBytes / Math.max(1, status.totalBytes) * 100} label={`${title} download`} />
             <p className="text-xs" role="status">
               {status.receivedBytes < status.totalBytes
                 ? `Downloading… ${Math.round(status.receivedBytes / Math.max(1, status.totalBytes) * 100)}% (${formatMegabytes(status.receivedBytes)} of ${formatMegabytes(status.totalBytes)})`

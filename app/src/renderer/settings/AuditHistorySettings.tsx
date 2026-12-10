@@ -607,6 +607,12 @@ function getEventDisplayInfo(event: AuditEventDetail): EventDisplay {
         tone: p.ok === false ? 'text-destructive' : undefined,
         description: toolLabel(unknownAsString(p.toolName, '')),
       };
+    case 'browser_use_tool_execute':
+      return {
+        title: p.ok === false ? 'Browser Use failed' : 'Browser Use',
+        tone: p.ok === false ? 'text-destructive' : undefined,
+        description: [toolLabel(unknownAsString(p.toolName, '')), unknownAsString(p.site, '')].filter(Boolean).join(' · '),
+      };
     default:
       return {
         title: event.eventType.split('_').join(' ').replace(/^./, (c: string) => c.toUpperCase()),

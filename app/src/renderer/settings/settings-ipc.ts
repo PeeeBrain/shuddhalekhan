@@ -35,6 +35,7 @@ import type {
 } from '../../shared/agent-context';
 import type { DesktopStatus } from '../../shared/desktop-status';
 import type { ComputerUseStatus } from '../../shared/computer-use';
+import type { BrowserUseStatus } from '../../shared/browser-use';
 
 type Unsubscribe = () => void;
 
@@ -62,6 +63,11 @@ export interface SettingsIpc {
   cancelComputerUseInstall: () => Promise<void>;
   uninstallComputerUse: () => Promise<ComputerUseStatus>;
   onComputerUseStatusChanged: (callback: (status: ComputerUseStatus) => void) => Unsubscribe | undefined;
+  getBrowserUseStatus: () => Promise<BrowserUseStatus>;
+  installBrowserUse: () => Promise<BrowserUseStatus>;
+  cancelBrowserUseInstall: () => Promise<void>;
+  uninstallBrowserUse: () => Promise<BrowserUseStatus>;
+  onBrowserUseStatusChanged: (callback: (status: BrowserUseStatus) => void) => Unsubscribe | undefined;
   onOnboardingCompleted: (callback: () => void) => Unsubscribe | undefined;
   listMicrophones: () => Promise<AudioDevice[]>;
   getShortcutsPaused: () => Promise<boolean>;
@@ -164,6 +170,11 @@ export function createSettingsIpc(electronAPI: ElectronAPI | undefined): Setting
     cancelComputerUseInstall: () => requireElectronApi(electronAPI).invoke('computer-use:cancel-install'),
     uninstallComputerUse: () => requireElectronApi(electronAPI).invoke('computer-use:uninstall'),
     onComputerUseStatusChanged: (callback) => requireElectronApi(electronAPI).subscribe('computer-use:status-changed', callback),
+    getBrowserUseStatus: () => requireElectronApi(electronAPI).invoke('browser-use:get-status'),
+    installBrowserUse: () => requireElectronApi(electronAPI).invoke('browser-use:install'),
+    cancelBrowserUseInstall: () => requireElectronApi(electronAPI).invoke('browser-use:cancel-install'),
+    uninstallBrowserUse: () => requireElectronApi(electronAPI).invoke('browser-use:uninstall'),
+    onBrowserUseStatusChanged: (callback) => requireElectronApi(electronAPI).subscribe('browser-use:status-changed', callback),
     onOnboardingCompleted: (callback) => requireElectronApi(electronAPI).subscribe('onboarding:completed', callback),
     getAuditRuns: () => requireElectronApi(electronAPI).invoke('audit:get-runs'),
     getAuditRunDetail: (agentRunId) => requireElectronApi(electronAPI).invoke('audit:get-run-detail', agentRunId),

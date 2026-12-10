@@ -431,6 +431,21 @@ describe('Agent Mode runtime shell presentation', () => {
     expect(win.hide).not.toHaveBeenCalled();
   });
 
+  it('keeps Dismiss on a short display while the browser live view shows', async () => {
+    const { window: win } = createWindowMock();
+    electronMock.BrowserWindow.mockImplementation(() => win);
+    const shell = await createShell('card-live-view');
+    shell.prepare();
+    shell.showAgentCompleted('run-1', 'Long answer', [], []);
+    shell.handleAgentCardSize(900);
+    electronMock.screen.getPrimaryDisplay.mockReturnValue({
+      workArea: { x: 0, y: 0, width: 1366, height: 728 },
+      workAreaSize: { width: 1366, height: 728 },
+    });
+    shell.setBrowserLive(true);
+    expect(((win.setBounds as ReturnType<typeof vi.fn>).mock.calls as unknown[][]).at(-1)?.[0]).toMatchObject({ y: 0, height: 728 });
+  });
+
   it('offers a reply only while the answer is the visible card', async () => {
     const { window } = createWindowMock();
     electronMock.BrowserWindow.mockImplementation(() => window);
@@ -439,6 +454,11 @@ describe('Agent Mode runtime shell presentation', () => {
 
     shell.showAgentCompleted('run-1', 'Answer', [], []);
     expect(shell.getPresentedCompletedRunId()).toBe('run-1');
+    // While the user drives the browser, the answer they took it over from is still the one a reply continues.
+    shell.setBrowserLive(true);
+    shell.setBrowserDriving(true);
+    expect(shell.getPresentedCompletedRunId()).toBe('run-1');
+    shell.setBrowserLive(false);
     shell.showFailure('session-1', 'Paste failed');
     expect(shell.getPresentedCompletedRunId()).toBeNull();
   });

@@ -93,9 +93,12 @@ const keyboardStart = vi.fn();
 const keyboardStop = vi.fn();
 const keyboardWaitForRelease = vi.fn(async () => true);
 const agentStartRun = vi.fn();
+const agentSendBrowser = vi.fn();
+const runtimeShellSetBrowserDriving = vi.fn();
+let browserDriving = false;
 const agentStart = vi.fn();
 const agentStop = vi.fn();
-const agentCloseComputerUse = vi.fn(async () => undefined);
+const agentCloseNativeTools = vi.fn(async () => undefined);
 const agentCancelRun = vi.fn();
 const agentSendApprovalDecision = vi.fn();
 const agentTestMcpServer = vi.fn();
@@ -203,6 +206,7 @@ mock.module('../tray', () => ({
 mock.module('../config', () => ({
   getConfig,
   disableComputerUse,
+  disableBrowserUse: vi.fn(),
   getChatGptHostId: () => 'urn:uuid:installation',
   setChatGptHostId: vi.fn(),
   getChatGptClientId: () => undefined,
@@ -232,12 +236,13 @@ mock.module('../agent-sidecar', () => ({
     start = agentStart;
     startRun = agentStartRun;
     stop = agentStop;
-    closeComputerUse = agentCloseComputerUse;
+    closeNativeTools = agentCloseNativeTools;
     cancelRun = agentCancelRun;
     sendApprovalDecision = agentSendApprovalDecision;
     testMcpServer = agentTestMcpServer;
     testProvider = agentTestProvider;
     cancelProviderTest = agentCancelProviderTest;
+    sendBrowser = agentSendBrowser;
   },
 }));
 mock.module('../runtime-shell', () => ({
@@ -259,6 +264,10 @@ mock.module('../runtime-shell', () => ({
     getPresentedCompletedRunId = runtimeShellGetPresentedCompletedRunId;
     handleAgentCardSize = runtimeShellHandleAgentCardSize;
     setWarmMicrophone = runtimeShellSetWarmMicrophone;
+    setBrowserLive = vi.fn();
+    setBrowserDriving = runtimeShellSetBrowserDriving;
+    isBrowserDriving = () => browserDriving;
+    sendBrowserFrame = vi.fn();
   },
 }));
 mock.module('../dictation-formatter', () => ({ applyDictationFormatter }));
@@ -422,8 +431,8 @@ describe('main process IPC orchestration', () => {
     agentStartRun.mockClear();
     agentStart.mockClear();
     agentStop.mockClear();
-    agentCloseComputerUse.mockReset();
-    agentCloseComputerUse.mockResolvedValue(undefined);
+    agentCloseNativeTools.mockReset();
+    agentCloseNativeTools.mockResolvedValue(undefined);
     agentCancelRun.mockClear();
     agentSendApprovalDecision.mockClear();
     agentTestMcpServer.mockClear();
@@ -538,13 +547,13 @@ describe('main process IPC orchestration', () => {
     await import(`../index?test=${Date.now()}-computer-use-uninstall`);
     await sessionOptions.onResult({ text: 'Use my desktop.', intent: 'agent', targetSnapshot: defaultTargetSnapshot });
     const agentRunId = agentStartRun.mock.calls[0]?.[0];
-    agentCloseComputerUse.mockRejectedValueOnce(new Error('Computer Use could not be stopped.'));
+    agentCloseNativeTools.mockRejectedValueOnce(new Error('Computer Use could not be stopped.'));
     agentStart.mockClear();
     expect(await ipcHandlers.get('computer-use:uninstall')?.({})).toMatchObject({ state: 'absent' });
     expect(agentStop).toHaveBeenCalledTimes(1);
     expect(agentStart).toHaveBeenCalledTimes(1);
     const disabledConfig = expect.objectContaining({ agent: expect.objectContaining({ computerUse: { enabled: false, toolPolicies } }) });
-    expect(agentCloseComputerUse).toHaveBeenCalledWith(disabledConfig, undefined);
+    expect(agentCloseNativeTools).toHaveBeenCalledWith(disabledConfig, undefined);
     expect(agentStart).toHaveBeenCalledWith(disabledConfig, undefined);
     // The run the restart ended must not stay on screen as if it were still working.
     expect(runtimeShellShowAgentFailed).toHaveBeenCalledWith(agentRunId, expect.stringContaining('Try the command again'));
@@ -994,6 +1003,26 @@ describe('main process IPC orchestration', () => {
     expect(fresh?.at(-1)).toBeUndefined();
   });
 
+  it('leaves the browser with the user until a spoken reply actually starts', async () => {
+    const config = { ...baseConfig, agent: { ...baseConfig.agent, enabled: true } };
+    getConfig.mockReturnValue(config);
+    await import(`../index?test=${Date.now()}-agent-reply-driving`);
+    agentSendBrowser.mockClear();
+    runtimeShellSetBrowserDriving.mockClear();
+    browserDriving = true;
+    try {
+      // A recording that ends without a command (cancelled, or nothing heard) must not hide the user's window.
+      sessionOptions.onBegin('agent');
+      expect(agentSendBrowser).not.toHaveBeenCalledWith('browser:hand-back');
+      expect(runtimeShellSetBrowserDriving).not.toHaveBeenCalled();
+      await sessionOptions.onResult({ text: 'Carry on.', intent: 'agent' as const, targetSnapshot: defaultTargetSnapshot });
+      expect(runtimeShellSetBrowserDriving).toHaveBeenCalledWith(false);
+      expect(agentStartRun).toHaveBeenCalled();
+    } finally {
+      browserDriving = false;
+    }
+  });
+
   // The sidecar drops history across providers; the card must not show the old exchange as the same conversation.
   it('starts fresh when the provider changed since the answer on screen', async () => {
     const config = { ...baseConfig, agent: { ...baseConfig.agent, enabled: true } };
@@ -1053,6 +1082,12 @@ describe('main process IPC orchestration', () => {
     await ipcHandlers.get('agent:approval-decision')?.({}, 'run-1', 'approval-old', 'always-allow');
     expect(setConfig).not.toHaveBeenCalled();
     expect(agentSendApprovalDecision).toHaveBeenLastCalledWith('run-1', 'approval-old', 'approved', undefined);
+
+    // A site approval lasts for its browser session: "always" approves it once and stores nothing.
+    runtimeShellGetPendingApproval.mockImplementation(() => ({ serverId: 'native-browser', toolName: 'browser_open' }));
+    await ipcHandlers.get('agent:approval-decision')?.({}, 'run-1', 'approval-site', 'always-allow');
+    expect(setConfig).not.toHaveBeenCalled();
+    expect(agentSendApprovalDecision).toHaveBeenLastCalledWith('run-1', 'approval-site', 'approved', undefined);
     runtimeShellGetPendingApproval.mockReset();
     runtimeShellGetPendingApproval.mockImplementation(() => null);
   });
