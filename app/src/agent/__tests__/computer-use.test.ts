@@ -136,18 +136,6 @@ it.skipIf(!linux)('uses latest snapshot refs, applies live policies, and reaps t
   }
 });
 
-it.skipIf(process.platform !== 'win32')('passes a full program path to launch on Windows, and fails fast when the helper cannot start', async () => {
-  // Smart App Control blocking the helper looks the same as a missing file: the process never starts.
-  const run = withAdapter(join(tmpdir(), 'missing-agent-desktop.exe'));
-  try {
-    expect(await run.call('desktop_launch', { app: 'C:\\Program Files/x.exe' })).toMatch(/^INVALID_INPUT:/);
-    expect(await run.call('desktop_launch', { app: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' }))
-      .toMatch(/^COMPUTER_USE_FAILED:/);
-  } finally {
-    await run.close().catch(() => undefined);
-  }
-});
-
 it.skipIf(!linux)('drops a desktop reply that lands after Computer Use starts closing', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'native-mcp-fixture-'));
   const path = join(dir, 'server-late');

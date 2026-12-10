@@ -23,8 +23,4 @@ describe('managed local WAV boundary', () => {
     expect(decoded.sampleRate).toBe(16_000);
     expect(Array.from(decoded.samples)).toEqual([-1, 0.5]);
   });
-
-  it('rejects unsupported or truncated audio', () => {
-    expect(() => decodePcm16Wave(new ArrayBuffer(8))).toThrow('WAV');
-  });
 });

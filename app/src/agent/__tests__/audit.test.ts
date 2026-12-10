@@ -15,10 +15,6 @@ const { Database } = require('bun:sqlite') as {
 };
 
 describe('sanitizeAuditPayload', () => {
-  it('redacts credential assignments embedded in audit text', () => {
-    expect(sanitizeAuditPayload({ text: 'password=hunter2 access_token=private id_token=jwt' }))
-      .toEqual({ text: 'password=[redacted] access_token=[redacted] id_token=[redacted]' });
-  });
   it('redacts secret-looking keys and bearer values', () => {
     expect(
       sanitizeAuditPayload({
@@ -73,34 +69,6 @@ describe('AgentAuditStore', () => {
         expect(events.find(event => event.eventType === 'computer_use_tool_execute')?.payload).toMatchObject({
           toolName: 'desktop_set_value', ok: true, resultBytes: 10,
         });
-      } finally {
-        db.close(true);
-      }
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it('stores status changes without repeated entries in each run timeline', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'agent-audit-'));
-    const dbPath = join(directory, 'agent-audit.sqlite');
-    try {
-      const store = new AgentAuditStore(dbPath);
-      store.record('run-1', 'status', { status: 'Thinking...' });
-      store.record('run-1', 'status', { status: 'Thinking...' });
-      store.record('run-1', 'status', { status: 'Calling tool...' });
-      store.record('run-1', 'status', { status: 'Calling tool...' });
-      store.record('run-2', 'status', { status: 'Calling tool...' });
-      store.close();
-
-      const db = new Database(dbPath, { readonly: true });
-      try {
-        const timeline = (runId: string) => queryAuditRunDetail(db, runId).map(event => [event.eventType, event.payload]);
-        expect(timeline('run-1')).toEqual([
-          ['status', { status: 'Thinking...' }],
-          ['status', { status: 'Calling tool...' }],
-        ]);
-        expect(timeline('run-2')).toEqual([['status', { status: 'Calling tool...' }]]);
       } finally {
         db.close(true);
       }

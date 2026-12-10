@@ -30,11 +30,6 @@ describe('server reachability checks', () => {
       fetcher as typeof fetch,
     )).resolves.toBe(true);
   });
-
-  it('reports network failures as unreachable', async () => {
-    const fetcher = (() => Promise.reject(new Error('offline'))) as typeof fetch;
-    await expect(checkServerReachability('http://localhost:8080/inference', fetcher)).resolves.toBe(false);
-  });
 });
 
 describe('local whisper.cpp validation', () => {

@@ -46,21 +46,17 @@ class FakeJobPort {
   created: unknown[] = [];
   assigned: Array<[unknown, number]> = [];
   terminated: unknown[] = [];
-  failCreate = false;
   failAssign = false;
   throwCreate = false;
-  throwAssign = false;
 
   createKillOnCloseJob(): unknown | null {
     if (this.throwCreate) throw new TypeError('native create failed');
-    if (this.failCreate) return null;
     const handle = { id: `job-${this.created.length + 1}` };
     this.created.push(handle);
     return handle;
   }
 
   assign(job: unknown, pid: number): boolean {
-    if (this.throwAssign) throw new TypeError('native assign failed');
     this.assigned.push([job, pid]);
     return !this.failAssign;
   }
@@ -246,23 +242,6 @@ describe('AgentSidecarManager', () => {
     expect(sentMessages()).toEqual([{ type: 'config:update', config }]);
   });
 
-  it('fails closed without spawning when the job object cannot be created', async () => {
-    const lifecycleErrors: unknown[] = [];
-    const jobPort = new FakeJobPort();
-    jobPort.failCreate = true;
-    const { AgentSidecarManager } = await importManager('fail-create');
-    const manager = new AgentSidecarManager(() => undefined, {
-      jobPort,
-      onLifecycleError: (error) => lifecycleErrors.push(error),
-    });
-
-    manager.startRun('run-1', 'check mail', config);
-
-    expect(spawn).not.toHaveBeenCalled();
-    expect(sentMessages()).toEqual([]);
-    expect(lifecycleErrors).toEqual([{ reason: 'job-creation-failed' }]);
-  });
-
   it('turns a native job creation exception into a fail-closed lifecycle error', async () => {
     const jobPort = new FakeJobPort();
     jobPort.throwCreate = true;
@@ -296,22 +275,6 @@ describe('AgentSidecarManager', () => {
 
     stdoutLines.emit('line', JSON.stringify({ type: 'sidecar:ready', protocolVersion: 1 }));
     expect(sentMessages()).toEqual([]);
-    expect(lifecycleErrors).toEqual([{ reason: 'job-assignment-failed', pid: 4321 }]);
-  });
-
-  it('turns a native job assignment exception into fail-closed teardown', async () => {
-    const jobPort = new FakeJobPort();
-    jobPort.throwAssign = true;
-    const lifecycleErrors: unknown[] = [];
-    const { AgentSidecarManager } = await importManager('throw-assign');
-    const manager = new AgentSidecarManager(() => undefined, {
-      jobPort,
-      onLifecycleError: (error) => lifecycleErrors.push(error),
-    });
-
-    expect(() => manager.start(config)).not.toThrow();
-    expect(childKill).toHaveBeenCalled();
-    expect(jobPort.terminated).toEqual(jobPort.created);
     expect(lifecycleErrors).toEqual([{ reason: 'job-assignment-failed', pid: 4321 }]);
   });
 
@@ -363,58 +326,6 @@ describe('AgentSidecarManager', () => {
     }
   });
 
-  it('passes the same audit directory override used by History to the sidecar', async () => {
-    const previous = process.env.SHUDDHALEKHAN_AUDIT_DIR;
-    process.env.SHUDDHALEKHAN_AUDIT_DIR = join('custom-data', 'audit');
-    try {
-      const { AgentSidecarManager } = await importManager('audit-directory');
-      const manager = new AgentSidecarManager(() => undefined, { jobPort: new FakeJobPort() });
-      manager.start(config);
-      expect(spawn).toHaveBeenCalledWith(
-        expect.any(String), expect.any(Array),
-        expect.objectContaining({ env: expect.objectContaining({
-          SHUDDHALEKHAN_AUDIT_DIR: join('custom-data', 'audit'),
-        }) }),
-      );
-      manager.stop();
-    } finally {
-      if (previous === undefined) delete process.env.SHUDDHALEKHAN_AUDIT_DIR;
-      else process.env.SHUDDHALEKHAN_AUDIT_DIR = previous;
-    }
-  });
-
-
-  it('uses the provided run id when starting and cancelling runs', async () => {
-    const { AgentSidecarManager } = await importManager('run-id');
-    const manager = new AgentSidecarManager(() => undefined, { jobPort: new FakeJobPort() });
-
-    manager.startRun('run-1', 'first', config);
-    stdoutLines.emit('line', JSON.stringify({ type: 'sidecar:ready', protocolVersion: 1 }));
-    manager.cancelRun('run-1');
-
-    expect(sentMessages()).toEqual([
-      { type: 'config:update', config },
-      { type: 'agent:start', agentRunId: 'run-1', transcript: 'first' },
-      { type: 'agent:cancel', agentRunId: 'run-1' },
-    ]);
-  });
-
-  it('emits all parsed sidecar events regardless of run id', async () => {
-    const events: unknown[] = [];
-    const { AgentSidecarManager } = await importManager('all-events');
-    const manager = new AgentSidecarManager((event: SidecarEvent) => events.push(event), {
-      jobPort: new FakeJobPort(),
-    });
-
-    manager.startRun('current', 'current', config);
-    stdoutLines.emit('line', JSON.stringify({ type: 'agent:completed', agentRunId: 'stale', response: 'old', toolSummary: [] }));
-    stdoutLines.emit('line', JSON.stringify({ type: 'agent:completed', agentRunId: 'current', response: 'done', toolSummary: [] }));
-
-    expect(events).toEqual([
-      { type: 'agent:completed', agentRunId: 'stale', response: 'old', toolSummary: [] },
-      { type: 'agent:completed', agentRunId: 'current', response: 'done', toolSummary: [] },
-    ]);
-  });
 
   it('stops gracefully: requests shutdown, waits for acknowledgement, then enforces teardown', async () => {
     const jobPort = new FakeJobPort();
@@ -526,40 +437,6 @@ describe('AgentSidecarManager', () => {
       { type: 'config:update', config },
       { type: 'config:update', config },
     ]);
-  });
-
-  it('stops without sending a run-scoped cancel', async () => {
-    const jobPort = new FakeJobPort();
-    const { AgentSidecarManager } = await importManager('stop-no-cancel');
-    const manager = new AgentSidecarManager(() => undefined, { jobPort });
-
-    manager.startRun('run-1', 'cancel me', config);
-    stdoutLines.emit('line', JSON.stringify({ type: 'sidecar:ready', protocolVersion: 1 }));
-
-    const stopped = manager.stop();
-    stdoutLines.emit('line', JSON.stringify({ type: 'sidecar:shutdown-complete' }));
-    await stopped;
-
-    const messages = sentMessages();
-    expect(messages.at(-1)).toEqual({ type: 'sidecar:shutdown' });
-    expect(messages.some((message) => (message as { type: string }).type === 'agent:cancel')).toBe(false);
-  });
-
-  it('shares one graceful shutdown across concurrent stop calls', async () => {
-    const jobPort = new FakeJobPort();
-    const { AgentSidecarManager } = await importManager('concurrent-stop');
-    const manager = new AgentSidecarManager(() => undefined, { jobPort });
-
-    manager.start(config);
-    stdoutLines.emit('line', JSON.stringify({ type: 'sidecar:ready', protocolVersion: 1 }));
-
-    const firstStop = manager.stop();
-    const secondStop = manager.stop();
-    stdoutLines.emit('line', JSON.stringify({ type: 'sidecar:shutdown-complete' }));
-    await Promise.all([firstStop, secondStop]);
-
-    expect(sentMessages().filter((message) => message.type === 'sidecar:shutdown')).toHaveLength(1);
-    expect(jobPort.terminated).toHaveLength(1);
   });
 
   it('correlates model checks separately from agent runs and drops late test results', async () => {

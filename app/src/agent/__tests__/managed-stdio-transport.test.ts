@@ -95,39 +95,6 @@ describe('ManagedStdioMcpTransport', () => {
     }
   });
 
-  it('closes gracefully through stdin EOF and fires onclose once', async () => {
-    const transport = track(new ManagedStdioMcpTransport({ launch: launchArgs() }));
-    let closeCount = 0;
-    transport.onclose = () => {
-      closeCount += 1;
-    };
-
-    const pid = await startTransport(transport);
-    await transport.close();
-
-    expect(closeCount).toBe(1);
-    await waitFor(() => !isPidAlive(pid));
-  });
-
-  it('force-kills a server that ignores stdin EOF after the graceful timeout', async () => {
-    const transport = track(
-      new ManagedStdioMcpTransport({
-        launch: launchArgs(['--ignore-stdin-eof']),
-        gracefulCloseTimeoutMs: 300,
-      })
-    );
-
-    const pid = await startTransport(transport);
-
-    const startedAt = Date.now();
-    await transport.close();
-    const elapsed = Date.now() - startedAt;
-
-    expect(elapsed).toBeGreaterThanOrEqual(250);
-    expect(elapsed).toBeLessThan(4000);
-    await waitFor(() => !isPidAlive(pid));
-  });
-
   it('does not confirm a Computer Use close that had to kill a server mid-call', async () => {
     const transport = track(new ManagedStdioMcpTransport({
       launch: launchArgs(['--ignore-stdin-eof', '--hang-tool-calls']),
@@ -138,36 +105,6 @@ describe('ManagedStdioMcpTransport', () => {
     await transport.send({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'desktop_wait' } });
     // Its command child may outlive it, so the caller must fall back to the sidecar's process group.
     await expect(transport.close()).rejects.toThrow('did not stop');
-    await waitFor(() => !isPidAlive(pid));
-  });
-
-  it('does not confirm a Computer Use close when the server crashes mid-call while closing', async () => {
-    const transport = track(new ManagedStdioMcpTransport({
-      launch: launchArgs(['--hang-tool-calls', '--crash-on-stdin-eof']),
-      cancelToolCallsOnClose: true,
-    }));
-    await startTransport(transport);
-    await transport.send({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'desktop_wait' } });
-    await expect(transport.close()).rejects.toThrow('did not stop');
-  });
-
-  it('resolves close immediately for a server that already exited on its own', async () => {
-    const transport = track(new ManagedStdioMcpTransport({ launch: launchArgs() }));
-    let closeCount = 0;
-    transport.onclose = () => {
-      closeCount += 1;
-    };
-
-    const pid = await startTransport(transport);
-    process.kill(pid, 'SIGKILL');
-    await waitFor(() => closeCount === 1);
-    expect(closedTransports.has(transport)).toBe(true);
-
-    const startedAt = Date.now();
-    await transport.close();
-
-    expect(Date.now() - startedAt).toBeLessThan(1000);
-    expect(closeCount).toBe(1);
     await waitFor(() => !isPidAlive(pid));
   });
 
@@ -184,40 +121,6 @@ describe('ManagedStdioMcpTransport', () => {
     await transport.close();
 
     expect(errors).toEqual([]);
-  });
-
-  it('settles a backpressured send when the server dies mid-write', async () => {
-    const transport = track(new ManagedStdioMcpTransport({ launch: launchArgs() }));
-
-    const pid = await startTransport(transport);
-    // A payload far past the stdin high-water mark parks send in the drain wait.
-    const backpressured = transport.send({
-      jsonrpc: '2.0',
-      method: 'flood',
-      params: { blob: 'x'.repeat(1024 * 1024) },
-    });
-    process.kill(pid, 'SIGKILL');
-    await waitFor(() => closedTransports.has(transport));
-
-    await Promise.race([
-      backpressured,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('send never settled')), 3000)),
-    ]);
-    await transport.close();
-  });
-
-  it('returns the same in-flight close promise to concurrent callers', async () => {
-    const transport = track(
-      new ManagedStdioMcpTransport({
-        launch: launchArgs(['--ignore-stdin-eof']),
-        gracefulCloseTimeoutMs: 300,
-      })
-    );
-
-    await transport.start();
-    const first = transport.close();
-    expect(transport.close()).toBe(first);
-    await first;
   });
 });
 

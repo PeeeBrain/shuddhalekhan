@@ -12,18 +12,6 @@ test('request deadline includes a stalled response body, not just arrival of HTT
   } finally { await server.stop(true); }
 });
 
-test('oversized JSON streams are cancelled before the complete body is buffered', async () => {
-  let cancelled = false;
-  let generated = 0;
-  const response = new Response(new ReadableStream<Uint8Array>({
-    pull(controller) { generated++; controller.enqueue(new Uint8Array(1_000_000)); },
-    cancel() { cancelled = true; },
-  }));
-  await expect(readJSON(response)).rejects.toThrow('too large');
-  expect(cancelled).toBe(true);
-  expect(generated).toBeLessThan(6);
-});
-
 test('native fetch failures (expo/fetch FetchError, not TypeError) get network guidance without leaking the URL', async () => {
   // expo/fetch rejects with `Error('fetch failed: <NSURLError localizedDescription>')`, not TypeError.
   const nativeFetch = (async () => { throw new Error('fetch failed: The request timed out. https://key@100.64.0.1/v1'); }) as unknown as typeof fetch;

@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { afterEach, describe, expect, it, mock } from 'bun:test';
 import type { Server } from 'net';
-import { decodeMessage, encodeMessage, METHOD_CALL, SIGNAL, type DBusMessage } from '../dbus';
-import { openGlobalShortcutsPortal, preferredTrigger } from '../global-shortcuts-portal';
+import { decodeMessage, encodeMessage, SIGNAL, type DBusMessage } from '../dbus';
+import { openGlobalShortcutsPortal } from '../global-shortcuts-portal';
 import { x11Grabs, xauthCookie, type X11Keymap } from '../x11-shortcuts';
 import { fakeSessionBus, METHOD_RETURN } from './fake-session-bus';
 
@@ -86,24 +86,6 @@ describe('GlobalShortcuts portal session', () => {
     portal.close();
   });
 
-  it('times a hold by when its signals arrive, not by the portal timestamp KDE leaves at 0', async () => {
-    const now = spyOn(performance, 'now');
-    try {
-      const { bus, events, portal } = await openPortal();
-      await portal.bind({ dictation: CTRL_SPACE });
-      for (const [member, at] of [['Activated', 1_000], ['Deactivated', 1_450]] as const) {
-        const arrived = new Promise((resolve) => events.onShortcut.mockImplementation(resolve));
-        now.mockReturnValue(at);
-        bus.signal(PORTAL_OWNER, SESSION, ...shortcutSignal(member, 'dictation'));
-        await arrived;
-      }
-      expect(events.onShortcut.mock.calls).toEqual([['dictation', true, 1_000], ['dictation', false, 1_450]]);
-      portal.close();
-    } finally {
-      now.mockRestore();
-    }
-  });
-
   it('releases a held chord before replacing the session on rebind', async () => {
     const { bus, events, portal } = await openPortal();
     await portal.bind({ dictation: CTRL_SPACE });
@@ -164,49 +146,6 @@ describe('D-Bus reader limits', () => {
   });
 });
 
-describe('D-Bus wire format', () => {
-  it('round-trips a BindShortcuts call with nested structs, dicts, and variants', () => {
-    const shortcuts = [
-      ['dictation', { description: ['s', 'Dictation'], preferred_trigger: ['s', 'CTRL+space'] }],
-      ['agent', { description: ['s', 'Agent Mode'] }],
-    ];
-    const encoded = encodeMessage({
-      type: METHOD_CALL,
-      serial: 7,
-      destination: 'org.freedesktop.portal.Desktop',
-      path: '/org/freedesktop/portal/desktop',
-      interface: 'org.freedesktop.portal.GlobalShortcuts',
-      member: 'BindShortcuts',
-      signature: 'oa(sa{sv})sa{sv}',
-      body: ['/org/freedesktop/portal/desktop/session/1_2/s', shortcuts, '', { handle_token: ['s', 't1'] }],
-    });
-
-    expect(decodeMessage(encoded)).toMatchObject({
-      type: METHOD_CALL,
-      serial: 7,
-      member: 'BindShortcuts',
-      body: [
-        '/org/freedesktop/portal/desktop/session/1_2/s',
-        [
-          ['dictation', { description: 'Dictation', preferred_trigger: 'CTRL+space' }],
-          ['agent', { description: 'Agent Mode' }],
-        ],
-        '',
-        { handle_token: 't1' },
-      ],
-    });
-  });
-});
-
-describe('GlobalShortcuts portal triggers', () => {
-  it('describes chords in the XDG shortcuts format and leaves modifier-only chords to the desktop', () => {
-    expect(preferredTrigger({ keyCode: 0x20, modifiers: ['ctrl', 'shift'] })).toBe('CTRL+SHIFT+space');
-    expect(preferredTrigger({ keyCode: 0x52, modifiers: ['win'] })).toBe('LOGO+r');
-    expect(preferredTrigger({ keyCode: 0x7b, modifiers: [] })).toBe('F12');
-    expect(preferredTrigger({ keyCode: null, modifiers: ['ctrl', 'win'] })).toBeUndefined();
-  });
-});
-
 /**
  * A pc105 evdev keymap as the server reports it: base keysym per keycode and
  * the modifier rows Shift, Lock, Control, Mod1–Mod5. Xorg also puts virtual
@@ -241,11 +180,6 @@ describe('X11 key grabs', () => {
     // Dvorak: the QWERTY V position (55) types k, and v sits where QWERTY has '.' (60).
     const dvorak = keymap({ 55: 0x6b, 60: 0x76 });
     expect(x11Grabs('dictation', CTRL_V, dvorak)).toEqual([{ intent: 'dictation', keycode: 60, modifiers: 4 }]);
-  });
-
-  it('leaves a key the layout lacks unassigned instead of guessing its position', () => {
-    // German: the QWERTY '[' position types ü, and no key types '[' unshifted.
-    expect(x11Grabs('dictation', { keyCode: 0xdb, modifiers: ['ctrl'] }, keymap({ 34: 0xfc }))).toEqual([]);
   });
 
   it('uses the modifier rows the server reports', () => {

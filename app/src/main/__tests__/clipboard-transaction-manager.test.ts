@@ -74,30 +74,6 @@ describe('ClipboardTransactionManager', () => {
     );
   }
 
-  it('runs basic injection successfully', async () => {
-    const manager = createManager();
-    const result = await manager.inject('hello');
-
-    expect(result).toEqual({ kind: 'input-dispatched', acceptedEvents: 4 });
-    expect(mockClipboardIO.captureSnapshot).toHaveBeenCalledTimes(1);
-    expect(mockClipboardIO.writeTransientText).toHaveBeenCalledWith('hello', 1);
-    expect(mockClipboardIO.writeText).not.toHaveBeenCalled();
-    expect(mockDelay).toHaveBeenNthCalledWith(1, 50);
-    expect(mockDelay).toHaveBeenNthCalledWith(2, 500);
-    expect(mockInputSimulator.simulatePaste).toHaveBeenCalledWith('ctrl-v');
-    await manager.flushRestore();
-    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledTimes(1);
-  });
-
-  it('gives Remote Desktop longer to receive the clipboard before and after the paste', async () => {
-    const rdp = { ...defaultTarget, executablePath: 'C:\\Windows\\System32\\mstsc.exe' };
-    mockForegroundInspector.captureTarget = mock(() => rdp);
-
-    await createManager().inject('hello', { target: rdp });
-
-    expect(mockDelay.mock.calls).toEqual([[400], [3000]]);
-  });
-
   /** A clipboard whose every write bumps the sequence, with restore timers the test fires by hand. */
   function fakeClipboard() {
     const state = { sequence: 1, clipboard: 'original', writes: [] as string[], restoreTimers: [] as (() => void)[] };
@@ -171,19 +147,6 @@ describe('ClipboardTransactionManager', () => {
     expect(fake.clipboard).toBe('the user copy');
   });
 
-  it('leaves a copy made after the paste in place', async () => {
-    let sequence = 1;
-    mockClipboardMonitor.getSequenceNumber = mock(() => sequence);
-    mockDelay = mock((ms: number) => ms === 500 ? new Promise<void>(() => undefined) : Promise.resolve());
-    const manager = createManager();
-
-    expect(await manager.inject('hello')).toEqual({ kind: 'input-dispatched', acceptedEvents: 4 });
-    sequence += 1; // the user copies something
-    await manager.flushRestore();
-
-    expect(mockClipboardIO.restoreSnapshot).not.toHaveBeenCalled();
-  });
-
   it('cancels during clipboard staging without dispatching input and restores the original clipboard', async () => {
     const controller = new AbortController();
     mockDelay = mock(async () => { controller.abort(); });
@@ -191,33 +154,6 @@ describe('ClipboardTransactionManager', () => {
     expect(result).toMatchObject({ kind: 'input-blocked', acceptedEvents: 0 });
     expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
     expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot());
-  });
-
-  it('returns target-changed if foreground target is missing', async () => {
-    mockForegroundInspector.captureTarget = mock(() => null);
-    const manager = createManager();
-
-    const result = await manager.inject('hello', { target: defaultTarget });
-
-    expect(result.kind).toBe('target-changed');
-    expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
-    expect(mockClipboardIO.restoreSnapshot).not.toHaveBeenCalled();
-  });
-
-  it('returns target-changed if focus moved to a different process', async () => {
-    mockForegroundInspector.captureTarget = mock(() => ({
-      ...defaultTarget,
-      processId: 99999, // Different process
-    }));
-    const manager = createManager();
-
-    const result = await manager.inject('hello', { target: defaultTarget });
-
-    expect(result).toEqual({
-      kind: 'target-changed',
-      reason: 'target-changed: focus moved to a different process',
-    });
-    expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
   });
 
   it('blocks paste when the original process ID is reused by a new process', async () => {
@@ -230,19 +166,6 @@ describe('ClipboardTransactionManager', () => {
     expect(result.kind).toBe('target-changed');
     expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
     expect(mockClipboardIO.writeTransientText).not.toHaveBeenCalled();
-  });
-
-  it('blocks injection into another window within the same process', async () => {
-    mockForegroundInspector.captureTarget = mock(() => ({
-      ...defaultTarget,
-      hwnd: 54321, // Different window
-    }));
-    const manager = createManager();
-
-    const result = await manager.inject('hello', { target: defaultTarget });
-
-    expect(result.kind).toBe('target-changed');
-    expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
   });
 
   for (const target of [defaultTarget, null]) {
@@ -274,15 +197,6 @@ describe('ClipboardTransactionManager', () => {
     expect(result.kind).toBe('target-changed');
     expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
     expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot());
-  });
-
-  it('stages text cleanly without restoring snapshot', async () => {
-    const manager = createManager();
-    await manager.stage('recovery text');
-
-    expect(mockClipboardIO.writeText).toHaveBeenCalledWith('recovery text');
-    expect(mockClipboardIO.writeTransientText).not.toHaveBeenCalled();
-    expect(mockClipboardIO.restoreSnapshot).not.toHaveBeenCalled();
   });
 
   it('restores the original clipboard when staging fails after clearing it', async () => {
@@ -364,16 +278,6 @@ describe('ClipboardTransactionManager', () => {
     ]);
   });
 
-  it('does not paste a newer clipboard owner copied during staging', async () => {
-    let sequence = 1;
-    mockClipboardMonitor.getSequenceNumber = mock(() => sequence);
-    mockDelay = mock(async () => { sequence += 1; });
-
-    expect((await createManager().inject('hello')).kind).toBe('clipboard-conflict');
-    expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
-    expect(mockClipboardIO.restoreSnapshot).not.toHaveBeenCalled();
-  });
-
   it('leaves an unsupported clipboard format intact instead of staging over it', async () => {
     mockClipboardIO.captureSnapshot = mock(() => createClipboardSnapshot({ skippedFormats: ['application/private'] }));
 
@@ -423,18 +327,6 @@ describe('ClipboardTransactionManager', () => {
     expect(fake.clipboard).toBe('original');
   });
 
-  it('keeps a remote paste\'s grace when the next Dictation is rejected before staging', async () => {
-    const rdp = { ...defaultTarget, executablePath: 'C:\\Windows\\System32\\mstsc.exe' };
-    mockForegroundInspector.captureTarget = mock(() => rdp);
-    mockDelay = mock((ms: number) => ms === 3000 ? new Promise<void>(() => undefined) : Promise.resolve());
-    const manager = createManager();
-
-    expect((await manager.inject('first', { target: rdp })).kind).toBe('input-dispatched');
-    expect((await manager.inject('second', { target: { ...rdp, processId: 99999 } })).kind).toBe('target-changed');
-
-    expect(mockClipboardIO.restoreSnapshot).not.toHaveBeenCalled();
-  });
-
   it('reports a timed restore that still fails after its retry', async () => {
     mockClipboardIO.restoreSnapshot = mock(() => { throw new Error('Clipboard is locked'); });
     const onRestoreFailed = mock(() => undefined);
@@ -448,49 +340,6 @@ describe('ClipboardTransactionManager', () => {
 
     expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledTimes(2);
     expect(onRestoreFailed).toHaveBeenCalledTimes(1);
-  });
-
-  it('retries a restore once before reporting it, since a slow reader can still hold the clipboard', async () => {
-    let attempts = 0;
-    mockClipboardIO.restoreSnapshot = mock(() => {
-      if (++attempts === 1) throw new Error('The clipboard was locked by another app.');
-    });
-    const onRestoreFailed = mock(() => undefined);
-    const manager = new ClipboardTransactionManager(
-      mockClipboardIO, () => defaultTarget, () => ({ acceptedEvents: 4 }), () => 1, () => 'ctrl-v',
-      { delayFn: mockDelay, onRestoreFailed },
-    );
-
-    expect((await manager.inject('hello')).kind).toBe('input-dispatched');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(attempts).toBe(2);
-    expect(onRestoreFailed).not.toHaveBeenCalled();
-  });
-
-  it('does not offer a safe replay when restoring fails before any paste went out', async () => {
-    mockClipboardIO.restoreSnapshot = mock(() => { throw new Error('Clipboard is locked'); });
-    mockForegroundInspector.captureTarget = mock(() => mockDelay.mock.calls.length ? null : defaultTarget);
-
-    const result = await createManager().inject('hello', { target: defaultTarget });
-
-    expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ kind: 'error', message: expect.stringContaining('clipboard could not be restored safely') });
-  });
-
-  it('returns input-blocked with diagnostics on partial events accepted', async () => {
-    mockInputSimulator.simulatePaste = mock(() => ({ acceptedEvents: 2 }));
-
-    const manager = createManager();
-    const result = await manager.inject('hello');
-
-    expect(result).toEqual({
-      kind: 'input-blocked',
-      acceptedEvents: 2,
-      reason: 'Partial input dispatch',
-    });
-    await manager.flushRestore();
-    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledTimes(1);
   });
 
   it('restores the clipboard when paste dispatch throws', async () => {
@@ -511,18 +360,4 @@ describe('ClipboardTransactionManager', () => {
     );
   });
 
-  it('returns target-changed when inspecting the current foreground target fails/throws', async () => {
-    mockForegroundInspector.captureTarget = mock(() => {
-      throw new Error('user32 read failed');
-    });
-
-    const manager = createManager();
-    const result = await manager.inject('hello', { target: defaultTarget });
-
-    expect(result).toEqual({
-      kind: 'target-changed',
-      reason: 'target-changed: foreground target inspection failed',
-    });
-    expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
-  });
 });

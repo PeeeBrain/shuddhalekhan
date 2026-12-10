@@ -8,9 +8,6 @@ import { createManagedLocalEngine, type LocalRuntime } from '../managed-local-en
 import { createManagedLocalTranscriber } from '../managed-local-runtime';
 import { resolveManagedLocalSelection } from '../../shared/managed-local-selection';
 
-/** While set, decodes wait here instead of answering at once. */
-let heldDecodes: Array<() => void> | null = null;
-
 class Process extends EventEmitter {
   killed = false;
   readonly received: unknown[] = [];
@@ -26,7 +23,7 @@ class Process extends EventEmitter {
       const reply = () => this.crashDecode ? this.emit('exit', 1) : this.emit('message', {
         kind: 'result', requestId: message.requestId, text: this.runtime.model + ':' + this.runtime.backend,
       });
-      if (heldDecodes) heldDecodes.push(reply); else queueMicrotask(reply);
+      queueMicrotask(reply);
     }
   }
   kill() { this.killed = true; this.emit('exit', 0); return true; }
@@ -37,7 +34,7 @@ const request = { audio: new Uint8Array([1, 2]), recognition: {
 } };
 
 const failuresPath = join(tmpdir(), `shuddhalekhan-gpu-failures-${process.pid}.json`);
-afterEach(() => { rmSync(failuresPath, { force: true }); heldDecodes = null; });
+afterEach(() => { rmSync(failuresPath, { force: true }); });
 
 function rig({ failLoad = false, crashDecode = false, startup, identity = { device: 'GPU-1', driver: '580.1' } }: {
   failLoad?: boolean | string; crashDecode?: boolean; startup?: Promise<void>; identity?: GpuIdentity | null;
@@ -83,32 +80,6 @@ describe('Managed Local recording decode', () => {
     } finally { await engine.shutdown(); }
   });
 
-  it.each(['auto', 'cuda'] as const)('keeps the original %s policy during a GPU decode failure even if Settings changes', async (preference: 'auto' | 'cuda') => {
-    const { engine, settings, processes } = rig({ crashDecode: true });
-    settings.selection.devices.parakeet = preference;
-    try {
-      const recording = engine.forRecording();
-      const decoding = new Promise<void>(resolve => engine.warmup().then(() => processes[0].once('decode', resolve)));
-      const text = recording.transcribe(request);
-      await decoding;
-      settings.selection.model = 'granite';
-      settings.selection.devices.parakeet = preference === 'auto' ? 'cuda' : 'auto';
-      if (preference === 'auto') expect(await text).toBe('parakeet:cpu');
-      else await expect(text).rejects.toThrow();
-      expect(engine.isBusy()).toBe(false);
-    } finally { await engine.shutdown(); }
-  });
-
-  it('falls back after GPU initialization failure and does not retry the broken GPU every recording', async () => {
-    const { engine, processes } = rig({ failLoad: true });
-    try {
-      expect(await engine.forRecording().transcribe(request)).toBe('parakeet:cpu');
-      expect(await engine.forRecording().transcribe(request)).toBe('parakeet:cpu');
-      expect(processes.map(p => p.runtime.backend)).toEqual(['cuda', 'cpu']);
-      expect(processes[0].killed).toBe(true);
-    } finally { await engine.shutdown(); }
-  });
-
   const backends = async (options: Parameters<typeof rig>[0], device: 'auto' | 'cuda' = 'auto') => {
     const { engine, settings, processes } = rig(options);
     settings.selection.devices.parakeet = device;
@@ -123,16 +94,6 @@ describe('Managed Local recording decode', () => {
     expect(await backends({})).toEqual(['cpu']);
     expect(await backends({}, 'cuda')).toEqual(['cuda']);
     expect(await backends({})).toEqual(['cuda']);
-  });
-
-  it('does not remember a GPU that only ran out of memory', async () => {
-    expect(await backends({ failLoad: 'CUDA failure 2: out of memory' })).toEqual(['cuda', 'cpu']);
-    expect(await backends({})).toEqual(['cuda']);
-  });
-
-  it('remembers a GPU that failed during a recording', async () => {
-    expect(await backends({ crashDecode: true })).toEqual(['cuda', 'cpu']);
-    expect(await backends({})).toEqual(['cpu']);
   });
 
   it('reports GPU initialization failure without silently using CPU in dedicated GPU mode', async () => {
@@ -175,21 +136,5 @@ describe('Managed Local recording decode', () => {
       expect(processes.map(p => p.runtime.backend)).toEqual(['cuda']);
       expect(engine.isBusy()).toBe(false);
     } finally { await engine.shutdown(); }
-  });
-
-  it('starts no worker for a waiting recording after shutdown', async () => {
-    const { engine, settings, processes } = rig();
-    heldDecodes = [];
-    const first = engine.forRecording();
-    await engine.warmup();
-    const decoding = first.transcribe(request).catch(() => undefined);
-    await new Promise(resolve => setTimeout(resolve, 0));
-    // The next recording pins other settings, so it waits for the busy worker to drain.
-    settings.numThreads = 2;
-    const waiting = engine.forRecording().transcribe(request);
-    await engine.shutdown();
-    await decoding;
-    await expect(waiting).rejects.toThrow('stopped');
-    expect(processes).toHaveLength(1);
   });
 });

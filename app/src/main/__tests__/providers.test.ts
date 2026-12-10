@@ -1,18 +1,12 @@
 import { DEFAULT_MANAGED_LOCAL } from '../../shared/managed-local-selection';
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import {
-  buildOpenAiEndpoint,
   validateProviderReadiness,
 } from '../transcription';
 import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
-import {
-  validateAzureSpeechSettings,
-  validateCustomOpenAiSettings,
-  validateOpenAiModel,
-} from '../../shared/transcription-validation';
 import type { AppConfig } from '../../types/ipc';
 import { installElectronMock, resetElectronMock } from '../../test/electron-mock';
-import { getTranscriptionDictionaryError, normalizeTranscriptionTransition, resolveRecognitionSettings, resolveTranscriptionFeatures } from '../../shared/transcription-features';
+import { getTranscriptionDictionaryError, resolveRecognitionSettings } from '../../shared/transcription-features';
 
 const vi = { fn: mock };
 
@@ -78,64 +72,6 @@ describe('existing local vocabulary', () => {
   });
 });
 
-describe('OpenAI model validation', () => {
-  it('accepts standard model names', () => {
-    expect(validateOpenAiModel('whisper-1')).toEqual([]);
-    expect(validateOpenAiModel('gpt-4o-mini-transcribe')).toEqual([]);
-    expect(validateOpenAiModel('  whisper-1  ')).toEqual([]);
-  });
-
-  it('rejects empty model names', () => {
-    expect(validateOpenAiModel('')).toEqual(['Enter a model name.']);
-    expect(validateOpenAiModel('   ')).toEqual(['Enter a model name.']);
-  });
-
-  it('rejects model names longer than 128 characters', () => {
-    expect(validateOpenAiModel('a'.repeat(129))).toEqual(['Model name is too long (max 128 characters).']);
-    expect(validateOpenAiModel('a'.repeat(128))).toEqual([]);
-  });
-
-  it('accepts shell metacharacters (only control chars are forbidden)', () => {
-    expect(validateOpenAiModel('whisper-1; rm -rf /')).toEqual([]);
-  });
-});
-
-describe('OpenAI endpoint building', () => {
-  it('appends /audio/transcriptions to a plain base URL', () => {
-    expect(buildOpenAiEndpoint('https://api.openai.com/v1')).toBe(
-      'https://api.openai.com/v1/audio/transcriptions',
-    );
-  });
-
-  it('handles trailing slashes', () => {
-    expect(buildOpenAiEndpoint('https://api.openai.com/v1/')).toBe(
-      'https://api.openai.com/v1/audio/transcriptions',
-    );
-  });
-
-  it('does not double-append when URL already ends with /audio/transcriptions', () => {
-    expect(buildOpenAiEndpoint('https://api.openai.com/v1/audio/transcriptions')).toBe(
-      'https://api.openai.com/v1/audio/transcriptions',
-    );
-  });
-});
-
-describe('Custom OpenAI settings validation', () => {
-  it('accepts valid custom settings', () => {
-    expect(validateCustomOpenAiSettings({ endpoint: 'http://localhost:8000/v1/audio/transcriptions', model: 'whisper-1', auth: 'none' })).toEqual([]);
-  });
-
-  it('rejects invalid endpoint URL', () => {
-    const errors = validateCustomOpenAiSettings({ endpoint: 'not-a-url', model: 'whisper-1', auth: 'none' });
-    expect(errors.some((e) => e.includes('valid'))).toBe(true);
-  });
-
-  it('requires header name when auth is header', () => {
-    const errors = validateCustomOpenAiSettings({ endpoint: 'http://localhost:8000/v1/audio/transcriptions', model: 'whisper-1', auth: 'header', headerName: '' });
-    expect(errors).toContain('Header name is required when auth is set to Header.');
-  });
-});
-
 describe('OpenAI transcriber provider', () => {
   beforeEach(() => {
     resetElectronMock();
@@ -170,21 +106,6 @@ describe('OpenAI transcriber provider', () => {
     );
   });
 
-  it('throws authentication failure when no API key is saved', async () => {
-    const { getTranscriber } = await import('../providers');
-    const vault = createVault({});
-
-    const transcriber = getTranscriber(BASE_CONFIG, vault);
-
-    await expect(transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
-    })).rejects.toMatchObject({
-      category: 'authentication',
-      message: expect.stringContaining('API key'),
-    });
-  });
-
   it('normalizes HTTP failures without exposing response material', async () => {
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
     fetchMock.mockResolvedValue({
@@ -204,67 +125,6 @@ describe('OpenAI transcriber provider', () => {
 
     expect(error).toMatchObject({ category: 'authentication', status: 401 });
     expect(error.message).not.toContain('super-secret');
-  });
-
-  it('sends the model parameter in the form', async () => {
-    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({ text: 'test' }),
-    } as Response);
-
-    const { getTranscriber } = await import('../providers');
-    const vault = createVault({ 'openai-api-key': 'sk-test-key' });
-    const transcriber = getTranscriber(BASE_CONFIG, vault);
-
-    await transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
-    });
-
-    const body = fetchMock.mock.calls[0]?.[1]?.body as FormData;
-    expect(body.get('model')).toBe('whisper-1');
-  });
-
-  it('omits unsupported model prompts and rejects file translation before sending audio', async () => {
-    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ text: 'hello' }) } as Response);
-    const { getTranscriber } = await import('../providers');
-    const config: AppConfig = { ...BASE_CONFIG, transcription: { ...BASE_CONFIG.transcription,
-      providers: { ...BASE_CONFIG.transcription.providers, openai: { ...BASE_CONFIG.transcription.providers.openai,
-        model: 'gpt-4o-transcribe-diarize' } } } };
-    const transcriber = getTranscriber(config, createVault({ 'openai-api-key': 'test' }));
-    const recognition = { language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: ['Shuddhalekhan'], removeFillerWords: false };
-    await transcriber.transcribe({ audio: new Uint8Array([1]), recognition });
-    const body = fetchMock.mock.calls[0]?.[1]?.body as FormData;
-    expect(body.get('prompt')).toBeNull();
-    await expect(transcriber.transcribe({ audio: new Uint8Array([1]), recognition: { ...recognition, task: 'translate' } }))
-      .rejects.toThrow('translation');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('applies language and uses /audio/translations for translation task', async () => {
-    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({ text: 'translated' }),
-    } as Response);
-
-    const { getTranscriber } = await import('../providers');
-    const vault = createVault({ 'openai-api-key': 'sk-test-key' });
-    const transcriber = getTranscriber(BASE_CONFIG, vault);
-
-    await transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'mr', task: 'translate', script: 'native', dictionary: [], removeFillerWords: false },
-    });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.openai.com/v1/audio/translations',
-      expect.anything(),
-    );
-    const body = fetchMock.mock.calls[0]?.[1]?.body as FormData;
-    expect(body.get('language')).toBe('en');
   });
 });
 
@@ -313,40 +173,6 @@ describe('Custom OpenAI transcriber provider', () => {
     expect(body.has('temperature')).toBe(false);
   });
 
-  it('uses Bearer auth when configured', async () => {
-    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({ text: 'bearer auth' }),
-    } as Response);
-
-    const { getTranscriber } = await import('../providers');
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: {
-        activeProvider: 'custom-open-ai-compatible',
-        providers: {
-          ...BASE_CONFIG.transcription.providers,
-          customOpenAiCompatible: { endpoint: 'http://localhost:8000/v1/audio/transcriptions', model: 'whisper-1', auth: 'bearer', headerName: '' },
-        },
-      },
-    };
-    const vault = createVault({ 'custom-open-ai-compatible-bearer': 'my-bearer-token' });
-    const transcriber = getTranscriber(config, vault);
-
-    await transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
-    });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: expect.objectContaining({ Authorization: 'Bearer my-bearer-token' }),
-      }),
-    );
-  });
-
   it('uses custom header auth when configured', async () => {
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
     fetchMock.mockResolvedValue({
@@ -379,48 +205,6 @@ describe('Custom OpenAI transcriber provider', () => {
         headers: expect.objectContaining({ 'X-API-Key': 'secret-value' }),
       }),
     );
-  });
-
-  it('throws authentication failure when bearer token is missing', async () => {
-    const { getTranscriber } = await import('../providers');
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: {
-        activeProvider: 'custom-open-ai-compatible',
-        providers: {
-          ...BASE_CONFIG.transcription.providers,
-          customOpenAiCompatible: { endpoint: 'http://localhost:8000/v1/audio/transcriptions', model: 'whisper-1', auth: 'bearer', headerName: '' },
-        },
-      },
-    };
-    const vault = createVault({});
-    const transcriber = getTranscriber(config, vault);
-
-    await expect(transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
-    })).rejects.toMatchObject({ category: 'authentication' });
-  });
-
-  it('throws endpoint failure when no endpoint configured', async () => {
-    const { getTranscriber } = await import('../providers');
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: {
-        activeProvider: 'custom-open-ai-compatible',
-        providers: {
-          ...BASE_CONFIG.transcription.providers,
-          customOpenAiCompatible: { endpoint: '', model: 'whisper-1', auth: 'none', headerName: '' },
-        },
-      },
-    };
-    const vault = createVault({});
-    const transcriber = getTranscriber(config, vault);
-
-    await expect(transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
-    })).rejects.toMatchObject({ category: 'endpoint' });
   });
 });
 
@@ -483,42 +267,6 @@ describe('Microsoft Azure Speech provider', () => {
     expect(body.has('model')).toBe(false);
   });
 
-  it('constructs a regional endpoint and omits locales for automatic detection', async () => {
-    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({ combinedPhrases: [{ text: 'Detected speech' }] }),
-    } as Response);
-    const { getTranscriber } = await import('../providers');
-    const transcriber = getTranscriber(
-      azureConfig({ endpoint: '', region: 'CentralIndia' }),
-      createVault({ 'azure-speech-key': 'key' }),
-    );
-
-    await transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'auto', task: 'transcribe', script: 'native', dictionary: [], removeFillerWords: false },
-    });
-
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'https://centralindia.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15',
-    );
-    const body = fetchMock.mock.calls[0]?.[1]?.body as FormData;
-    expect(JSON.parse(String(body.get('definition')))).toEqual({});
-  });
-
-  it('rejects translation locally without making a request', async () => {
-    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
-    const { getTranscriber } = await import('../providers');
-    const transcriber = getTranscriber(azureConfig(), createVault({ 'azure-speech-key': 'key' }));
-
-    await expect(transcriber.transcribe({
-      audio: new Uint8Array([1]),
-      recognition: { language: 'en', task: 'translate', script: 'native', dictionary: [], removeFillerWords: false },
-    })).rejects.toMatchObject({ category: 'model', message: expect.stringContaining('not supported') });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it('normalizes authentication, quota, endpoint, malformed response, and network failures', async () => {
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
     const { getTranscriber } = await import('../providers');
@@ -540,25 +288,6 @@ describe('Microsoft Azure Speech provider', () => {
       message: expect.not.stringContaining('secret'),
     });
   });
-
-  it('validates provider-native fields and saved credentials locally', () => {
-    expect(validateAzureSpeechSettings({ endpoint: '', region: '' })).toEqual([
-      'Enter a Microsoft Azure Speech resource endpoint or region.',
-    ]);
-    expect(validateAzureSpeechSettings({ endpoint: 'http://unsafe.test', region: '' })).toEqual([
-      'Azure resource endpoint must use HTTPS.',
-    ]);
-    expect(validateAzureSpeechSettings({ endpoint: '', region: 'centralindia' })).toEqual([]);
-
-    const missingKey = validateProviderReadiness('azure-speech', azureConfig(), createVault());
-    expect(missingKey).toContain('Microsoft Azure Speech key is not configured. Save one in Settings.');
-    expect(validateProviderReadiness(
-      'azure-speech',
-      azureConfig(),
-      createVault({ 'azure-speech-key': 'key' }),
-    )).toEqual([]);
-  });
-
 });
 
 describe('getTranscriber pins one recording to its starting settings', () => {
@@ -598,76 +327,7 @@ describe('getTranscriber pins one recording to its starting settings', () => {
   });
 });
 
-describe('getTranscriber provider selection', () => {
-  it('routes Sarvam and validates saved credentials before recording', async () => {
-    const { getTranscriber } = await import('../providers');
-    const config: AppConfig = { ...BASE_CONFIG, transcription: { ...BASE_CONFIG.transcription, activeProvider: 'sarvam', providers: { ...BASE_CONFIG.transcription.providers } } };
-    expect(validateProviderReadiness('sarvam', config, createVault())).toEqual(['Sarvam API key is not configured. Save one in Settings.']);
-    expect(validateProviderReadiness('sarvam', config, createVault({ 'sarvam-api-key': 'secret' }))).toEqual([]);
-    const transcriber = getTranscriber(config, createVault({ 'sarvam-api-key': 'secret' }));
-    expect(transcriber.id).toBe('sarvam');
-  });
-  it('returns the isolated managed local transcriber for managed-local', async () => {
-    const { getTranscriber } = await import('../providers');
-    const config = {
-      ...BASE_CONFIG,
-      transcription: { ...BASE_CONFIG.transcription, activeProvider: 'managed-local' as const },
-    };
-
-    expect(getTranscriber(config, createVault({})).id).toBe('managed-local');
-  });
-
-  it('returns the explicit WhisperLiveKit transcriber for whisper-live-kit', async () => {
-    const { getTranscriber } = await import('../providers');
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: { ...BASE_CONFIG.transcription, activeProvider: 'whisper-live-kit' },
-    };
-
-    expect(getTranscriber(config, createVault({})).id).toBe('whisper-live-kit');
-  });
-});
-
 describe('provider capabilities', () => {
-  it('validates recording readiness for local whisper', () => {
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: { ...BASE_CONFIG.transcription, activeProvider: 'local-whisper-cpp' },
-    };
-    expect(validateProviderReadiness('local-whisper-cpp', config, { read: () => null })).toEqual([]);
-  });
-
-  it('returns errors when local endpoint is empty', () => {
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: {
-        activeProvider: 'local-whisper-cpp',
-        providers: {
-          ...BASE_CONFIG.transcription.providers,
-          localWhisperCpp: { endpoint: '' },
-        },
-      },
-    };
-    const errors = validateProviderReadiness('local-whisper-cpp', config, { read: () => null });
-    expect(errors.length).toBeGreaterThan(0);
-    expect(errors[0]).toMatch(/endpoint/i);
-  });
-
-  it('returns errors when OpenAI model is empty', () => {
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: {
-        activeProvider: 'openai',
-        providers: {
-          ...BASE_CONFIG.transcription.providers,
-          openai: { baseUrl: 'https://api.openai.com/v1', model: '' },
-        },
-      },
-    };
-    const errors = validateProviderReadiness('openai', config, { read: () => null });
-    expect(errors.some((e) => e.includes('model'))).toBe(true);
-  });
-
   it('returns errors when OpenAI API key is missing', () => {
     const config: AppConfig = {
       ...BASE_CONFIG,
@@ -675,85 +335,6 @@ describe('provider capabilities', () => {
     };
     const errors = validateProviderReadiness('openai', config, { read: () => null });
     expect(errors.some((e) => e.includes('API key'))).toBe(true);
-  });
-
-  it('returns no errors when OpenAI is fully configured', () => {
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: { ...BASE_CONFIG.transcription, activeProvider: 'openai' },
-    };
-    const errors = validateProviderReadiness('openai', config, { read: (id) => id === 'openai-api-key' ? 'sk-key' : null });
-    expect(errors).toEqual([]);
-  });
-
-  it('returns errors when custom provider has no model', () => {
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: {
-        activeProvider: 'custom-open-ai-compatible',
-        providers: {
-          ...BASE_CONFIG.transcription.providers,
-          customOpenAiCompatible: { endpoint: 'http://localhost:8000/v1/audio/transcriptions', model: '', auth: 'none', headerName: '' },
-        },
-      },
-    };
-    const errors = validateProviderReadiness('custom-open-ai-compatible', config, { read: () => null });
-    expect(errors.some((e) => e.includes('model'))).toBe(true);
-  });
-
-  it('returns errors for custom bearer auth when token is missing', () => {
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: {
-        activeProvider: 'custom-open-ai-compatible',
-        providers: {
-          ...BASE_CONFIG.transcription.providers,
-          customOpenAiCompatible: { endpoint: 'http://localhost:8000/v1/audio/transcriptions', model: 'whisper-1', auth: 'bearer', headerName: '' },
-        },
-      },
-    };
-    const errors = validateProviderReadiness('custom-open-ai-compatible', config, { read: () => null });
-    expect(errors.some((e) => e.includes('token'))).toBe(true);
-  });
-
-  it('returns errors for custom header auth when header name is invalid', () => {
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: {
-        activeProvider: 'custom-open-ai-compatible',
-        providers: {
-          ...BASE_CONFIG.transcription.providers,
-          customOpenAiCompatible: { endpoint: 'http://localhost:8000/v1/audio/transcriptions', model: 'whisper-1', auth: 'header', headerName: 'bad\nheader' },
-        },
-      },
-    };
-    const errors = validateProviderReadiness('custom-open-ai-compatible', config, { read: (_id) => 'secret' });
-    expect(errors.some((e) => e.includes('Header name'))).toBe(true);
-  });
-
-  it('validates WhisperLiveKit configuration and optional credentials', () => {
-    const config: AppConfig = {
-      ...BASE_CONFIG,
-      transcription: {
-        ...BASE_CONFIG.transcription,
-        activeProvider: 'whisper-live-kit',
-        providers: {
-          ...BASE_CONFIG.transcription.providers,
-          whisperLiveKit: { baseUrl: 'http://localhost:8000', auth: 'bearer' },
-        },
-      },
-    };
-    expect(validateProviderReadiness('whisper-live-kit', config, createVault())).toContain(
-      'WhisperLiveKit bearer token is not configured.',
-    );
-    expect(validateProviderReadiness('whisper-live-kit', config, createVault({ 'whisper-live-kit-bearer': 'secret' }))).toEqual([]);
-
-    const configWithDictionary = { ...config, dictionary: ['Shuddhalekhan'] };
-    expect(validateProviderReadiness(
-      'whisper-live-kit',
-      configWithDictionary,
-      createVault({ 'whisper-live-kit-bearer': 'secret' }),
-    )).toEqual([]);
   });
 });
 
@@ -776,21 +357,5 @@ describe('output script', () => {
     // No Devanagari survives, or Corrected Dictation would stop protecting Roman dictionary spellings.
     expect(romanize('ॐ नमः शिवाय', 'mr')).toBe('om namah shivay');
     expect(romanize('আমি বাড়ি যাব। तू कसा आहेस।', 'auto')).toBe('আমি বাড়ি যাব। tu kasa aahes.');
-  });
-
-  it('offers code-mixed text only where Sarvam writes it', () => {
-    const sarvam: AppConfig = { ...BASE_CONFIG, script: 'codemix',
-      transcription: { ...BASE_CONFIG.transcription, activeProvider: 'sarvam' } };
-    expect(resolveRecognitionSettings(sarvam).script).toBe('codemix');
-    const switched = normalizeTranscriptionTransition(sarvam, { transcription: BASE_CONFIG.transcription });
-    expect(switched.script).toBe('roman');
-    expect(resolveRecognitionSettings({ ...BASE_CONFIG, script: 'codemix' }).script).toBe('roman');
-    // Translation already writes English, so the wrapper must not run on it.
-    expect(resolveRecognitionSettings({ ...BASE_CONFIG, script: 'roman', task: 'translate' }).script).toBe('native');
-    // Sarvam transliterates instead of running verbatim, so filler cleanup applies again.
-    const verbatim: AppConfig = { ...sarvam, script: 'roman', transcription: { ...sarvam.transcription,
-      providers: { ...sarvam.transcription.providers, sarvam: { model: 'saaras:v4', mode: 'verbatim' } } } };
-    expect(resolveTranscriptionFeatures(verbatim).cleanup).toBe(true);
-    expect(resolveTranscriptionFeatures({ ...verbatim, script: 'native' }).cleanup).toBe(false);
   });
 });

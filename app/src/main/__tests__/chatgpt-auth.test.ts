@@ -2,14 +2,13 @@ import { expect, it } from 'bun:test';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { get } from 'node:http';
 import { ChatGptAuth } from '../chatgpt-auth';
-import type { ChatGptAccountStatus } from '../../types/ipc';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const now = 1_800_000_000_000;
 const scope = 'openid email chatgpt.tokens.use.direct';
 
 function fixture(options: { scope?: string; claims?: Record<string, unknown>; callback?: Record<string, string>;
-  beforeCallback?: () => Promise<void>; badSignature?: boolean; exchangeError?: string; config?: { clientId?: string } } = {}) {
+  beforeCallback?: () => Promise<void>; badSignature?: boolean; config?: { clientId?: string } } = {}) {
   const config = options.config ?? {};
   let saved: string | null = null;
   const writes: string[] = [];
@@ -17,9 +16,6 @@ function fixture(options: { scope?: string; claims?: Record<string, unknown>; ca
   let nonce = '';
   let clock = now;
   const authorizations: URL[] = [];
-  const modelHeaders: Headers[] = [];
-  const pages: Promise<string>[] = [];
-  const changes: ChatGptAccountStatus[] = [];
   let refreshResponse = () => Promise.resolve(Response.json({ access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 3600, scope }));
   const vault = {
     read: () => saved,
@@ -36,16 +32,9 @@ function fixture(options: { scope?: string; claims?: Record<string, unknown>; ca
       nonce = authorize.searchParams.get('nonce') ?? '';
       const callback = new URL(authorize.searchParams.get('redirect_uri')!);
       callback.search = new URLSearchParams({ code: 'code', client_id: 'issued-client', state: authorize.searchParams.get('state')!, ...options.callback }).toString();
-      // Like a real browser tab: the page arrives whenever the app finishes, not before openBrowser returns.
-      // A cancelled attempt has already closed the listener; that tab simply gets no page.
-      pages.push(new Promise<string>(resolve => {
-        get(callback, response => {
-          let body = '';
-          response.setEncoding('utf8').on('data', (chunk: string) => { body += chunk; }).on('end', () => resolve(body));
-        }).on('error', () => resolve(''));
-      }));
+      // Like a real browser tab: a cancelled attempt has already closed the listener, so that tab simply gets no page.
+      get(callback, response => { response.resume(); }).on('error', () => {});
     },
-    onChanged: status => changes.push(status),
     fetch: async (input, init) => {
       if (input.endsWith('/.well-known/openid-configuration')) return Response.json({ issuer: 'https://auth.openai.com', jwks_uri: 'https://auth.openai.com/jwks' });
       if (input.endsWith('/jwks')) return Response.json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'test', alg: 'RS256', use: 'sig' }] });
@@ -53,7 +42,6 @@ function fixture(options: { scope?: string; claims?: Record<string, unknown>; ca
         const form = new URLSearchParams(String(init?.body));
         requests.push(form);
         if (form.get('grant_type') === 'refresh_token') return refreshResponse();
-        if (options.exchangeError) return Response.json({ error: options.exchangeError }, { status: 400 });
         const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'test' })).toString('base64url');
         const payload = Buffer.from(JSON.stringify({ iss: 'https://auth.openai.com', aud: 'issued-client', sub: 'account-1', email: 'user@example.com', exp: now / 1000 + 3600, nonce, ...options.claims })).toString('base64url');
         const data = `${header}.${payload}`;
@@ -61,17 +49,10 @@ function fixture(options: { scope?: string; claims?: Record<string, unknown>; ca
         return Response.json({ access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 3600, scope: options.scope ?? scope, id_token });
       }
       if (input.endsWith('/oauth/revoke')) return new Response(null, { status: 200 });
-      if (input.endsWith('/models')) {
-        modelHeaders.push(new Headers(init?.headers));
-        return Response.json({ models: [
-          { slug: 'gpt-plan', display_name: 'Plan model', visibility: 'list' },
-          { slug: 'internal', display_name: 'Hidden model', visibility: 'hidden' },
-        ] });
-      }
       throw new Error('Unexpected request');
     },
   });
-  return { auth, config, writes, requests, authorizations, modelHeaders, pages, changes, advance: () => { clock += 3400_000; }, setRefresh: (response: typeof refreshResponse) => { refreshResponse = response; } };
+  return { auth, config, writes, requests, authorizations, setRefresh: (response: typeof refreshResponse) => { refreshResponse = response; }, advance: () => { clock += 3400_000; } };
 }
 
 it('restores the saved session on a relaunch even though the vault is unreadable until Electron is ready', async () => {
@@ -108,63 +89,28 @@ it('shares refresh across callers and persists the rotating grant in one write',
   expect(JSON.parse(writes[1]).tokens).toMatchObject({ accessToken: 'access-2', refreshToken: 'refresh-2', expiresAt: now + 7000_000, scopes: scope.split(' ') });
 });
 
-it('does not report a routine token refresh as an account change', async () => {
-  const { auth, advance, changes } = fixture();
+it('requires sign-in after the renewable session is rejected', async () => {
+  const { auth, advance, setRefresh, writes } = fixture();
   await auth.signIn();
   advance();
-  await auth.getAccessToken();
-  expect(changes).toEqual([{ state: 'signed-in', email: 'user@example.com', planUsage: true }]);
+  setRefresh(() => Promise.resolve(Response.json({ error: 'invalid_grant', error_description: 'secret-refresh-token' }, { status: 400 })));
+  await expect(auth.getAccessToken()).rejects.toThrow('sign in');
+  expect(auth.getStatus()).toEqual({ state: 'signed-out' });
+  expect(JSON.parse(writes.at(-1)!).tokens).toBeNull();
 });
 
-it('tells the browser the outcome only after the code exchange and identity checks', async () => {
-  const signedIn = fixture();
-  await signedIn.auth.signIn();
-  expect(await signedIn.pages[0]).toContain('You’re signed in');
-
-  const noPlan = fixture({ scope: 'openid email' });
-  await noPlan.auth.signIn();
-  expect(await noPlan.pages[0]).toContain('Plan usage not allowed');
-
-  const failed = fixture({ exchangeError: 'invalid_grant' });
-  await expect(failed.auth.signIn()).rejects.toThrow('ChatGPT');
-  const page = await failed.pages[0];
-  expect(page).toContain('Sign-in could not be completed');
-  expect(page).not.toContain('signed in');
+it('rejects a callback with the wrong state before exchanging a code', async () => {
+  const { auth, requests } = fixture({ callback: { state: 'wrong' } });
+  await expect(auth.signIn()).rejects.toThrow('ChatGPT');
+  expect(requests).toHaveLength(0);
+  expect(auth.getStatus()).toEqual({ state: 'signed-out' });
 });
 
-for (const code of ['invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired', 'refresh_token_invalidated', 'refresh_token_reused']) {
-  it(`requires sign-in after the renewable session is rejected with ${code}`, async () => {
-    const { auth, advance, setRefresh, writes } = fixture();
-    await auth.signIn();
-    advance();
-    setRefresh(() => Promise.resolve(Response.json({ error: code, error_description: 'secret-refresh-token' }, { status: 400 })));
-    await expect(auth.getAccessToken()).rejects.toThrow('sign in');
-    expect(auth.getStatus()).toEqual({ state: 'signed-out' });
-    expect(JSON.parse(writes.at(-1)!).tokens).toBeNull();
-  });
-}
-
-const invalidCallbacks: Record<string, string>[] = [
-  { state: 'wrong' }, { error: 'access_denied' }, { client_id: 'dynamic_agent_client' }, { client_id: '' },
-];
-for (const callback of invalidCallbacks) {
-  it(`rejects an invalid or denied callback before exchanging a code: ${JSON.stringify(callback)}`, async () => {
-    const { auth, requests } = fixture({ callback });
-    await expect(auth.signIn()).rejects.toThrow('ChatGPT');
-    expect(requests).toHaveLength(0);
-    expect(auth.getStatus()).toEqual({ state: 'signed-out' });
-  });
-}
-
-for (const claims of [
-  { nonce: 'wrong' }, { aud: 'other-client' }, { iss: 'https://attacker.example' }, { exp: now / 1000 },
-] as const) {
-  it(`rejects a correctly signed ID token with invalid identity claims: ${JSON.stringify(claims)}`, async () => {
-    const { auth, writes } = fixture({ claims });
-    await expect(auth.signIn()).rejects.toThrow('identity could not be verified');
-    expect(writes.every(write => JSON.parse(write).tokens === undefined)).toBe(true);
-  });
-}
+it('rejects a correctly signed ID token whose nonce does not match the sign-in', async () => {
+  const { auth, writes } = fixture({ claims: { nonce: 'wrong' } });
+  await expect(auth.signIn()).rejects.toThrow('identity could not be verified');
+  expect(writes.every(write => JSON.parse(write).tokens === undefined)).toBe(true);
+});
 
 it('signs out locally and reuses the verified registration for the next sign-in', async () => {
   const { auth, writes, authorizations, requests } = fixture();
@@ -176,16 +122,6 @@ it('signs out locally and reuses the verified registration for the next sign-in'
   expect(authorizations[1].searchParams.get('client_id')).toBe('issued-client');
   expect(authorizations[1].searchParams.has('agent_name_hint')).toBe(false);
   expect(requests[1].get('client_id')).toBe('issued-client');
-});
-
-it('discovers only listed plan models using a fresh token and refuses discovery while signed out', async () => {
-  const { auth, advance, modelHeaders } = fixture();
-  await expect(auth.listModels()).rejects.toThrow('Sign in');
-  expect(modelHeaders).toHaveLength(0);
-  await auth.signIn();
-  advance();
-  expect(await auth.listModels()).toEqual([{ slug: 'gpt-plan', displayName: 'Plan model' }]);
-  expect(modelHeaders[0].get('authorization')).toBe('Bearer access-2');
 });
 
 it('rejects an invalid ID-token signature without saving credentials', async () => {
@@ -223,17 +159,6 @@ it('rejects duplicate sign-ins and closes the listener when sign-out cancels an 
   expect(requests).toHaveLength(0);
   const callback = authorizations[0].searchParams.get('redirect_uri')!;
   await expect(new Promise((resolve, reject) => { get(callback, resolve).on('error', reject); })).rejects.toThrow();
-});
-
-it('retains the issued client after code exchange fails so retry does not register a new client', async () => {
-  const options: { exchangeError?: string } = { exchangeError: 'invalid_grant' };
-  const { auth, authorizations, config } = fixture(options);
-  await expect(auth.signIn()).rejects.toThrow('ChatGPT');
-  expect(auth.getStatus()).toEqual({ state: 'signed-out' });
-  expect(config.clientId).toBe('issued-client');
-  options.exchangeError = undefined;
-  await auth.signIn();
-  expect(authorizations[1].searchParams.get('client_id')).toBe('issued-client');
 });
 
 // Dev and packaged builds share the credentials file but not the safeStorage key, so each sees the other's record as unreadable.

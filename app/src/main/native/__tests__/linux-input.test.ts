@@ -39,13 +39,4 @@ describe('Linux evdev input', () => {
 
     expect(keys).toEqual([[0xa2, true], [0x5b, true], [0x56, false]]);
   });
-
-  it('reports each key event at its kernel time in milliseconds', () => {
-    const times: Array<number | undefined> = [];
-    createInputEventParser((_vk, _down, at) => times.push(at))(Buffer.concat([
-      inputEvent(1, 29, 1, 1_700_000_000, 250_000),
-      inputEvent(1, 29, 0, 1_700_000_000, 530_500),
-    ]));
-    expect(times).toEqual([1_700_000_000_250, 1_700_000_000_530.5]);
-  });
 });

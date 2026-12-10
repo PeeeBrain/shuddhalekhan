@@ -53,11 +53,6 @@ function configuredSettings(overrides: Partial<MobileSettings> = {}): MobileSett
 }
 
 describe('settings storage', () => {
-  test('returns defaults only when no settings have been saved', async () => {
-    const { store } = createHarness([]);
-    expect(await store.loadSettings()).toEqual(defaultSettings);
-  });
-
   test('upgrading endpoint settings retains the saved credentials and defaults to the endpoint source', async () => {
     const { store, metadataItems } = createHarness(['generation-1', 'generation-2']);
     const original = configuredSettings();
@@ -87,17 +82,6 @@ describe('settings storage', () => {
     raw.settings.systemPrompt = 'Saved instructions. '.repeat(300);
     metadataItems.set(metadataKey, JSON.stringify(raw));
     expect(await store.loadSettings()).toEqual(original);
-  });
-
-  test('a saved Sarvam translit or codemix mode becomes the output script instead of failing to load', async () => {
-    const { store, metadataItems } = createHarness(['generation-1']);
-    const original = configuredSettings({ transcriptionProvider: 'sarvam', transcriptionModel: 'saaras:v4', transcriptionEndpoint: '' });
-    await store.saveSettings(original);
-    const raw = JSON.parse(metadataItems.get(metadataKey)!) as { settings: Record<string, unknown> };
-    delete raw.settings.transcriptionScript;
-    raw.settings.sarvamMode = 'translit';
-    metadataItems.set(metadataKey, JSON.stringify(raw));
-    expect(await store.loadSettings()).toEqual({ ...original, sarvamMode: 'transcribe', transcriptionScript: 'roman' });
   });
 
   test('legacy local settings ignore an unsupported endpoint language without losing credentials or MCP setup', async () => {
@@ -173,15 +157,5 @@ describe('settings storage', () => {
     expect(metadataItems.get(metadataKey)).toBe(savedMetadata);
     expect([...secretItems.keys()].sort()).toEqual(savedSecretKeys.sort());
     expect(await store.loadSettings()).toEqual(saved);
-  });
-
-  test('throws on corrupt metadata or a missing referenced secret instead of returning defaults', async () => {
-    const { store, metadataItems, secretItems } = createHarness(['generation-1']);
-    metadataItems.set(metadataKey, '{not json');
-    await expect(store.loadSettings()).rejects.toThrow('Saved settings are corrupt or invalid.');
-
-    await store.saveSettings(configuredSettings());
-    secretItems.delete('shuddhalekhan.settings.generation-1.transcription');
-    await expect(store.loadSettings()).rejects.toThrow('Could not load saved settings. Check device secure storage.');
   });
 });

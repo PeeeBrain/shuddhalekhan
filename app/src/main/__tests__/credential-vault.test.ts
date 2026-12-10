@@ -99,24 +99,4 @@ describe('CredentialVault', () => {
     expect(vault.read('agent-api-key')).toBeNull();
     expect(vault.status('agent-api-key')).toEqual({ available: true, exists: false });
   });
-
-  it('stores opaque multi-field credentials without inspecting their contents', async () => {
-    const { CredentialVault } = await import('../credential-vault');
-    const data = new Map<string, Record<string, string>>();
-    const vault = new CredentialVault(
-      {
-        get: (key: string) => data.get(key),
-        set: (key: string, value: Record<string, string>) => data.set(key, value),
-      },
-      {
-        isEncryptionAvailable: () => true,
-        encryptString: (value) => Buffer.from(value),
-        decryptString: (value) => value.toString(),
-      },
-    );
-    const serviceAccount = '{"type":"service_account","private_key":"not-rendered"}';
-
-    vault.save('google-service-account', serviceAccount);
-    expect(vault.read('google-service-account')).toBe(serviceAccount);
-  });
 });

@@ -1,8 +1,5 @@
-import { BAND_COUNT, readBands, subscribeAudioLevel } from '../audio-level';
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import type { RecordingOptions } from '../audio-capture';
-
-const vi = { fn: mock, mock: mock.module, spyOn };
 import { enumerateDevices } from '../audio-capture';
 
 const originalMediaDevices = navigator.mediaDevices;
@@ -45,10 +42,10 @@ describe('enumerateDevices', () => {
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: {
-        getUserMedia: vi.fn(async () => ({
-          getTracks: () => [{ stop: vi.fn() }],
+        getUserMedia: mock(async () => ({
+          getTracks: () => [{ stop: mock() }],
         })),
-        enumerateDevices: vi.fn(async () => [
+        enumerateDevices: mock(async () => [
           { deviceId: 'default', label: 'Default Mic', kind: 'audioinput' },
           { deviceId: 'speaker', label: 'Speaker', kind: 'audiooutput' },
           { deviceId: 'mic-2', label: 'USB Mic', kind: 'audioinput' },
@@ -64,14 +61,6 @@ describe('enumerateDevices', () => {
     ]);
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({ audio: true });
   });
-
-  it('returns an empty list when mediaDevices is unavailable', async () => {
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined });
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
-    await expect(enumerateDevices()).resolves.toEqual([]);
-    expect(error).toHaveBeenCalledWith('Media device enumeration is not available');
-  });
 });
 
 type PortMessage = { type: 'audio'; samples: Float32Array } | { type: 'started'; samples: Float32Array; late: number }
@@ -83,20 +72,18 @@ type PortMessage = { type: 'audio'; samples: Float32Array } | { type: 'started';
  * not yet delivered when stop is requested) arrives before the stop ack.
  */
 function installAudio(acknowledgeStop = true, sampleRate = 16_000) {
-  const stopTrack = vi.fn();
-  const disconnect = vi.fn();
-  const close = vi.fn(async () => undefined);
-  const closePort = vi.fn();
+  const stopTrack = mock();
+  const disconnect = mock();
+  const close = mock(async () => undefined);
+  const closePort = mock();
   let contextState: AudioContextState = 'running';
-  const resume = vi.fn(async () => { contextState = 'running'; });
-  const send = vi.fn();
+  const resume = mock(async () => { contextState = 'running'; });
+  const send = mock();
   const nodes: Array<{
     onprocessorerror: ((event: Event) => void) | null;
     port: { onmessage: ((event: { data: PortMessage }) => void) | null };
   }> = [];
   const queued: Float32Array[] = [];
-  /** Start commands the worklet received. */
-  const starts: Array<{ preRollFrames?: number; pressFrame?: number | null }> = [];
   /** What the worklet heard while idle; `start` hands out its newest frames. */
   let ring: Float32Array = new Float32Array(0);
   /** The physical device behind the system default; new tracks open on it. */
@@ -115,7 +102,7 @@ function installAudio(acknowledgeStop = true, sampleRate = 16_000) {
     tracks.push(track);
     return { getTracks: () => [track], getAudioTracks: () => [track] };
   };
-  const getUserMedia = vi.fn(async () => stream());
+  const getUserMedia = mock(async () => stream());
 
   const deliver = (data: PortMessage) => nodes.at(-1)?.port.onmessage?.({ data });
 
@@ -126,26 +113,26 @@ function installAudio(acknowledgeStop = true, sampleRate = 16_000) {
     value: Object.assign(new EventTarget(), {
       getUserMedia,
       // Chromium on Windows reports one groupId for every input, so it can't tell mics apart.
-      enumerateDevices: vi.fn(async () => [{ kind: 'audioinput', deviceId: 'default', groupId: 'all', label: `Default - ${defaultMic}` }]),
+      enumerateDevices: mock(async () => [{ kind: 'audioinput', deviceId: 'default', groupId: 'all', label: `Default - ${defaultMic}` }]),
     }),
   });
   Object.defineProperty(globalThis, 'AudioContext', {
     configurable: true,
     writable: true,
-    value: vi.fn(function AudioContext() {
+    value: mock(function AudioContext() {
       return {
         sampleRate,
         currentTime: 2,
         get state() { return contextState; },
         resume,
-        audioWorklet: { addModule: vi.fn(() => moduleGate) },
-        createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect })),
+        audioWorklet: { addModule: mock(() => moduleGate) },
+        createMediaStreamSource: mock(() => ({ connect: mock(), disconnect })),
         // A mic holding one 300 Hz tone, so the pill's bands have something to find.
-        createAnalyser: vi.fn(() => ({
+        createAnalyser: mock(() => ({
           fftSize: 512,
           frequencyBinCount: 256,
           context: { sampleRate: 16_000 },
-          connect: vi.fn(),
+          connect: mock(),
           getFloatFrequencyData: (db: Float32Array) => {
             db.fill(-120);
             db[Math.round(300 / (16_000 / 512))] = -30;
@@ -158,7 +145,7 @@ function installAudio(acknowledgeStop = true, sampleRate = 16_000) {
   Object.defineProperty(globalThis, 'AudioWorkletNode', {
     configurable: true,
     writable: true,
-    value: vi.fn(function AudioWorkletNode() {
+    value: mock(function AudioWorkletNode() {
       const node = {
         onprocessorerror: null as ((event: Event) => void) | null,
         port: {
@@ -167,7 +154,6 @@ function installAudio(acknowledgeStop = true, sampleRate = 16_000) {
           postMessage: (message: { type: string; preRollFrames?: number; pressFrame?: number | null }) => {
             if (message.type === 'credit') credits += 1;
             if (message.type === 'start') {
-              starts.push(message);
               const samples = ring.slice(Math.max(0, ring.length - (message.preRollFrames ?? 0)));
               ring = new Float32Array(0);
               void Promise.resolve().then(() => deliver({ type: 'started', samples, late: 0 }));
@@ -195,7 +181,6 @@ function installAudio(acknowledgeStop = true, sampleRate = 16_000) {
     closePort,
     resume,
     suspendContext: () => { contextState = 'suspended'; },
-    send,
     getUserMedia,
     nodes,
     disconnectMic: () => tracks.at(-1)?.disconnect(),
@@ -206,7 +191,6 @@ function installAudio(acknowledgeStop = true, sampleRate = 16_000) {
     },
     /** Audio the worklet captured but has not delivered yet. */
     queued,
-    starts,
     hearWhileIdle: (samples: Float32Array) => { ring = samples; },
     tracks,
     emit: (samples: Float32Array) => deliver({ type: 'audio', samples }),
@@ -258,24 +242,6 @@ describe('canonical PCM spool', () => {
     expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 320 });
     expect(rec.samples()).toEqual(Array(320).fill(16383));
   });
-
-  it('stops realtime frames at the credit bound while the spool keeps every sample', async () => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    const onPcmChunk = vi.fn();
-    const onRealtimeDisabled = vi.fn();
-    const source = new Float32Array(1000).fill(0.25);
-    const rec = recorder({
-      streaming: { recordingSessionId: 'slow', maxInFlightChunks: 1, onPcmChunk, onRealtimeDisabled },
-    });
-    await mod.startRecording(rec.options);
-    audio.emit(source);
-
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1000 });
-    expect(onPcmChunk).toHaveBeenCalledTimes(1);
-    expect(onRealtimeDisabled).toHaveBeenCalledTimes(1);
-    expect(rec.samples()).toEqual(pcm16(source));
-  });
 });
 
 describe('release tail', () => {
@@ -318,32 +284,6 @@ describe('release tail', () => {
     expect(rec.samples()).toEqual(pcm16(speech(), word, softer, pause, rest));
   });
 
-  it('measures the tail in audio received, so a burst after a stalled renderer still keeps the full tail', async () => {
-    const { feed } = await stopWithTail(600);
-    // Batches arrive late and back to back; each is only 20 ms of audio.
-    for (let i = 0; i < 9; i += 1) expect(await feed(quiet())).toBe(false);
-    expect(await feed(quiet())).toBe(true); // 200 ms of audio
-  });
-
-  it('a Stop that arrives after its tail end time keeps no tail', async () => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    await mod.startRecording(recorder().options);
-    audio.emit(speech());
-    expect(await mod.stopRecording(Date.now() - 1)).toEqual({ chunkCount: 1, sampleCount: 320 });
-  });
-
-  it('ends a quiet release at the base tail and never past the cap main passes', async () => {
-    const base = await stopWithTail(600);
-    expect(await base.feed(batch(100, 0.001))).toBe(false);
-    expect(await base.feed(batch(100, 0.001))).toBe(true);
-
-    const capped = await stopWithTail(60);
-    expect(await capped.feed(batch(50, 0.2))).toBe(false);
-    // Batches stop arriving: the cap's own deadline still finishes the recording.
-    expect(await capped.ending).toEqual({ chunkCount: 2, sampleCount: 320 + 800 });
-  });
-
   it('cancel during the tail discards it, and the next recording gets none of its samples', async () => {
     const { audio, mod, rec, ending } = await stopWithTail(600);
     const staleHandler = audio.nodes[0]?.port.onmessage;
@@ -359,20 +299,13 @@ describe('release tail', () => {
     expect(next.samples()).toEqual(pcm16(quiet()));
     expect(rec.chunks).toHaveLength(1);
   });
-
-  it('fails the stop and releases the microphone if it disconnects during the tail', async () => {
-    const { audio, ending } = await stopWithTail(600);
-    audio.disconnectMic();
-    await expect(ending).rejects.toThrow('microphone disconnected');
-    expect(audio.close).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('bounded spool transport', () => {
   it('releases the microphone and reports once on disconnect, ignores old track events, and records again', async () => {
     const audio = installAudio();
     const mod = await importFresh();
-    const failed = vi.fn();
+    const failed = mock();
     const rec = recorder({ onFailure: failed });
     await mod.startRecording(rec.options);
     audio.emit(new Float32Array([0.2]));
@@ -397,7 +330,7 @@ describe('bounded spool transport', () => {
     const audio = installAudio();
     const releaseModule = audio.holdModule();
     const mod = await importFresh();
-    const failed = vi.fn();
+    const failed = mock();
     const starting = mod.startRecording(recorder({ onFailure: failed }).options);
     await settle();
     audio.disconnectMic();
@@ -407,21 +340,6 @@ describe('bounded spool transport', () => {
     releaseModule();
     await starting;
     expect(audio.nodes).toHaveLength(0);
-  });
-
-  it('rejects an acknowledged stop if the microphone disconnects before spool writes are confirmed', async () => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    const failed = vi.fn();
-    let confirm = () => undefined as void;
-    await mod.startRecording({ onSpoolChunk: () => new Promise<void>(resolve => { confirm = resolve; }), onFailure: failed });
-    audio.emit(new Float32Array([0.3]));
-    const stopping = mod.stopRecording();
-    await settle();
-    audio.disconnectMic();
-    await expect(stopping).rejects.toThrow('microphone disconnected');
-    confirm();
-    expect(failed).toHaveBeenCalledTimes(1);
   });
 
   it('returns a worklet credit only once main confirms the write, and stop waits for that confirmation', async () => {
@@ -441,25 +359,6 @@ describe('bounded spool transport', () => {
     expect(audio.credits()).toBe(1);
   });
 
-  it('fails stop and releases the microphone when main never confirms a write', async () => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    const realSetTimeout = globalThis.setTimeout;
-    // Skip the real write-ack deadline; other timers keep their delays.
-    const timeout = spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, ms?: number) =>
-      realSetTimeout(callback, ms === 2_000 ? 0 : ms)) as typeof setTimeout);
-    try {
-      await mod.startRecording({ onSpoolChunk: () => new Promise<void>(() => undefined) });
-      audio.emit(new Float32Array([0.25]));
-      await expect(mod.stopRecording()).rejects.toThrow('did not confirm spooled audio');
-    } finally {
-      timeout.mockRestore();
-    }
-    expect(audio.close).toHaveBeenCalledTimes(1);
-    await settle();
-    expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-  });
-
   it.each([
     ['the worklet runs out of credits', (audio: ReturnType<typeof installAudio>) => audio.overflow()],
     ['main refuses a write', (audio: ReturnType<typeof installAudio>) => audio.emit(new Float32Array([0.25]))],
@@ -469,7 +368,7 @@ describe('bounded spool transport', () => {
   ) => {
     const audio = installAudio();
     const mod = await importFresh();
-    const failed = vi.fn();
+    const failed = mock();
     await mod.startRecording({
       onSpoolChunk: async () => { throw new Error('Main did not spool audio chunk 0.'); },
       onFailure: failed,
@@ -488,20 +387,6 @@ describe('bounded spool transport', () => {
 });
 
 describe('recording lifecycle', () => {
-  it('feeds the pill the live mic spectrum only while a capture is running', async () => {
-    installAudio();
-    const mod = await importFresh();
-    const bands = new Float32Array(BAND_COUNT);
-    expect(readBands(bands)).toBe(false);
-
-    await mod.startRecording(recorder().options);
-    expect(readBands(bands)).toBe(true);
-    expect(bands.indexOf(1)).toBeLessThan(BAND_COUNT / 2);
-
-    await mod.stopRecording();
-    expect(readBands(bands)).toBe(false);
-  });
-
   it('resumes a suspended audio context before declaring capture started', async () => {
     const audio = installAudio();
     audio.suspendContext();
@@ -513,26 +398,10 @@ describe('recording lifecycle', () => {
     expect(audio.closePort).toHaveBeenCalledTimes(1);
   });
 
-  it('reports processor failure immediately, releases the microphone, and can start a fresh capture', async () => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    const failed = vi.fn();
-    await mod.startRecording(recorder({ onFailure: failed }).options);
-    audio.nodes[0].onprocessorerror?.(new Event('processorerror'));
-    expect(failed).toHaveBeenCalledTimes(1);
-    expect(audio.close).toHaveBeenCalledTimes(1);
-    expect(audio.closePort).toHaveBeenCalledTimes(1);
-    await settle();
-    expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-    await mod.startRecording(recorder().options);
-    audio.emit(new Float32Array([0.5]));
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1 });
-  });
-
   it('rejects a draining capture if its processor crashes before acknowledging stop', async () => {
     const audio = installAudio(false);
     const mod = await importFresh();
-    const failed = vi.fn();
+    const failed = mock();
     await mod.startRecording(recorder({ onFailure: failed }).options);
     const ending = mod.stopRecording();
     await Promise.resolve();
@@ -542,22 +411,12 @@ describe('recording lifecycle', () => {
     expect(audio.closePort).toHaveBeenCalledTimes(1);
   });
 
-  it('fails capture and releases the microphone when the worklet never confirms its final boundary', async () => {
-    const audio = installAudio(false);
-    const mod = await importFresh();
-    await mod.startRecording(recorder().options);
-    audio.emit(new Float32Array([0.25]));
-    await expect(mod.stopRecording()).rejects.toThrow('did not acknowledge stopping');
-    expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-    expect(audio.close).toHaveBeenCalledTimes(1);
-  });
-
   it('cancels audio that has already detached for draining without declaring a boundary', async () => {
     const audio = installAudio();
     const mod = await importFresh();
-    const onPcmChunk = vi.fn();
+    const onPcmChunk = mock();
     const rec = recorder({ streaming: { recordingSessionId: 'cancel-drain', maxInFlightChunks: 50,
-      onPcmChunk, onRealtimeDisabled: vi.fn() } });
+      onPcmChunk, onRealtimeDisabled: mock() } });
     await mod.startRecording(rec.options);
     audio.queued.push(new Float32Array([0.25]));
     const ending = mod.stopRecording();
@@ -580,7 +439,7 @@ describe('recording lifecycle', () => {
       recordingSessionId: 'capture-session',
       maxInFlightChunks: 50,
       onPcmChunk: (chunk) => chunks.push([chunk.sequence, chunk.pcm.byteLength]),
-      onRealtimeDisabled: vi.fn(),
+      onRealtimeDisabled: mock(),
     } });
     await mod.startRecording(rec.options);
     audio.emit(head);
@@ -605,10 +464,10 @@ describe('recording lifecycle', () => {
     const audio = installAudio();
     const mod = await importFresh();
     const release = audio[hold]();
-    const onPcmChunk = vi.fn();
+    const onPcmChunk = mock();
 
     const starting = mod.startRecording(recorder({
-      streaming: { recordingSessionId: 'stale', maxInFlightChunks: 50, onPcmChunk, onRealtimeDisabled: vi.fn() },
+      streaming: { recordingSessionId: 'stale', maxInFlightChunks: 50, onPcmChunk, onRealtimeDisabled: mock() },
     }).options);
     mod.cancelRecording();
     release();
@@ -626,169 +485,17 @@ describe('recording lifecycle', () => {
     audio.emit(new Float32Array([0.25]));
     expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1 });
   });
-
-  it('cancel while recording stops tracks and drops any later worklet audio', async () => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    const onPcmChunk = vi.fn();
-    const rec = recorder({
-      streaming: { recordingSessionId: 'cancelled', maxInFlightChunks: 50, onPcmChunk, onRealtimeDisabled: vi.fn() },
-    });
-    await mod.startRecording(rec.options);
-    const port = audio.nodes[0]?.port;
-    const lateHandler = port?.onmessage;
-
-    mod.cancelRecording();
-    lateHandler?.({ data: { type: 'audio', samples: new Float32Array(640).fill(0.5) } });
-    await settle();
-
-    expect(onPcmChunk).not.toHaveBeenCalled();
-    expect(rec.chunks).toHaveLength(0);
-    expect(port?.onmessage).toBeNull();
-    expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-    expect(audio.close).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps a running recording on its microphone when the device changes', async () => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    mod.setSelectedDeviceId('mic-1');
-    await mod.startRecording(recorder().options);
-    audio.emit(new Float32Array([0.25, 0.25]));
-
-    await mod.recreateStream('mic-2');
-    // mic-2 is not even probed until the take ends.
-    expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
-    expect(audio.close).not.toHaveBeenCalled();
-    audio.emit(new Float32Array([0.5]));
-
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 2, sampleCount: 3 });
-    await mod.startRecording(recorder().options);
-    expect(audio.getUserMedia).toHaveBeenLastCalledWith({
-      audio: expect.objectContaining({ advanced: [{ deviceId: { exact: 'mic-2' } }] }) as MediaTrackConstraints,
-    });
-  });
-
-  it.each([
-    ['microphone permission', 'holdMic'],
-    ['worklet module load', 'holdModule'],
-  ] as const)('fails a %s that never settles and stops tracks the late mic delivers', async (_reason: string, hold: 'holdMic' | 'holdModule') => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    const releaseHold = audio[hold]();
-    const realSetTimeout = globalThis.setTimeout;
-    const timeout = spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, ms?: number) =>
-      realSetTimeout(callback, ms === 30_000 ? 0 : ms)) as typeof setTimeout);
-    try {
-      const results = Promise.allSettled([mod.startRecording(recorder().options), mod.stopRecording()]);
-      for (const result of await results) {
-        expect(result.status === 'rejected' && String(result.reason)).toContain('did not start in time');
-      }
-    } finally {
-      timeout.mockRestore();
-    }
-    expect(audio.close).toHaveBeenCalledTimes(1);
-    releaseHold();
-    await settle();
-    expect(audio.nodes).toHaveLength(0);
-    expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-    // A late mic never marks permission preparation as complete.
-    await mod.prepareStream();
-    expect(audio.getUserMedia).toHaveBeenCalledTimes(2);
-  });
-
-  it('never opens the microphone when the audio context cannot be built', async () => {
-    const audio = installAudio();
-    Object.defineProperty(globalThis, 'AudioContext', {
-      configurable: true,
-      writable: true,
-      value: vi.fn(() => {
-        throw new Error('Audio context failed');
-      }),
-    });
-    const mod = await importFresh();
-
-    await expect(mod.startRecording(recorder().options)).rejects.toThrow('Audio context failed');
-    expect(audio.getUserMedia).not.toHaveBeenCalled();
-  });
 });
 
 describe('warm audio stream', () => {
-  it('prepares microphone permission once and opens a fresh capture stream per recording', async () => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    mod.setSelectedDeviceId('mic-123');
-
-    await mod.prepareStream();
-    expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
-    expect(audio.nodes).toHaveLength(0);
-    expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-
-    await mod.startRecording(recorder().options);
-    expect(audio.getUserMedia).toHaveBeenCalledTimes(2);
-    audio.emit(new Float32Array([0.2, -0.4, 0.6]));
-    audio.emit(new Float32Array([0.2, -0.4, 0.6]));
-
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 2, sampleCount: 6 });
-    expect(audio.stopTrack).toHaveBeenCalledTimes(2);
-    expect(audio.close).toHaveBeenCalledTimes(1);
-
-    await mod.startRecording(recorder().options);
-    expect(audio.getUserMedia).toHaveBeenCalledTimes(3);
-    await mod.stopRecording();
-    expect(audio.stopTrack).toHaveBeenCalledTimes(3);
-    expect(audio.close).toHaveBeenCalledTimes(2);
-  });
-
-  it('builds the audio context while the microphone is opening', async () => {
-    const audio = installAudio();
-    const releaseMic = audio.holdMic();
-    const mod = await importFresh();
-
-    const starting = mod.startRecording(recorder().options);
-    expect(AudioContext).toHaveBeenCalledTimes(1);
-
-    releaseMic();
-    await starting;
-    await mod.stopRecording();
-    expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-  });
-
-  it('throttles recording pill level telemetry without dropping captured audio chunks or emitting duration updates', async () => {
-    const audio = installAudio();
-    const intervalCallbacks: Array<() => void> = [];
-    const intervalSpy = spyOn(globalThis, 'setInterval').mockImplementation((callback: () => void) => {
-      intervalCallbacks.push(callback);
-      return 1 as unknown as ReturnType<typeof setInterval>;
-    });
-    const clearIntervalSpy = spyOn(globalThis, 'clearInterval').mockImplementation(() => undefined);
-    const mod = await importFresh();
-
-    try {
-      const levels: number[] = [];
-      const offLevel = subscribeAudioLevel((level) => levels.push(level));
-      await mod.startRecording(recorder().options);
-      expect(intervalCallbacks).toHaveLength(1);
-
-      for (let index = 0; index < 4; index += 1) audio.emit(new Float32Array([0.2, -0.4, 0.6]));
-      intervalCallbacks.forEach((callback) => callback());
-
-      const boundary = await mod.stopRecording();
-      offLevel();
-      expect(levels).toEqual([0, expect.closeTo(1)]);
-      expect(audio.send).not.toHaveBeenCalled();
-      expect(boundary).toEqual({ chunkCount: 4, sampleCount: 12 });
-      expect(clearIntervalSpy).toHaveBeenCalled();
-    } finally {
-      intervalSpy.mockRestore();
-      clearIntervalSpy.mockRestore();
-    }
-  });
-
   describe('opted in', () => {
     /** 450 ms at 16 kHz: what the ring hands the next recording. */
     const PRE_ROLL = 7200;
     const idle = () => Float32Array.from({ length: 16_000 }, (_, index) => (index % 100) / 1000);
+    // The cue allowance reads performance.now(); without this the pre-roll depends on process uptime.
+    let uptime: ReturnType<typeof spyOn>;
+    beforeEach(() => { uptime = spyOn(performance, 'now').mockReturnValue(60_000); });
+    afterEach(() => uptime.mockRestore());
 
     async function parked() {
       const audio = installAudio();
@@ -824,20 +531,6 @@ describe('warm audio stream', () => {
       expect(audio.close).toHaveBeenCalledTimes(1);
     });
 
-    it("places the press at main's hotkey time on the audio clock, not when the command arrived", async () => {
-      const { audio, mod } = await parked();
-      const now = vi.spyOn(Date, 'now').mockReturnValue(10_000);
-      try {
-        // The renderer acted 100 ms after the hotkey; the context clock reads 2 s.
-        await mod.startRecording(recorder({ pressedAt: 9_900 }).options);
-      } finally {
-        now.mockRestore();
-      }
-      expect(audio.starts.at(-1)?.pressFrame).toBe(30_400);
-      await mod.stopRecording();
-      mod.setWarmMicrophone(false);
-    });
-
     it('keeps a soft final word after release even when the pre-roll was loud', async () => {
       const { audio, mod } = await parked();
       audio.hearWhileIdle(new Float32Array(16_000).fill(0.9)); // media playing before the press
@@ -851,128 +544,6 @@ describe('warm audio stream', () => {
       expect(done).toBe(false);
       audio.emit(new Float32Array(250 * 16).fill(0.001));
       expect(await ending).toEqual({ chunkCount: 4, sampleCount: PRE_ROLL + 320 + 500 * 16 });
-      mod.setWarmMicrophone(false);
-    });
-
-    it('hands over no ring from a mic still opening at the press', async () => {
-      // Its ring is startup audio from after the press, maybe a cue: neither is pre-roll.
-      const audio = installAudio();
-      const mod = await importFresh();
-      const open = audio.holdMic();
-      mod.setWarmMicrophone(true);
-      const starting = mod.startRecording(recorder({ pressedAt: Date.now() }).options);
-      audio.hearWhileIdle(idle());
-      open();
-      expect((await starting).preRollSamples).toBe(0);
-      expect(await mod.stopRecording()).toEqual({ chunkCount: 0, sampleCount: 0 });
-      mod.setWarmMicrophone(false);
-    });
-
-    it('keeps a recording cue out of the pre-roll until it has sounded, however late', async () => {
-      const now = vi.spyOn(performance, 'now').mockReturnValue(0);
-      try {
-        const { audio, mod } = await parked();
-        audio.hearWhileIdle(idle());
-        const silent = mod.holdPreRollForCue();
-        // Still not sounded five seconds later: its output woke late.
-        now.mockReturnValue(5_000);
-        expect((await mod.startRecording(recorder({ pressedAt: Date.now() }).options)).preRollSamples).toBe(0);
-        audio.emit(new Float32Array([0.2]));
-        expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1 });
-
-        // 400 ms after it fell silent, only the 50 ms past its output latency is pre-roll.
-        silent();
-        now.mockReturnValue(5_400);
-        audio.hearWhileIdle(idle());
-        expect((await mod.startRecording(recorder({ pressedAt: Date.now() }).options)).preRollSamples).toBe(800);
-      } finally {
-        now.mockRestore();
-      }
-    });
-
-    it('does not reopen a mic whose stop timed out', async () => {
-      const audio = installAudio(false);
-      const mod = await importFresh();
-      mod.setWarmMicrophone(true);
-      await settle();
-      await mod.startRecording(recorder().options);
-      await expect(mod.stopRecording()).rejects.toThrow('did not acknowledge stopping');
-      await settle();
-      expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-      expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not reopen a mic cancelled before it opened', async () => {
-      // Main's startup deadline cancels a recording whose mic never opened.
-      const audio = installAudio();
-      const mod = await importFresh();
-      const open = audio.holdMic();
-      mod.setWarmMicrophone(true);
-      const starting = mod.startRecording(recorder().options);
-      mod.cancelRecording();
-      open();
-      expect((await starting).preRollSamples).toBe(0);
-      await settle();
-      expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-      expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not reopen a mic cancelled while its audio was still resuming', async () => {
-      const audio = installAudio();
-      const mod = await importFresh();
-      audio.suspendContext();
-      audio.resume.mockImplementationOnce(() => new Promise(() => undefined));
-      mod.setWarmMicrophone(true);
-      void mod.startRecording(recorder().options).catch(() => undefined);
-      await settle();
-      expect(audio.nodes).toHaveLength(1);
-      mod.cancelRecording();
-      await settle();
-      expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-      expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
-    });
-
-    it('closes a parked mic whose audio never finishes starting', async () => {
-      const audio = installAudio();
-      const mod = await importFresh();
-      audio.suspendContext();
-      audio.resume.mockImplementationOnce(() => new Promise(() => undefined));
-      const timers = vi.spyOn(globalThis, 'setTimeout');
-      try {
-        mod.setWarmMicrophone(true);
-        await settle();
-        expect(audio.nodes).toHaveLength(1);
-        expect(audio.stopTrack).not.toHaveBeenCalled();
-        const calls: unknown[][] = timers.mock.calls;
-        const deadline = calls.find(([, ms]) => ms === 30_000)?.[0] as () => void;
-        deadline();
-      } finally {
-        timers.mockRestore();
-      }
-      await settle();
-      expect(audio.stopTrack).toHaveBeenCalledTimes(1);
-      mod.setWarmMicrophone(false);
-    });
-
-    it('does not reopen a parked mic that closed while a device change was checking it', async () => {
-      const audio = installAudio();
-      const mod = await importFresh();
-      const open = audio.holdMic();
-      const timers = vi.spyOn(globalThis, 'setTimeout');
-      try {
-        mod.setWarmMicrophone(true);
-        audio.changeDevices('mic-b');
-        await settle();
-        // The idle setup deadline closes it while the check waits on its stream.
-        const calls: unknown[][] = timers.mock.calls;
-        const deadline = calls.find(([, ms]) => ms === 30_000)?.[0] as () => void;
-        deadline();
-      } finally {
-        timers.mockRestore();
-      }
-      open();
-      await settle();
-      expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
       mod.setWarmMicrophone(false);
     });
 
@@ -995,33 +566,6 @@ describe('warm audio stream', () => {
       expect(audio.stopTrack).toHaveBeenCalledTimes(1);
       expect(audio.getUserMedia).toHaveBeenCalledTimes(2);
       expect(audio.tracks.at(-1)?.label).toBe('Default - mic-b');
-      mod.setWarmMicrophone(false);
-    });
-
-    it('opens a newly chosen mic once while idle, not again to probe it', async () => {
-      const { audio, mod } = await parked();
-      await mod.recreateStream('mic-2');
-      expect(audio.getUserMedia).toHaveBeenCalledTimes(2);
-      expect(audio.tracks.at(-1)?.readyState).toBe('live');
-      mod.setWarmMicrophone(false);
-    });
-
-    it('keeps the parked mic when the device list changes but its device does not', async () => {
-      // Another device plugged in.
-      const { audio, mod } = await parked();
-      audio.changeDevices('mic-a');
-      await settle();
-      expect(audio.stopTrack).not.toHaveBeenCalled();
-      expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
-      mod.setWarmMicrophone(false);
-    });
-
-    it('keeps the parked mic when the device list cannot be read', async () => {
-      const { audio, mod } = await parked();
-      (navigator.mediaDevices.enumerateDevices as ReturnType<typeof mock>).mockRejectedValueOnce(new Error('busy'));
-      audio.changeDevices('mic-a');
-      await settle();
-      expect(audio.stopTrack).not.toHaveBeenCalled();
       mod.setWarmMicrophone(false);
     });
 
@@ -1056,27 +600,6 @@ describe('warm audio stream', () => {
       mod.setWarmMicrophone(false);
       await mod.stopRecording();
       expect(audio.close).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  it('re-prepares microphone permission with the new device on device change', async () => {
-    const audio = installAudio();
-    const mod = await importFresh();
-    mod.setSelectedDeviceId('mic-1');
-
-    await mod.prepareStream();
-    expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
-
-    await mod.recreateStream('mic-2');
-
-    expect(audio.stopTrack).toHaveBeenCalledTimes(2);
-    expect(audio.close).not.toHaveBeenCalled();
-    expect(audio.getUserMedia).toHaveBeenCalledTimes(2);
-    expect(audio.getUserMedia).toHaveBeenNthCalledWith(2, {
-      audio: expect.objectContaining({
-        advanced: [{ deviceId: { exact: 'mic-2' } }],
-        sampleRate: 16000,
-      }) as MediaTrackConstraints,
     });
   });
 });

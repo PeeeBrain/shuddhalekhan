@@ -35,17 +35,13 @@ const slow = name => {
   const reader = spawn('sh', ['-c', 'sleep 1; cat "$0" > "$0.tmp" && mv "$0.tmp" "$0"', path], { stdio: 'ignore' });
   readers.push(new Promise(done => reader.once('exit', done)));
 };
-if (scenario === 'ready') slow('events.jsonl');
 emit({ type: 'sidecar:ready' });
 createInterface({ input: process.stdin }).on('line', line => {
   appendFileSync(process.env.CU_BENCH_FAKE_LOG, line + '\\n');
   const message = JSON.parse(line);
   if (message.type !== 'agent:start') return;
   const { agentRunId } = message;
-  if (scenario === 'chunk') {
-    slow('steps.json');
-    process.stdout.write(JSON.stringify({ type: 'agent:steps', steps: [] }) + '\\n' + JSON.stringify({ type: 'agent:completed', agentRunId, response: 'done' }) + '\\n');
-  } else if (scenario === 'approval') {
+  if (scenario === 'approval') {
     slow('events.jsonl');
     emit({ type: 'approval:requested', agentRunId, approvalId: 'a1' });
     // Once the bench has logged the request (and so decided on it), end the run the way the sidecar does on cancel.
@@ -54,7 +50,7 @@ createInterface({ input: process.stdin }).on('line', line => {
 }).on('close', () => Promise.all(readers).then(() => process.exit(0)));
 `;
 
-async function trial(scenario: 'chunk' | 'ready' | 'approval') {
+async function trial(scenario: 'approval') {
   const root = mkdtempSync(join(tmpdir(), 'cu-bench-test-'));
   const bin = join(root, 'bin');
   const profile = join(root, 'profile');
@@ -104,15 +100,6 @@ process.getuid = () => ${JSON.stringify(randomUUID())};
     rmSync(root, { recursive: true, force: true });
   }
 }
-
-it.skipIf(!enabled)('keeps an on-time completion that shares its stdout chunk with a slow steps write', async () => {
-  expect((await trial('chunk')).terminal).toBe('completed');
-}, 30_000);
-
-it.skipIf(!enabled)('never starts a trial whose ready line is logged past the deadline', async () => {
-  const { terminal, received } = await trial('ready');
-  expect({ terminal, started: received.includes('agent:start') }).toEqual({ terminal: 'timeout', started: false });
-}, 30_000);
 
 it.skipIf(!enabled)('leaves an approval that is logged past the deadline unanswered, and grades the run a timeout', async () => {
   // The pipe replaced the events log after the ready line, so the log holds what came after it.

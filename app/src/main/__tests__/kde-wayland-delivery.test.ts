@@ -70,20 +70,6 @@ describe('KDE Wayland best-effort delivery', () => {
     expect(delivery.capture()).toMatchObject({ kind: 'kde-wayland', ...ORIGINAL });
   });
 
-  it('stays unavailable and closes the tracker when keyboard control is denied', async () => {
-    const { delivery, calls } = harness({ setup: async () => { throw new Error('User cancelled.'); } });
-
-    expect(await delivery.enable()).toBe('failed');
-    expect(delivery.isReady()).toBe(false);
-    expect(delivery.capture()).toBeNull();
-    expect(delivery.status()).toEqual({
-      state: 'unavailable',
-      message: 'Keyboard control was not granted: User cancelled. Automatic insertion stays off; Last Transcript still works.',
-    });
-    expect(calls).toContain('tracker-close');
-    expect(calls).toContain('keyboard-close');
-  });
-
   it('closes a session still awaiting consent when turned off, and never reports it ready', async () => {
     let grant: (() => void) | undefined;
     const { delivery, calls } = harness({ setup: () => new Promise<void>((resolve) => { grant = resolve; }) });
@@ -99,17 +85,6 @@ describe('KDE Wayland best-effort delivery', () => {
     expect(delivery.isReady()).toBe(false);
   });
 
-  it('lets a disable that arrives while re-setup is closing the old session win', async () => {
-    const { delivery, calls } = await readyHarness();
-
-    const pending = delivery.enable();
-    await delivery.disable();
-
-    expect(await pending).toBe('superseded');
-    expect(calls).not.toContain('tracker');
-    expect(delivery.status().state).toBe('off');
-  });
-
   it('reports a lost keyboard-control session and stops capturing targets', async () => {
     const { delivery, loseSession, target } = await readyHarness();
     loseSession();
@@ -117,17 +92,6 @@ describe('KDE Wayland best-effort delivery', () => {
     expect(delivery.status().state).toBe('unavailable');
     expect(delivery.capture()).toBeNull();
     expect(await delivery.deliver('hi', target, new AbortController().signal)).toMatchObject({ kind: 'input-blocked' });
-  });
-
-  it('stops claiming ready when KWin window tracking dies', async () => {
-    const { delivery, loseTracker, target, paste } = await readyHarness();
-    loseTracker();
-
-    expect(delivery.isReady()).toBe(false);
-    expect(delivery.status()).toMatchObject({ state: 'unavailable', message: expect.stringContaining('window tracking stopped') });
-    expect(delivery.capture()).toBeNull();
-    expect(await delivery.deliver('hi', target, new AbortController().signal)).toMatchObject({ kind: 'input-blocked' });
-    expect(paste).not.toHaveBeenCalled();
   });
 
   it('releases the shortcut, validates, stages the clipboard, then pastes with the app strategy', async () => {

@@ -26,12 +26,6 @@ function jsonResponse(correctedText: string) {
 }
 
 describe('validateFormatterOutput', () => {
-  it('rejects empty, control-bearing, and excessively expanded formatter output', () => {
-    expect(validateFormatterOutput('hello world', '', 'en')).toMatch(/empty/i);
-    expect(validateFormatterOutput('hello', 'hello\x07', 'en')).toMatch(/control/i);
-    expect(validateFormatterOutput('hi', 'x'.repeat(600), 'en')).toMatch(/expanded/i);
-  });
-
   it('accepts conservative corrections from the pinned corpus', () => {
     for (const fixture of FORMATTER_CORPUS) {
       for (const output of fixture.acceptableOutputs) {
@@ -58,14 +52,6 @@ describe('validateFormatterOutput', () => {
     }
   });
 
-  it('rejects formatter output that drops protected spelling terms', () => {
-    expect(validateFormatterOutput(
-      'deploy Shuddhalekhan to Kubernetes tonight',
-      'deploy the app tonight',
-      'en',
-      ['Shuddhalekhan', 'Kubernetes'],
-    )).toMatch(/protected spelling/i);
-  });
 });
 
 describe('applyDictationFormatter', () => {

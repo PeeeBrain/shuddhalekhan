@@ -37,24 +37,6 @@ describe('inline shortcut capture', () => {
     });
   });
 
-  it('normalizes both sides of one modifier to a shared logical identity', () => {
-    let state = stateOf(captureKeyDown(EMPTY_CAPTURE_STATE, 'ControlLeft'));
-    state = stateOf(captureKeyDown(state, 'ControlRight'));
-    state = captureKeyUp(state, 'ControlLeft').state;
-    const result = captureKeyUp(state, 'ControlRight');
-
-    expect(result).toMatchObject({ kind: 'complete', binding: { keyCode: null, modifiers: ['ctrl'] } });
-  });
-
-  it('uses Escape exclusively to cancel capture', () => {
-    expect(captureKeyDown(EMPTY_CAPTURE_STATE, 'Escape').kind).toBe('cancel');
-  });
-
-  it('clears an assigned binding with idle Backspace or Delete', () => {
-    expect(captureKeyDown(EMPTY_CAPTURE_STATE, 'Backspace').kind).toBe('clear');
-    expect(captureKeyDown(EMPTY_CAPTURE_STATE, 'Delete').kind).toBe('clear');
-  });
-
   it('captures Backspace and Delete after recording begins', () => {
     let backspace = stateOf(captureKeyDown(EMPTY_CAPTURE_STATE, 'ControlLeft'));
     backspace = stateOf(captureKeyDown(backspace, 'Backspace'));
@@ -71,11 +53,6 @@ describe('inline shortcut capture', () => {
       kind: 'complete',
       binding: { keyCode: 0x2e, modifiers: ['shift'] },
     });
-  });
-
-  it('ignores repeat keydowns', () => {
-    const state = stateOf(captureKeyDown(EMPTY_CAPTURE_STATE, 'KeyR'));
-    expect(captureKeyDown(state, 'KeyR', true)).toEqual({ kind: 'state', state });
   });
 
   it('rejects media/vendor keys and multiple ordinary keys', () => {

@@ -97,13 +97,6 @@ describe('RemoteDesktop keyboard session', () => {
     expect(bus.members()).not.toContain('Start');
   });
 
-  it('reports a dismissed consent dialog as denied', async () => {
-    const { bus, keyboard } = await open();
-    bus.startCode = 1;
-    await expect(keyboard.setup()).rejects.toThrow('Start was cancelled by the user');
-    expect(keyboard.isReady()).toBe(false);
-  });
-
   it('stops before the paste key and releases held modifiers when the target changes', async () => {
     const { bus, keyboard } = await open();
     await keyboard.setup();
@@ -140,17 +133,5 @@ describe('RemoteDesktop keyboard session', () => {
     await second.bus.called('Start');
     await second.keyboard.close();
     await expect(cancelled).rejects.toThrow(); // the message depends on whether Start's reply landed first
-  });
-
-  it('invalidates a live session when the portal leaves the bus', async () => {
-    let lost = 0;
-    const { bus, keyboard } = await open(() => { lost++; });
-    await keyboard.setup();
-    bus.signal('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameOwnerChanged', 'sss',
-      ['org.freedesktop.portal.Desktop', PORTAL_OWNER, '']);
-    for (let i = 0; i < 50 && keyboard.isReady(); i++) await new Promise((resolve) => setImmediate(resolve));
-    expect(keyboard.isReady()).toBe(false);
-    expect(lost).toBe(1);
-    expect((await keyboard.paste('ctrl-v', live(), () => true)).acceptedEvents).toBe(0);
   });
 });

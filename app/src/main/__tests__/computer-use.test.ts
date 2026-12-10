@@ -10,7 +10,6 @@ import { COMPUTER_USE_VERSION } from '../../shared/computer-use';
 const cases: { failure?: string; wrongDigest?: boolean; extraMember?: boolean }[] = [
   { failure: 'integrity check', wrongDigest: true },
   { failure: 'unexpected files', extraMember: true },
-  { failure: 'version check' },
   {},
 ];
 

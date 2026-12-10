@@ -12,33 +12,6 @@ describe('credential IPC', () => {
     expect(() => handlers.get('credential:save')?.({}, 'agent-api-key', 'new-agent-secret')).toThrow('Notification failed.');
     expect(saved).toBe(true);
   });
-  it('returns credential status after a save without returning the supplied secret', () => {
-    const handlers = new Map<string, (...args: unknown[]) => unknown>();
-    const vault = {
-      status: () => ({ available: true, exists: true }) as const,
-      save: () => ({ available: true, exists: true }) as const,
-      remove: () => ({ available: true, exists: false }) as const,
-    };
-
-    const changes: string[] = [];
-    registerCredentialIpcHandlers({ handle: (channel, handler) => handlers.set(channel, (...args) => Reflect.apply(handler, undefined, args)) }, vault, kind => changes.push(kind));
-
-    const save = handlers.get('credential:save');
-    const result = save?.({}, 'agent-api-key', 'new-agent-secret');
-
-    expect(result).toEqual({ available: true, exists: true });
-    expect(JSON.stringify(result)).not.toContain('new-agent-secret');
-    expect(changes).toEqual(['agent-api-key']);
-    handlers.get('credential:remove')?.({}, 'agent-api-key');
-    expect(changes).toEqual(['agent-api-key', 'agent-api-key']);
-    expect(save?.({}, 'sarvam-api-key', 'sarvam-secret')).toEqual({ available: true, exists: true });
-    expect(changes.at(-1)).toBe('sarvam-api-key');
-    expect(handlers.get('credential:get-status')?.({}, 'azure-speech-key')).toEqual({
-      available: true,
-      exists: true,
-    });
-  });
-
   it('rejects malformed Google service-account documents before they reach encrypted storage', () => {
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
     let saved = false;

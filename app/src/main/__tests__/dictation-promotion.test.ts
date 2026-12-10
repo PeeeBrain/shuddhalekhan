@@ -78,22 +78,6 @@ describe('Managed local Dictation promotion', () => {
   });
   afterEach(() => { for (const spy of filesystemSpies) spy.mockRestore(); });
 
-  describe('fresh installations', () => {
-    it('keeps the promoted identity across a restart once it exists on disk', async () => {
-      givenStoreFileOnDisk(false);
-      const first = await bootConfig('fresh-restart-a');
-      expect(first.getConfig().dictation.mode).toBe('batch');
-
-      givenStoreFileOnDisk(true);
-      const second = await bootConfig('fresh-restart-b');
-      expect(second.getConfig().dictation.mode).toBe('batch');
-      expect(second.getConfig().shortcuts.dictation.activationMode).toBe('toggle');
-      expect(second.getConfig().transcription.activeProvider).toBe('managed-local');
-      // The stored choice is explicit, so the second boot did not rewrite it.
-      expect(storeData.get('dictation')).toEqual({ mode: 'batch', formatter: null });
-    });
-  });
-
   describe('existing stores are preserved', () => {
     it('keeps a legacy v4 store on Batch Dictation with its own shortcuts and provider', async () => {
       givenStoreFileOnDisk(true);

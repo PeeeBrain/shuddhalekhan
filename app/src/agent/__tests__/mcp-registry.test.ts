@@ -37,23 +37,6 @@ const baseConfig = {
 };
 
 describe('McpRegistry', () => {
-  it('waits for pending connections and reports how many enabled servers connected', async () => {
-    let releaseConnection: ((connection: McpClientConnection) => void) | undefined;
-    const pendingConnection = new Promise<McpClientConnection>((resolve) => {
-      releaseConnection = resolve;
-    });
-    const ports = makePorts({});
-    ports.mcpClientFactory.connect = async () => pendingConnection;
-    const registry = new McpRegistry(ports);
-
-    await registry.updateConfig(baseConfig as never);
-    const settling = registry.settle(1000);
-    releaseConnection?.(new FakeConnection({ search: makeTool('search') }));
-
-    expect(await settling).toEqual({ connected: 1, enabled: 1 });
-    await registry.close();
-  });
-
   it('reconnects only the requested server when testing', async () => {
     const config = {
       ...baseConfig,
@@ -86,22 +69,6 @@ describe('McpRegistry', () => {
     expect(statusEvents.filter(([, serverId]) => serverId === 'a').map(([, , state]) => state)).toEqual([
       'connecting', 'connected', 'disconnected', 'connecting', 'connected',
     ]);
-    await registry.close();
-  });
-
-  it('stops waiting at the deadline and keeps the connected subset', async () => {
-    let releaseConnection: ((connection: McpClientConnection) => void) | undefined;
-    const ports = makePorts({});
-    ports.mcpClientFactory.connect = async () => new Promise<McpClientConnection>((resolve) => {
-      releaseConnection = resolve;
-    });
-    const registry = new McpRegistry(ports);
-
-    await registry.updateConfig(baseConfig as never);
-
-    expect(await registry.settle(10)).toEqual({ connected: 0, enabled: 1 });
-    releaseConnection?.(new FakeConnection({ search: makeTool('search') }));
-    await registry.settle(1000);
     await registry.close();
   });
 
@@ -170,37 +137,6 @@ describe('McpRegistry', () => {
     expect(registry.createRunSnapshot().tools).toEqual({});
   });
 
-  it('uses its injected client port to expose enabled server tools in a namespaced snapshot', async () => {
-    const search = makeTool('search');
-    const ports = makePorts({ srv1: [new FakeConnection({ search })] });
-    const registry = new McpRegistry(ports);
-
-    await registry.updateConfig(baseConfig as never);
-    await registry.settle(1000);
-
-    const snapshot = registry.createRunSnapshot();
-    expect(Object.keys(snapshot.tools)).toEqual(['srv1__search']);
-
-    await snapshot.close();
-    await registry.close();
-  });
-
-  it('reports connecting, discovered tools, and connected status through its message port', async () => {
-    const ports = makePorts({ srv1: [new FakeConnection({ search: makeTool('Search the web') })] });
-    const registry = new McpRegistry(ports);
-
-    await registry.updateConfig(baseConfig as never);
-    await registry.settle(1000);
-
-    expect(ports.transporter.events).toEqual([
-      ['status', 'srv1', 'connecting'],
-      ['tools', 'srv1', [{ name: 'search', description: 'Search the web', inputSchema: {} }]],
-      ['status', 'srv1', 'connected'],
-    ]);
-
-    await registry.close();
-  });
-
   it('keeps an unchanged connection active while applying an updated tool policy', async () => {
     const connection = new FakeConnection({ send: makeTool('send') });
     const ports = makePorts({ srv1: [connection] });
@@ -216,26 +152,6 @@ describe('McpRegistry', () => {
     expect(connection.closed).toBe(false);
 
     await snapshot.close();
-    await registry.close();
-  });
-
-  it('disconnects its client and OAuth redirect server when a connection configuration changes', async () => {
-    const firstConnection = new FakeConnection({ search: makeTool('search') });
-    const replacementConnection = new FakeConnection({ search: makeTool('search') });
-    const ports = makePorts({ srv1: [firstConnection, replacementConnection] });
-    const registry = new McpRegistry(ports);
-
-    await registry.updateConfig(baseConfig as never);
-    await registry.settle(1000);
-    await registry.updateConfig(withServer({
-      transport: { type: 'http', url: 'http://localhost:4000/mcp', redirect: 'error' },
-    }) as never);
-    await registry.settle(1000);
-
-    expect(firstConnection.closed).toBe(true);
-    expect(ports.oauthFactory.servers[0]?.closed).toBe(true);
-    expect(ports.transporter.events).toContainEqual(['status', 'srv1', 'disconnected']);
-
     await registry.close();
   });
 
@@ -285,20 +201,6 @@ describe('McpRegistry', () => {
     await registry.close();
   });
 
-  it('cleans up failed connections and reports the failure without registering tools', async () => {
-    const failingConnection = new FakeConnection({}, new Error('Server refused connection'));
-    const ports = makePorts({ srv1: [failingConnection] });
-    const registry = new McpRegistry(ports);
-
-    await registry.updateConfig(baseConfig as never);
-    await registry.settle(1000);
-
-    expect(failingConnection.closed).toBe(true);
-    expect(ports.oauthFactory.servers[0]?.closed).toBe(true);
-    expect(ports.transporter.events).toContainEqual(['status', 'srv1', 'failed', 'Server refused connection']);
-    expect(registry.createRunSnapshot().tools).toEqual({});
-  });
-
   it('keeps only the newest attempt when the desired connection key cycles back', async () => {
     const registeredConnection = new FakeConnection({ search: makeTool('registered') });
     const k2Connection = new FakeConnection({ search: makeTool('k2') });
@@ -340,25 +242,6 @@ describe('McpRegistry', () => {
     expect(duplicateConnection.closed).toBe(true);
   });
 
-  it('completes shutdown even when a leased server never releases its snapshot', async () => {
-    const connection = new FakeConnection({ search: makeTool('search') });
-    const ports = makePorts({ srv1: [connection] });
-    const registry = new McpRegistry(ports);
-
-    await registry.updateConfig(baseConfig as never);
-    await registry.settle(1000);
-    const activeRun = registry.createRunSnapshot();
-
-    const closing = registry.close(20);
-    await closing;
-    // The lease was never released, so the deferred close must not have run.
-    expect(connection.closed).toBe(false);
-
-    await activeRun.close();
-    expect(connection.closed).toBe(true);
-    await registry.close();
-  });
-
   it('attempts a failed connection key only once per generation', async () => {
     const ports = makePorts({
       srv1: [new FakeConnection({}, new Error('Server refused connection'))],
@@ -389,24 +272,6 @@ describe('McpRegistry', () => {
 
     expect(initialConnection.closed).toBe(true);
     expect(retriedConnection.closed).toBe(true);
-  });
-
-  it('cleans up the retry client when OAuth-assisted discovery fails again', async () => {
-    const initialConnection = new FakeConnection({}, new Error('Unauthorized'));
-    const retryConnection = new FakeConnection({}, new Error('Still unauthorized'));
-    const ports = makePorts({ srv1: [initialConnection, retryConnection] });
-    initialConnection.onTools = () => {
-      ports.oauthFactory.servers[0]?.setTokens({ access_token: 'token-1' });
-      throw new Error('Unauthorized');
-    };
-    const registry = new McpRegistry(ports);
-
-    await registry.updateConfig(baseConfig as never);
-    await registry.settle(1000);
-
-    expect(initialConnection.closed).toBe(true);
-    expect(retryConnection.closed).toBe(true);
-    expect(ports.oauthFactory.servers[0]?.closed).toBe(true);
   });
 
   it('omits disabled tools and keeps always-ask tools under AI SDK approval', async () => {

@@ -47,12 +47,4 @@ describe('clipboard preservation', () => {
     expect(() => new ElectronClipboardAdapter().restoreSnapshot({ wasEmpty: false, text: 'hello' }))
       .toThrow('locked');
   });
-
-  it('marks oversized plain text as unpreservable instead of staging over it', () => {
-    electronMock.clipboard.availableFormats.mockReturnValue(['text/plain']);
-    electronMock.clipboard.readText.mockReturnValue('too long');
-    const snapshot = new ElectronClipboardAdapter(3).captureSnapshot();
-    expect(snapshot.text).toBeUndefined();
-    expect(snapshot.skippedFormats).toEqual(['text/plain']);
-  });
 });

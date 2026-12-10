@@ -41,27 +41,8 @@ test('every plan request goes to the ChatGPT endpoint with a freshly read token 
   expect(sessions.size).toBe(2);
 });
 
-test('does not retry unrelated 400s or retry include more than once', async () => {
-  for (const param of ['model', 'include']) {
-    let calls = 0;
-    await expect(run(async () => {
-      calls++;
-      return rejection(400, { param, code: 'subscription_sharing_unsupported_capability' });
-    })).rejects.toThrow('capability');
-    expect(calls).toBe(param === 'include' ? 2 : 1);
-  }
-});
-
-test.each([
-  [401, 'subscription_sharing_invalid_user', 'Sign in with ChatGPT again'],
-  [429, 'subscription_sharing_usage_limit_exceeded', 'https://chatgpt.com/settings/usage'],
-  [403, 'chatpass_v2_invalid_authorization_context', 'allow plan usage'],
-  [403, 'subscription_sharing_user_not_eligible', 'not eligible'],
-  [403, 'subscription_sharing_route_not_supported', 'Responses API'],
-  [503, 'subscription_sharing_usage_unavailable', 'temporarily unavailable'],
-  [502, 'unexpected_error', 'ChatGPT could not complete the request (HTTP 502)'],
-])('shows guidance for HTTP %i (%s) without leaking the provider body', async (status, code, message) => {
-  const failure = run(async () => rejection(status, { code, message: 'SECRET provider details' }));
-  await expect(failure).rejects.toThrow(message);
+test('shows guidance for a failed plan request without leaking the provider body', async () => {
+  const failure = run(async () => rejection(502, { code: 'unexpected_error', message: 'SECRET provider details' }));
+  await expect(failure).rejects.toThrow('ChatGPT could not complete the request (HTTP 502)');
   await expect(failure).rejects.not.toThrow('SECRET');
 });

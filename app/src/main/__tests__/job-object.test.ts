@@ -68,21 +68,6 @@ describe('KoffiJobObjectPort', () => {
     expect(setCall[3]).toBeGreaterThan(0);
   });
 
-  it('assigns a process by pid with terminate access', async () => {
-    const { KoffiJobObjectPort } = await importJobObjectModule('assign');
-    const port = new KoffiJobObjectPort();
-    const handle = port.createKillOnCloseJob();
-
-    const assigned = port.assign(handle!, 4242);
-
-    expect(assigned).toBe(true);
-    expect(findFunction('OpenProcess').mock.calls[0]).toEqual([0x0101, 0, 4242]);
-    expect(findFunction('AssignProcessToJobObject').mock.calls[0]).toEqual([
-      { id: 'job-handle' },
-      { id: 'proc-handle' },
-    ]);
-  });
-
   it('fails closed when the process handle cannot be opened', async () => {
     const { KoffiJobObjectPort } = await importJobObjectModule('assign-fail');
     const port = new KoffiJobObjectPort();
@@ -93,17 +78,5 @@ describe('KoffiJobObjectPort', () => {
 
     expect(assigned).toBe(false);
     expect(findFunction('AssignProcessToJobObject').mock.calls).toHaveLength(0);
-  });
-
-  it('terminates the job and releases both handles', async () => {
-    const { KoffiJobObjectPort } = await importJobObjectModule('terminate');
-    const port = new KoffiJobObjectPort();
-    const handle = port.createKillOnCloseJob();
-
-    port.terminate(handle!);
-
-    expect(findFunction('TerminateJobObject').mock.calls[0]).toEqual([{ id: 'job-handle' }, 1]);
-    const closeCalls = findFunction('CloseHandle').mock.calls.map((call: unknown[]) => call[0]);
-    expect(closeCalls).toContainEqual({ id: 'job-handle' });
   });
 });

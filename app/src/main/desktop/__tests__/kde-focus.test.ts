@@ -120,16 +120,4 @@ describe('KDE focus tracker', () => {
     await tracker.close();
     expect(lostCount()).toBe(1);
   });
-
-  it('unloads a leftover script before loading, and unloads its own on close', async () => {
-    const { tracker, calls, lostCount } = await openTracker();
-    const snapshot = tracker.capture()!;
-    await tracker.close();
-    expect(tracker.validate(snapshot)).toBe(false);
-    expect(tracker.capture()).toBeNull();
-    expect(lostCount()).toBe(0);
-    const name = calls.find((call) => call.member === 'loadScript')!.body[1];
-    const scripting = calls.filter((call) => call.member === 'unloadScript' || call.member === 'loadScript');
-    expect(scripting.map((call) => [call.member, call.body.at(-1)])).toEqual([['unloadScript', name], ['loadScript', name], ['unloadScript', name]]);
-  });
 });

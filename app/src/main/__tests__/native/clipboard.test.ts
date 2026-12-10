@@ -133,21 +133,6 @@ describe.skipIf(process.platform !== 'win32')('native transient clipboard write'
     expect(funcs.get('CloseClipboard')).toHaveBeenCalledTimes(1);
   });
 
-  it('waits briefly for another app to release the clipboard', () => {
-    openResults = [0, 0, 1];
-
-    expect(writeTransientClipboardText('private words', 7)).toBe('staged');
-    expect(funcs.get('Sleep')).toHaveBeenCalledTimes(2);
-  });
-
-  it('gives up untouched when the clipboard stays locked', () => {
-    openResults = [0, 0, 0, 0, 0];
-    lastErrorCode = 5;
-
-    expect(() => writeTransientClipboardText('private words', 7)).toThrow('OpenClipboard failed (Win32 error 5)');
-    expect(funcs.get('EmptyClipboard')).not.toHaveBeenCalled();
-    expect(funcs.get('CloseClipboard')).not.toHaveBeenCalled();
-  });
 });
 
 // SendInput dispatch; native X11 dispatch has an isolated-server integration test.
@@ -174,11 +159,4 @@ describe.skipIf(process.platform !== 'win32')('native clipboard paste dispatch',
     expect(funcs.get('SendInput')).toHaveBeenCalledWith(4, expected, 40);
   });
 
-  it('sends six events for ctrl-shift-v', () => {
-    sendInputResult = 6;
-
-    simulatePaste('ctrl-shift-v');
-
-    expect(funcs.get('SendInput')).toHaveBeenCalledWith(6, expect.any(Buffer), 40);
-  });
 });

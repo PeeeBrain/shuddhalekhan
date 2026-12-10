@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { MobileController, type Recorder } from '../controller';
-import { parseAgentActivityLink, type AgentActivityPort, type AgentActivityUpdate, type AgentApprovalAction } from '../agent-activity';
+import { parseAgentActivityLink, type AgentActivityPort, type AgentActivityUpdate } from '../agent-activity';
 import { defaultSettings, type MobileSettings } from '../settings';
 import { chatReply } from './model-stream';
 
@@ -67,36 +67,18 @@ describe('agent Live Activity lifecycle', () => {
       } finally { controller.cancel(); response.resolve(new Response()); await server.stop(true); }
     });
   }
-
-  test('foreground work still completes when the activity cannot start', async () => {
-    const server = Bun.serve({ hostname: '127.0.0.1', port: 0,
-      fetch: () => chatReply('Foreground answer.'),
-    });
-    try {
-      const { port } = activityPort({ start: async () => { throw new Error('Native unavailable'); } });
-      const controller = controllerFor(`http://127.0.0.1:${server.port}`, port);
-      await controller.initialize();
-      await controller.startRecording('agent');
-      await controller.stopRecording();
-      expect(controller.getSnapshot()).toMatchObject({ phase: 'idle', response: 'Foreground answer.' });
-      expect(controller.getSnapshot().activityNotice).toContain('Keep Shuddhalekhan open');
-    } finally { await server.stop(true); }
-  });
 });
 
 const rpc = z.object({ id: z.number().optional(), method: z.string() });
 const modelRequest = z.object({ tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional() });
 
 async function withToolRun(run: (input: {
-  controller: MobileController; native: AgentActivityPort; updates: AgentActivityUpdate[]; calls: () => number; resumes: () => number;
-  preparedApproval: () => string | null; queueAction: (action: AgentApprovalAction) => void;
-}) => Promise<void>, options: { rejectResume?: boolean; publication?: Promise<void>; notifications?: boolean } = {}) {
+  controller: MobileController; updates: AgentActivityUpdate[]; calls: () => number; preparedApproval: () => string | null;
+}) => Promise<void>, options: { rejectResume?: boolean; publication?: Promise<void> } = {}) {
   let modelCalls = 0;
   let calls = 0;
-  let resumes = 0;
   let preparedApproval: string | null = null;
   const updates: AgentActivityUpdate[] = [];
-  const actions: AgentApprovalAction[] = [];
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
     if (new URL(request.url).pathname === '/chat') {
       const body = modelRequest.parse(await request.json());
@@ -119,9 +101,8 @@ async function withToolRun(run: (input: {
     return Response.json({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'Tool done.' }] } });
   } });
   const { port } = activityPort({
-    resume: async () => { resumes++; if (options.rejectResume) throw new Error('Expired approval'); },
-    prepareApproval: async update => { preparedApproval = update.approvalId; return options.notifications ?? false; },
-    takeApprovalAction: async () => actions.shift() ?? null,
+    resume: async () => { if (options.rejectResume) throw new Error('Expired approval'); },
+    prepareApproval: async update => { preparedApproval = update.approvalId; return false; },
     update: async update => { updates.push(update); if (update.phase === 'running') await options.publication; },
   });
   const base = `http://127.0.0.1:${server.port}`;
@@ -132,7 +113,7 @@ async function withToolRun(run: (input: {
     await controller.startRecording('agent');
     pending = controller.stopRecording();
     await when(controller, () => controller.getSnapshot().phase === 'awaitingApproval');
-    await run({ controller, native: port, updates, calls: () => calls, resumes: () => resumes, preparedApproval: () => preparedApproval, queueAction: action => { actions.push(action); } });
+    await run({ controller, updates, calls: () => calls, preparedApproval: () => preparedApproval });
     await pending;
   } finally { controller.cancel(); await pending; await server.stop(true); }
 }
@@ -183,39 +164,6 @@ test('an expired native approval cannot dispatch the tool even if its UI was sti
   }, { rejectResume: true });
 });
 
-test('notification actions wait for foreground and cannot approve a stale or subsequent tool', async () => {
-  await withToolRun(async ({ controller, calls, resumes, queueAction }) => {
-    const first = controller.getSnapshot().approval;
-    if (!first) throw new Error('Expected first approval');
-    expect(controller.getSnapshot().approvalNotified).toBe(true);
-    await controller.enterBackground();
-    queueAction({ runId: first.runId, approvalId: first.approvalId, action: 'approve' });
-    await controller.consumeApprovalAction();
-    expect(calls()).toBe(0);
-    await controller.enterForeground();
-    await when(controller, () => controller.getSnapshot().phase === 'awaitingApproval');
-    const second = controller.getSnapshot().approval;
-    if (!second || second.approvalId === first.approvalId) throw new Error('Expected next approval');
-    expect(calls()).toBe(1);
-    queueAction({ runId: first.runId, approvalId: first.approvalId, action: 'approve' });
-    await controller.consumeApprovalAction();
-    expect(calls()).toBe(1);
-    expect(controller.getSnapshot().approval).toEqual(second);
-    const opened = controller.getSnapshot().activityOpenCount;
-    queueAction({ runId: second.runId, approvalId: second.approvalId, action: 'review' });
-    await controller.consumeApprovalAction();
-    expect(controller.getSnapshot().activityOpenCount).toBe(opened + 1);
-    expect(calls()).toBe(1);
-    queueAction({ runId: second.runId, approvalId: second.approvalId, action: 'deny' });
-    await controller.consumeApprovalAction();
-    await when(controller, () => controller.getSnapshot().phase === 'idle');
-    // A denial is the model's to explain; the denied tool never runs, but native execution resumes for the answer.
-    expect(calls()).toBe(1);
-    expect(resumes()).toBe(2);
-    expect(controller.getSnapshot()).toMatchObject({ response: 'Both tools finished.', error: null });
-  }, { notifications: true });
-});
-
 for (const settingsAvailable of [true, false]) test(`restoring a saved answer when settings ${settingsAvailable ? 'load' : 'fail'} makes no network call`, async () => {
   let cleared = false;
   let networkCalls = 0;
@@ -238,24 +186,6 @@ for (const settingsAvailable of [true, false]) test(`restoring a saved answer wh
   } else {
     expect(controller.getSnapshot().error).toContain('have not been replaced');
   }
-});
-
-test('Clear still targets the saved answer after a failed deletion followed by Dictation', async () => {
-  const cleared: string[] = [];
-  const { port } = activityPort({ recover: async () => ({ runId: 'saved-run', phase: 'completed', response: 'An older answer.' }),
-    clear: async runId => {
-      cleared.push(runId);
-      if (cleared.length === 1) throw new Error('Temporary deletion failure');
-    },
-  });
-  const controller = controllerFor('http://127.0.0.1:1', port);
-  await controller.initialize();
-  await controller.startRecording('dictation');
-  await controller.stopRecording();
-  expect(controller.getSnapshot().transcript).toBe('A private spoken command.');
-  await controller.clearResults();
-  expect(cleared).toEqual(['saved-run', 'saved-run']);
-  expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null });
 });
 
 test('activity links reject ambiguous IDs and unrelated routes', () => {

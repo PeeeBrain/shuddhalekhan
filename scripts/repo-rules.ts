@@ -43,6 +43,14 @@ for (const file of tracked('package.json', 'app/package.json', 'mobile/package.j
   if (version !== '0.0.0-development') fail(file, `version must stay 0.0.0-development, not ${version}`);
 }
 
+// CI and release build with the same Bun the repo pins.
+const { packageManager } = JSON.parse(readFileSync('package.json', 'utf8'));
+for (const file of tracked('.github/workflows/*.yml')) {
+  for (const [, pinned] of readFileSync(file, 'utf8').matchAll(/bun-version:\s*(\S+)/g)) {
+    if (packageManager !== `bun@${pinned}`) fail(file, `bun-version ${pinned} must match packageManager ${packageManager}`);
+  }
+}
+
 // Runtime surfaces sit over the user's work: nothing repaints forever, blurs what is under it, or loads a webfont.
 for (const file of tracked(...['css', 'ts', 'tsx', 'html'].map((extension) => `app/src/renderer/**/*.${extension}`))) {
   if (file.includes('__tests__/')) continue;
