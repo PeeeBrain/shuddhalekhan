@@ -244,6 +244,7 @@ mock.module('../agent-sidecar', () => ({
     testMcpServer = agentTestMcpServer;
     testProvider = agentTestProvider;
     cancelProviderTest = agentCancelProviderTest;
+    sendBrowser = vi.fn();
   },
 }));
 mock.module('../runtime-shell', () => ({
@@ -265,6 +266,10 @@ mock.module('../runtime-shell', () => ({
     getPresentedCompletedRunId = runtimeShellGetPresentedCompletedRunId;
     handleAgentCardSize = runtimeShellHandleAgentCardSize;
     setWarmMicrophone = runtimeShellSetWarmMicrophone;
+    setBrowserLive = vi.fn();
+    setBrowserDriving = vi.fn();
+    isBrowserDriving = () => false;
+    sendBrowserFrame = vi.fn();
   },
 }));
 mock.module('../dictation-formatter', () => ({ applyDictationFormatter }));
