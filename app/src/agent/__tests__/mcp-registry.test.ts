@@ -72,6 +72,22 @@ describe('McpRegistry', () => {
     await registry.close();
   });
 
+  it('stops waiting at the deadline and keeps the connected subset', async () => {
+    let releaseConnection: ((connection: McpClientConnection) => void) | undefined;
+    const ports = makePorts({});
+    ports.mcpClientFactory.connect = async () => new Promise<McpClientConnection>((resolve) => {
+      releaseConnection = resolve;
+    });
+    const registry = new McpRegistry(ports);
+
+    await registry.updateConfig(baseConfig as never);
+
+    expect(await registry.settle(10)).toEqual({ connected: 0, enabled: 1 });
+    releaseConnection?.(new FakeConnection({ search: makeTool('search') }));
+    await registry.settle(1000);
+    await registry.close();
+  });
+
   it('waits for superseded connection attempts during registry shutdown', async () => {
     const staleConnection = new FakeConnection({ oldTool: makeTool('old') });
     const replacementConnection = new FakeConnection({ newTool: makeTool('new') });

@@ -251,7 +251,7 @@ describe('runAgent', () => {
     streamTextMock.mockImplementation(() => {
       return {
         text: new Promise((_resolve, reject) => {
-          setTimeout(() => reject(new Error('aborted')), 10);
+          queueMicrotask(() => reject(new Error('aborted')));
         }),
         steps: Promise.resolve([]),
         toolCalls: Promise.resolve([]),

@@ -90,3 +90,12 @@ test('cancelling a keyboard request during native admission prevents a late agen
   expect(updates.at(-1)).toMatchObject({ runId: 'native-run', phase: 'cancelled' });
   expect(recorderCalls).toEqual([]);
 });
+
+test('failed native admission rejects the keyboard handoff instead of claiming it was sent', async () => {
+  const { controller, recorderCalls } = setup('https://agent.invalid/v1/chat/completions', async () => { throw new Error('not admitted'); });
+  await controller.initialize();
+  await expect(controller.handleKeyboardSession(done)).rejects.toThrow('could not start');
+  await finished(controller);
+  expect(controller.getSnapshot().error).toContain('could not start');
+  expect(recorderCalls).toEqual([]);
+});

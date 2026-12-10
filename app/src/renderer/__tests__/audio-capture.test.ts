@@ -411,6 +411,16 @@ describe('recording lifecycle', () => {
     expect(audio.closePort).toHaveBeenCalledTimes(1);
   });
 
+  it('fails capture and releases the microphone when the worklet never confirms its final boundary', async () => {
+    const audio = installAudio(false);
+    const mod = await importFresh();
+    await mod.startRecording(recorder().options);
+    audio.emit(new Float32Array([0.25]));
+    await expect(mod.stopRecording()).rejects.toThrow('did not acknowledge stopping');
+    expect(audio.stopTrack).toHaveBeenCalledTimes(1);
+    expect(audio.close).toHaveBeenCalledTimes(1);
+  });
+
   it('cancels audio that has already detached for draining without declaring a boundary', async () => {
     const audio = installAudio();
     const mod = await importFresh();

@@ -147,6 +147,19 @@ describe('ClipboardTransactionManager', () => {
     expect(fake.clipboard).toBe('the user copy');
   });
 
+  it('leaves a copy made after the paste in place', async () => {
+    let sequence = 1;
+    mockClipboardMonitor.getSequenceNumber = mock(() => sequence);
+    mockDelay = mock((ms: number) => ms === 500 ? new Promise<void>(() => undefined) : Promise.resolve());
+    const manager = createManager();
+
+    expect(await manager.inject('hello')).toEqual({ kind: 'input-dispatched', acceptedEvents: 4 });
+    sequence += 1; // the user copies something
+    await manager.flushRestore();
+
+    expect(mockClipboardIO.restoreSnapshot).not.toHaveBeenCalled();
+  });
+
   it('cancels during clipboard staging without dispatching input and restores the original clipboard', async () => {
     const controller = new AbortController();
     mockDelay = mock(async () => { controller.abort(); });
@@ -166,6 +179,19 @@ describe('ClipboardTransactionManager', () => {
     expect(result.kind).toBe('target-changed');
     expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
     expect(mockClipboardIO.writeTransientText).not.toHaveBeenCalled();
+  });
+
+  it('blocks injection into another window within the same process', async () => {
+    mockForegroundInspector.captureTarget = mock(() => ({
+      ...defaultTarget,
+      hwnd: 54321, // Different window
+    }));
+    const manager = createManager();
+
+    const result = await manager.inject('hello', { target: defaultTarget });
+
+    expect(result.kind).toBe('target-changed');
+    expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
   });
 
   for (const target of [defaultTarget, null]) {
@@ -276,6 +302,16 @@ describe('ClipboardTransactionManager', () => {
       'paste',
       'restore',
     ]);
+  });
+
+  it('does not paste a newer clipboard owner copied during staging', async () => {
+    let sequence = 1;
+    mockClipboardMonitor.getSequenceNumber = mock(() => sequence);
+    mockDelay = mock(async () => { sequence += 1; });
+
+    expect((await createManager().inject('hello')).kind).toBe('clipboard-conflict');
+    expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
+    expect(mockClipboardIO.restoreSnapshot).not.toHaveBeenCalled();
   });
 
   it('leaves an unsupported clipboard format intact instead of staging over it', async () => {

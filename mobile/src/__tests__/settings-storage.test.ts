@@ -158,4 +158,14 @@ describe('settings storage', () => {
     expect([...secretItems.keys()].sort()).toEqual(savedSecretKeys.sort());
     expect(await store.loadSettings()).toEqual(saved);
   });
+
+  test('throws on corrupt metadata or a missing referenced secret instead of returning defaults', async () => {
+    const { store, metadataItems, secretItems } = createHarness(['generation-1']);
+    metadataItems.set(metadataKey, '{not json');
+    await expect(store.loadSettings()).rejects.toThrow('Saved settings are corrupt or invalid.');
+
+    await store.saveSettings(configuredSettings());
+    secretItems.delete('shuddhalekhan.settings.generation-1.transcription');
+    await expect(store.loadSettings()).rejects.toThrow('Could not load saved settings. Check device secure storage.');
+  });
 });

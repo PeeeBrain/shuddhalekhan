@@ -106,11 +106,15 @@ it('rejects a callback with the wrong state before exchanging a code', async () 
   expect(auth.getStatus()).toEqual({ state: 'signed-out' });
 });
 
-it('rejects a correctly signed ID token whose nonce does not match the sign-in', async () => {
-  const { auth, writes } = fixture({ claims: { nonce: 'wrong' } });
-  await expect(auth.signIn()).rejects.toThrow('identity could not be verified');
-  expect(writes.every(write => JSON.parse(write).tokens === undefined)).toBe(true);
-});
+for (const claims of [
+  { nonce: 'wrong' }, { aud: 'other-client' }, { iss: 'https://attacker.example' }, { exp: now / 1000 },
+] as const) {
+  it(`rejects a correctly signed ID token with invalid identity claims: ${JSON.stringify(claims)}`, async () => {
+    const { auth, writes } = fixture({ claims });
+    await expect(auth.signIn()).rejects.toThrow('identity could not be verified');
+    expect(writes.every(write => JSON.parse(write).tokens === undefined)).toBe(true);
+  });
+}
 
 it('signs out locally and reuses the verified registration for the next sign-in', async () => {
   const { auth, writes, authorizations, requests } = fixture();
