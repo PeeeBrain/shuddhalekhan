@@ -174,6 +174,8 @@ export function createBrowserUseRun(options: {
       AGENT_BROWSER_NO_VERSION_CHECK: '1',
       // A sidecar killed before it closes the browser must not leave Chrome running for long.
       AGENT_BROWSER_IDLE_TIMEOUT_MS: '600000',
+      // The daemon encrypts a take-over's saved state with this (writing `<file>.enc`); it never leaves this session.
+      AGENT_BROWSER_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     };
     for (const name of sessionVariables) {
       const entry = process.env[name];
@@ -247,16 +249,15 @@ export function createBrowserUseRun(options: {
     const client = connection && await connection.catch(() => null);
     const url = client ? await pageUrl(client, AbortSignal.timeout(5000)).catch(() => undefined) : undefined;
     const file = join(stateDirectory, 'handoff.json');
-    const key = { AGENT_BROWSER_ENCRYPTION_KEY: randomBytes(32).toString('hex') };
     try {
       // Fails when the user closed the window themselves; the profile still has the persistent sign-ins.
-      const saved = await cli(['state', 'save', file], key).then(() => true, () => false);
+      const saved = await cli(['state', 'save', file]).then(() => true, () => false);
       await cli(['close']).catch(() => undefined);
       await cli(['--headed', String(headed), 'open', 'about:blank']);
-      if (saved) await cli(['state', 'load', file], key);
+      if (saved) await cli(['state', 'load', `${file}.enc`]);
       if (url && url !== 'about:blank') await cli(['open', url]);
     } finally {
-      rmSync(file, { force: true });
+      rmSync(`${file}.enc`, { force: true });
     }
     // The hidden browser streams on a new port; the visible one needs no live view.
     live = false;
@@ -317,6 +318,11 @@ export function createBrowserUseRun(options: {
         if (!decision.approved) return fail('SITE_NOT_ALLOWED', decision.message);
         allowedSites.add(site);
         startup = deadline();
+        // The page can move on while the card waits (a late redirect); the approval covers only the site asked about.
+        const now = typeof args.url === 'string' ? null : siteOf(await settle(pageUrl(client, startup), startup));
+        if (now && ![...allowedSites].some(allowed => covers(allowed, now))) {
+          return fail('SITE_CHANGED', `The page moved to ${now} while waiting for approval. Try again to ask about it.`);
+        }
       }
       if (closing || startup.aborted) return unavailable();
       const result = resultSchema.safeParse(await settle(client.callTool({ ...helperCall(name, args), options: { signal: startup } }), startup));

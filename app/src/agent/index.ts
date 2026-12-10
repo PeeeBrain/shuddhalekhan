@@ -550,10 +550,15 @@ async function requestToolApproval(run: AgentExecution, request: ToolApprovalReq
     releaseQueue = resolve;
   });
 
-  await previousQueue;
+  // A call that ends while another card is up stops waiting now; the queue still frees in order.
+  const aborted = new Promise<void>((resolve) => {
+    if (signal?.aborted) resolve();
+    else signal?.addEventListener('abort', () => resolve(), { once: true });
+  });
+  await Promise.race([previousQueue, aborted]);
 
   if (signal?.aborted) {
-    releaseQueue();
+    void previousQueue.then(releaseQueue);
     return { approved: false, message: APPROVAL_TIMEOUT_MESSAGE };
   }
   if (!ownsExecution(run)) {

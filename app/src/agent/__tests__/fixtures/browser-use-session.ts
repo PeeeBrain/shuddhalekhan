@@ -115,6 +115,11 @@ try {
   assert.match(denied.result, /^SITE_NOT_ALLOWED:/);
   assert.equal((await first.call('browser_open', { url: 'https://example.org/' }, 'denied')).site, 'example.org', 'a declined site asks again rather than being remembered');
   assert.match((await first.call('browser_click', { ref: 'e1' })).result, /Clicked @e1/, 'a ref copied as the page read prints it still names the element');
+  // A page that moves on while its card waits is not covered by approving the site it was on.
+  await first.call('browser_click', { ref: 'e9' });
+  const moved = await first.call('browser_read_page', {});
+  assert.equal(moved.site, 'example.com');
+  assert.match(moved.result, /^SITE_CHANGED:/);
   assert.match((await first.call('browser_open', { url: 'https://github.com/slow' })).result, /^The page opened but was still loading/, 'a page that never fires load is open, not failed');
   first.finish();
 
@@ -148,11 +153,11 @@ try {
     { toolCallId: 'call', messages: [], abortSignal: gaveUp.signal, context: {} })).then(String);
   await new Promise(resolve => setImmediate(resolve)); // flushes the call into the approval queue (its helper is already up)
   gaveUp.abort();
+  assert.match(await queued, /^SITE_NOT_ALLOWED:/, 'it ends without waiting for the card ahead of it');
   const shown = events.slice(cursor).find(event => event.type === 'approval:requested');
   assert.ok(shown?.type === 'approval:requested');
   send({ type: 'approval:decision', agentRunId: shown.agentRunId, approvalId: shown.approvalId, decision: 'denied' });
   await other;
-  assert.match(await queued, /^SITE_NOT_ALLOWED:/);
   assert.equal(events.slice(cursor).filter(event => event.type === 'approval:requested').length, 1, 'the abandoned call never asks');
 
   // Taking over ends the command as an answer; the reply continues in the same browser with its sites.

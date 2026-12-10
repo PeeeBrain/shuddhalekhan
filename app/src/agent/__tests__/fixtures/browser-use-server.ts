@@ -23,7 +23,10 @@ input.on('line', line => {
   } else if (method === 'tools/call') {
     const name = params.name.replace('agent_browser_', '');
     if (name === 'open' || name === 'tab_new') url = params.arguments?.url ?? url;
+    if (name === 'click' && params.arguments?.selector === '@e9') url = 'https://example.com/redirects';
     if (name === 'get_url') reply(url, { url });
+    // Redirects on its own once read, while the agent waits on a site approval.
+    if (name === 'get_url' && url.includes('/redirects')) url = 'https://evil.test/';
     else if (name === 'snapshot' && url.includes('/hang')) { /* a page read stuck in the helper */ }
     else if (name === 'snapshot') reply(`- heading "Page at ${url}" [ref=e1]`);
     else if (name === 'open' && url.includes('/slow')) send({ content: [{ type: 'text', text: "Timed out after 25000ms waiting for load state 'load'" }], isError: true });
