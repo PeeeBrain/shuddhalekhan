@@ -188,6 +188,8 @@ export function createBrowserUseRun(options: {
       ? (existsSync(join(folder, 'new_chrome.exe')) ? majors[0] : majors.at(-1))
       : await promisify(execFile)(chromeExecutable, ['--version'], { timeout: 5000 })
         .then(({ stdout }) => /\b(\d+)\.\d+\.\d+/.exec(stdout)?.[1], () => undefined);
+    // Closed while asking: close() found no helper to stop, so never start one.
+    if (closing) throw new Error('The agent browser closed while starting.');
     let agent: string | undefined;
     if (major) {
       // Chrome's own reduced user agent: the same on every Windows, and on every Linux.
