@@ -369,7 +369,7 @@ describe('Settings navigation', () => {
     await waitFor(() => expect(settingsIpc.getAuditRunDetail).toHaveBeenCalledWith('run-old'));
     // Pressing the History switch's already-selected Agent keeps the run open instead of reloading History.
     const reads = (settingsIpc.getAuditRuns as ReturnType<typeof mock>).mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: 'Agent', pressed: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Agent History', pressed: true }));
     expect(settingsIpc.getAuditRuns).toHaveBeenCalledTimes(reads);
     expect(settingsIpc.getAuditRunDetail).not.toHaveBeenCalledWith('run-new');
   });
@@ -627,12 +627,12 @@ describe('Settings section reachability', () => {
     renderSettings();
     await waitForLoaded();
     fireEvent.click(tabByLabel('History'));
-    fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Agent History' }));
 
     expect(await screen.findByRole('heading', { name: 'Agent History' })).toBeInTheDocument();
     expect(tabByLabel('History')).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agent', pressed: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Dictation' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agent History', pressed: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dictation History' }));
     expect(await screen.findByRole('heading', { name: 'Dictation History' })).toBeInTheDocument();
   });
 

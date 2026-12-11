@@ -354,6 +354,8 @@ function HistorySwitch({ active, onSelect }: {
           key={option.id}
           id={`history-switch-${option.id}`}
           type="button"
+          // Named in full, so it is never confused with the sidebar's Agent tab.
+          aria-label={`${option.label} History`}
           aria-pressed={active === option.id}
           // Pressing the shown history again must not reload it and drop an open run.
           onClick={() => { if (active !== option.id) onSelect(option.id, `history-switch-${option.id}`); }}
