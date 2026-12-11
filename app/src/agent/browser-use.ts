@@ -444,7 +444,7 @@ export function createBrowserUseRun(options: {
       const after = site && typeof args.url !== 'string'
         ? await settle(pageUrl(client, startup), startup).then(siteOf, error => { if (startup.aborted) throw error; return false as const; })
         : null;
-      if (after === false) return fail('SITE_UNKNOWN', 'This step ran, but the browser could not tell which site the page is on now. List the tabs or read the page.');
+      if (after === false) return fail('SITE_UNKNOWN', 'This step ran, but the browser could not tell which site the page is on now. List the tabs to see what is open.');
       if (after && ![...allowedSites].some(allowed => covers(allowed, after))) {
         return fail('SITE_CHANGED', `This step ran, and the page moved to ${after}. Read the page before acting on it.`);
       }
