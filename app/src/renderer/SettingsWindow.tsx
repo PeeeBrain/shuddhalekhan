@@ -205,7 +205,8 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
     <button
       type="button"
       id="settings-back"
-      onClick={() => selectSection('agent')}
+      // Back to the row that opened this page, so a keyboard user can carry on down the list.
+      onClick={() => selectSection('agent', `open-${activeSection}`)}
       className="-ml-1.5 mb-3 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ChevronLeft className="size-4" aria-hidden="true" />
@@ -290,9 +291,10 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
           tabIndex={0}
           className="content-enter flex min-h-0 flex-1 flex-col overflow-hidden focus:outline-none"
         >
+          {/* The History switch stays put above both histories while they scroll. */}
+          {sidebarSection === 'dictation-history' ? <div className="shrink-0 px-10 pt-9">{pageNav}</div> : null}
           {activeSection === 'history' ? (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="shrink-0 px-10 pt-9">{pageNav}</div>
               <SectionFrame
                 sectionId="history"
                 title="Agent History"
@@ -305,8 +307,8 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
           ) : (
             <ScrollArea className="h-full min-h-0 flex-1">
               {/* Both histories span the width, so the switch above them doesn't move when toggled. */}
-              <div className={`w-full px-10 py-9 ${sidebarSection === 'dictation-history' ? '' : 'mx-auto max-w-3xl'}`}>
-                {pageNav}
+              <div className={sidebarSection === 'dictation-history' ? 'w-full px-10 pb-9' : 'mx-auto w-full max-w-3xl px-10 py-9'}>
+                {sidebarSection === 'dictation-history' ? null : pageNav}
                 <Section {...sectionProps} />
               </div>
             </ScrollArea>
@@ -353,7 +355,8 @@ function HistorySwitch({ active, onSelect }: {
           id={`history-switch-${option.id}`}
           type="button"
           aria-pressed={active === option.id}
-          onClick={() => onSelect(option.id, `history-switch-${option.id}`)}
+          // Pressing the shown history again must not reload it and drop an open run.
+          onClick={() => { if (active !== option.id) onSelect(option.id, `history-switch-${option.id}`); }}
           className="h-7 rounded-md px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
         >
           {option.label}

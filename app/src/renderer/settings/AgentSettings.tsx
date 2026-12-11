@@ -590,6 +590,7 @@ function AgentCapabilities({ agent, mcpStatuses, settingsIpc, onNavigate }: {
       <SettingsPanelHeader title="What the agent can use" />
       <SettingsCard>
         <StatusRow
+          id="open-mcp"
           label="MCP servers"
           detail="Tools from local or remote Model Context Protocol servers"
           // Servers only connect while Agent Mode is on, so 0 connected then is not a fault.
@@ -599,24 +600,28 @@ function AgentCapabilities({ agent, mcpStatuses, settingsIpc, onNavigate }: {
           onClick={() => onNavigate('mcp')}
         />
         <StatusRow
+          id="open-computer-use"
           label="Computer Use"
           detail="Reads text, fills fields, and clicks controls in your desktop apps"
           {...onOff(agent.computerUse?.enabled)}
           onClick={() => onNavigate('computer-use')}
         />
         <StatusRow
+          id="open-browser-use"
           label="Browser Use"
           detail="Reads and uses websites in its own Chrome, asking before each site"
           {...onOff(agent.browserUse?.enabled)}
           onClick={() => onNavigate('browser-use')}
         />
         <StatusRow
+          id="open-plugins"
           label="Plugins"
           detail="App connections and skills you install"
           status={plugins ? `${plugins} installed` : 'None'}
           onClick={() => onNavigate('plugins')}
         />
         <StatusRow
+          id="open-skills"
           label="Skills"
           detail="Workflows the agent reads only when a command needs them"
           status={skills === undefined ? 'Checking' : skills === null ? 'Unavailable'
@@ -624,6 +629,7 @@ function AgentCapabilities({ agent, mcpStatuses, settingsIpc, onNavigate }: {
           onClick={() => onNavigate('skills')}
         />
         <StatusRow
+          id="open-memory"
           label="Memory"
           detail="Your preferences and facts, remembered between commands"
           {...onOff(agent.memoryEnabled)}

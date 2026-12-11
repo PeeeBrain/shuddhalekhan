@@ -367,6 +367,10 @@ describe('Settings navigation', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Older command/ }));
 
     await waitFor(() => expect(settingsIpc.getAuditRunDetail).toHaveBeenCalledWith('run-old'));
+    // Pressing the History switch's already-selected Agent keeps the run open instead of reloading History.
+    const reads = (settingsIpc.getAuditRuns as ReturnType<typeof mock>).mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Agent', pressed: true }));
+    expect(settingsIpc.getAuditRuns).toHaveBeenCalledTimes(reads);
     expect(settingsIpc.getAuditRunDetail).not.toHaveBeenCalledWith('run-new');
   });
 
@@ -615,6 +619,8 @@ describe('Settings section reachability', () => {
     }
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
     expect(screen.getByRole('switch', { name: 'Enable Agent Mode' })).toBeInTheDocument();
+    // Back lands on the row it left from, not at the top of the sidebar.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Memory' }));
   });
 
   it('switches History between Dictations and agent runs with History selected and focus kept on the switch', async () => {

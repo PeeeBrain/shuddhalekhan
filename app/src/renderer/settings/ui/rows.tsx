@@ -380,7 +380,9 @@ export function Keycaps({ value, label }: { value: string; label?: string }) {
 }
 
 /** A row that opens another page: what it is, its state as a Tag, and a chevron. Use inside a SettingsCard. */
-export function StatusRow({ label, detail, tone = 'neutral', status, onClick }: {
+export function StatusRow({ id: rowId, label, detail, tone = 'neutral', status, onClick }: {
+  /** Lets a page that this row opens hand focus back to it. */
+  id?: string;
   label: string;
   detail?: string;
   tone?: TagTone;
@@ -392,6 +394,7 @@ export function StatusRow({ label, detail, tone = 'neutral', status, onClick }: 
   return (
     <button
       type="button"
+      id={rowId}
       onClick={onClick}
       aria-labelledby={`${id}-label`}
       aria-describedby={[detail && `${id}-detail`, status && `${id}-status`].filter(Boolean).join(' ') || undefined}
