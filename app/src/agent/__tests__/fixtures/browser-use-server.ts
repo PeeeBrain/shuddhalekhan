@@ -10,6 +10,8 @@ if (process.argv[2] !== 'mcp') {
 }
 
 let url = 'about:blank';
+let reads = 0;
+let tabClosed = false;
 const tools = ['snapshot', 'wait_for_text', 'tab_list', 'eval', 'open', 'back', 'click', 'fill', 'select', 'press', 'scroll', 'tab_new', 'tab_switch', 'get_url', 'close'];
 const input = createInterface({ input: process.stdin });
 input.on('line', line => {
@@ -23,10 +25,13 @@ input.on('line', line => {
   } else if (method === 'tools/call') {
     const name = params.name.replace('agent_browser_', '');
     if (name === 'open' || name === 'tab_new') url = params.arguments?.url ?? url;
-    if (name === 'click' && params.arguments?.selector === '@e9') url = 'https://example.com/redirects';
-    if (name === 'get_url') reply(url, { url });
-    // Redirects on its own once read, while the agent waits on a site approval.
-    if (name === 'get_url' && url.includes('/redirects')) url = 'https://evil.test/';
+    if (name === 'click' && params.arguments?.selector === '@e9') { url = 'https://example.com/redirects'; reads = 0; }
+    // A click that closes its tab leaves no page to name.
+    if (name === 'click' && params.arguments?.selector === '@e8') tabClosed = true;
+    if (name === 'get_url' && tabClosed) { tabClosed = false; send({ content: [{ type: 'text', text: 'No page' }], isError: true }); }
+    else if (name === 'get_url') reply(url, { url });
+    // Redirects on its own when read the second time, while the agent waits on a site approval.
+    if (name === 'get_url' && url.includes('/redirects') && ++reads > 1) url = 'https://evil.test/';
     else if (name === 'snapshot' && url.includes('/hang')) { /* a page read stuck in the helper */ }
     else if (name === 'snapshot') reply(`- heading "Page at ${url}" [ref=e1]`);
     else if (name === 'open' && url.includes('/slow')) send({ content: [{ type: 'text', text: "Timed out after 25000ms waiting for load state 'load'" }], isError: true });
