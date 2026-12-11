@@ -229,4 +229,28 @@ describe('traceRun', () => {
       { calls: [{ label: 'Web search', detail: 'pune' }] },
     ]);
   });
+
+  it('shows no outcome when a reused call id runs again in a step the user stopped', () => {
+    const [turn] = traceRun(rows([
+      ['run_started', { transcript: 'Search' }],
+      ['mcp_tool_execute_result', { serverId: 'exa', toolName: 'web_search', toolCallId: 'search:0', durationMs: 50 }],
+      ['tool_requests', { toolCalls: [{ toolName: 'exa__web_search', toolCallId: 'search:0', input: { query: 'pune' } }] }],
+      ['mcp_tool_execute_error', { serverId: 'exa', toolName: 'web_search', modelToolName: 'exa__web_search', toolCallId: 'search:0', error: { message: 'Rate limited' } }],
+      ['run_interrupted', { reason: 'Stopped.' }],
+    ]), NOW);
+
+    expect(turn?.steps).toEqual([
+      { calls: [{ label: 'Web search', detail: 'pune' }] },
+      { calls: [{ label: 'Web search' }] },
+    ]);
+  });
+
+  it('times a turn to the ending it kept, not a duplicate interruption older versions wrote after it', () => {
+    const [turn] = traceRun(rows([
+      ['run_started', { transcript: 'Search' }],
+      ['run_interrupted', { reason: 'Stopped.' }],
+      ['run_interrupted', { reason: 'Agent Mode stopped before the run finished.' }],
+    ]), NOW);
+    expect(turn).toMatchObject({ status: 'interrupted', durationMs: 1000 });
+  });
 });
