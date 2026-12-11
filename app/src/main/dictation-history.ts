@@ -15,16 +15,6 @@ export const DICTATION_HISTORY_MAX_ENTRIES = 1000;
 export const DICTATION_HISTORY_PAGE_SIZE = 50;
 export const DICTATION_HISTORY_PREVIEW_CHARS = 240;
 
-/** The slice of better-sqlite3 (Electron) and bun:sqlite (tests) this store uses. */
-export interface HistoryDatabase {
-  exec(sql: string): unknown;
-  prepare(sql: string): {
-    run(...args: unknown[]): { lastInsertRowid: number | bigint };
-    all(...args: unknown[]): unknown[];
-    get(...args: unknown[]): unknown;
-  };
-}
-
 type Row = {
   id: number; created_at: string; text: string; raw_text: string | null;
   provider: TranscriptionProviderId; model: string | null; delivery: DictationDelivery; truncated?: number;
@@ -48,7 +38,7 @@ const SCHEMA = `
  * Retention is read on every write and list, so expiry and Off take effect without a restart.
  */
 export class DictationHistory {
-  constructor(private readonly db: HistoryDatabase, private readonly retentionDays: () => number) {
+  constructor(private readonly db: Database.Database, private readonly retentionDays: () => number) {
     db.exec(SCHEMA);
     this.prune();
   }

@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- On Windows and Linux the installed app takes about 10 MB less disk space: Dictation history and Agent History now use a prebuilt SQLite (3.54.1), and the app ships only the copy your system needs.
 - On Windows and Linux, signing in with ChatGPT again no longer adds another Shuddhalekhan entry to your ChatGPT apps list. The app now keeps its ChatGPT registration even when the saved sign-in can't be read, such as after switching between a dev build and the installed app.
 - With Sign in with ChatGPT, Agent Mode keeps a command's model calls on one ChatGPT prompt cache, on Windows, Linux and iOS. Multi-step commands, Computer Use above all, hit the cache more often and use fewer plan credits.
 - Agent Mode's Computer Use on Windows and Linux can act on an element it found by search without reading the whole window again, and after a click that opens a dialog (such as Save As) it looks for the dialog instead of clicking again.

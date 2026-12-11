@@ -8,17 +8,14 @@ import {
   DICTATION_HISTORY_PREVIEW_CHARS,
   DictationHistory,
   deliveryOf,
-  type HistoryDatabase,
 } from '../dictation-history';
 import type { DictationHistoryEntry } from '../../types/ipc';
-import { openAuditDatabase } from '../../shared/audit-sqlite';
+import Database from 'better-sqlite3';
 
 const dirs: string[] = [];
-const dbs: Array<ReturnType<typeof openAuditDatabase>> = [];
-const statements: Array<{ finalize?(): unknown }> = [];
-// Windows cannot delete a folder while SQLite holds files in it, and bun:sqlite only closes once statements are finalized.
+const dbs: Database.Database[] = [];
+// Windows cannot delete a folder while SQLite holds files in it.
 afterEach(() => {
-  for (const statement of statements.splice(0)) statement.finalize?.();
   for (const db of dbs.splice(0)) db.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -26,13 +23,9 @@ afterEach(() => {
 /** A file-backed store, so reopening it is a restart. */
 function open(days: { value: number }) {
   if (!dirs.length) dirs.push(mkdtempSync(join(tmpdir(), 'dictation-history-')));
-  const db = openAuditDatabase(join(dirs[0], 'history.sqlite'));
+  const db = new Database(join(dirs[0], 'history.sqlite'));
   dbs.push(db);
-  const tracked = {
-    exec: (sql: string) => db.exec(sql),
-    prepare: (sql: string) => { const statement = db.prepare(sql); statements.push(statement); return statement; },
-  };
-  return new DictationHistory(tracked as unknown as HistoryDatabase, () => days.value);
+  return new DictationHistory(db, () => days.value);
 }
 
 const entry = (text: string, overrides: Partial<DictationHistoryEntry> = {}) => ({
