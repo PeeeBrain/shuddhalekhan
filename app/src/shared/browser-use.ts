@@ -10,6 +10,8 @@ import type { HelperStatus } from './computer-use';
  */
 export const BROWSER_USE_SOURCE_ID = 'native-browser';
 export const BROWSER_USE_VERSION = '0.45.0';
+/** What the card answers when the user takes over the agent browser; they can reply to continue. */
+export const TAKE_OVER_ANSWER = 'You took over the agent browser, so I stopped here. Reply when you want me to continue.';
 
 /** The reviewed subset of agent-browser's catalog. No upload, download, cookie, clipboard or screenshot tools. */
 export const BROWSER_USE_TOOLS = [

@@ -1,6 +1,6 @@
 import { useEffect, useState, useTransition, useCallback, useRef } from 'react';
 import type { SettingsIpc } from './settings-ipc';
-import type { AuditRunSummary, AuditEventDetail } from '../../types/ipc';
+import type { AuditRunDetail, AuditRunSummary, AuditEventDetail, AuditTurn } from '../../types/ipc';
 import { renderMarkdown } from '../markdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
@@ -45,8 +45,8 @@ const LIVE_REFRESH_DEBOUNCE_MS = 500;
 /** The selected run's timeline. A failed live refresh keeps the events it already showed. */
 type RunDetail =
   | { runId: string; status: 'loading' }
-  | { runId: string; status: 'loaded'; events: AuditEventDetail[] }
-  | { runId: string; status: 'failed'; events: AuditEventDetail[] | null };
+  | { runId: string; status: 'loaded'; run: AuditRunDetail }
+  | { runId: string; status: 'failed'; run: AuditRunDetail | null };
 
 export function AuditHistorySettings({ settingsIpc, initialRunId = null }: AuditHistorySettingsProps) {
   const [runs, setRuns] = useState<AuditRunSummary[]>([]);
@@ -61,32 +61,43 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
   const selectedRunIdRef = useRef<string | null>(initialRunId);
   const runsQueryInFlightRef = useRef<Promise<void> | null>(null);
   const detailQueryInFlightRef = useRef<string | null>(null);
+  // The run changed while its detail was loading: fetch it again once that load ends.
+  const detailRefetchRef = useRef(false);
   const liveRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingUpdatedRunIdsRef = useRef(new Set<string>());
+  // A running turn can be ended by another command's update (a new command replaces it), so any update refreshes it.
+  const selectedRunningRef = useRef(false);
   const selectedRunId = detail?.runId ?? null;
-  const selectedRunEvents = detail && detail.status !== 'loading' ? detail.events : null;
+  const selectedRun = detail && detail.status !== 'loading' ? detail.run : null;
+  const selectedRunEvents = selectedRun?.events ?? null;
 
   const fetchRunDetail = useCallback((runId: string) => {
-    if (detailQueryInFlightRef.current === runId) return;
-    detailQueryInFlightRef.current = runId;
-
-    // Responses for a run the user has left are dropped by the runId match.
-    settingsIpc
-      .getAuditRunDetail(runId)
-      .then((events) => {
-        setDetail((current) => current?.runId === runId ? { runId, status: 'loaded', events } : current);
-      })
-      .catch((err) => {
-        console.error(`Failed to fetch events for run ${runId}:`, err);
-        setDetail((current) => current?.runId === runId
-          ? { runId, status: 'failed', events: current.status === 'loading' ? null : current.events }
-          : current);
-      })
-      .finally(() => {
-        if (detailQueryInFlightRef.current === runId) {
+    if (detailQueryInFlightRef.current === runId) {
+      detailRefetchRef.current = true;
+      return;
+    }
+    const load = () => {
+      detailQueryInFlightRef.current = runId;
+      detailRefetchRef.current = false;
+      // Responses for a run the user has left are dropped by the runId match.
+      settingsIpc
+        .getAuditRunDetail(runId)
+        .then((run) => {
+          setDetail((current) => current?.runId === runId ? { runId, status: 'loaded', run } : current);
+        })
+        .catch((err) => {
+          console.error(`Failed to fetch events for run ${runId}:`, err);
+          setDetail((current) => current?.runId === runId
+            ? { runId, status: 'failed', run: current.status === 'loading' ? null : current.run }
+            : current);
+        })
+        .finally(() => {
+          if (detailQueryInFlightRef.current !== runId) return;
           detailQueryInFlightRef.current = null;
-        }
-      });
+          if (detailRefetchRef.current && selectedRunIdRef.current === runId) load();
+        });
+    };
+    load();
   }, [settingsIpc]);
 
   // Reselecting the shown run keeps its timeline; reselecting a failed one retries.
@@ -167,7 +178,7 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
         void fetchRuns();
 
         const selected = selectedRunIdRef.current;
-        if (selected && updatedRunIds.has(selected)) {
+        if (selected && (updatedRunIds.has(selected) || selectedRunningRef.current)) {
           fetchRunDetail(selected);
         }
       }, LIVE_REFRESH_DEBOUNCE_MS);
@@ -181,7 +192,13 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
     };
   }, [settingsIpc, fetchRuns, fetchRunDetail]);
 
+  useEffect(() => {
+    selectedRunningRef.current = selectedRun?.turns.at(-1)?.status === 'running';
+  }, [selectedRun]);
+
   const selectedRunSummary = runs.find((r) => r.agentRunId === selectedRunId);
+  const headerStartedAt = selectedRunSummary?.startedAt ?? selectedRun?.turns[0]?.startedAt;
+  const firstStatus = selectedRun?.turns[0]?.status ?? (selectedRunSummary?.replies === 0 ? selectedRunSummary.status : undefined);
 
   return (
     <div className="flex h-full flex-1 overflow-hidden rounded-xl border border-border/60 bg-card">
@@ -212,7 +229,11 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
             variant="ghost"
             size="icon"
             aria-label="Refresh agent history"
-            onClick={fetchRuns}
+            onClick={() => {
+              void fetchRuns();
+              // The selected run's turns come from its detail, so it reloads too.
+              if (selectedRunIdRef.current) fetchRunDetail(selectedRunIdRef.current);
+            }}
             disabled={isPending}
             className="h-8 w-8 text-muted-foreground hover:text-foreground"
           >
@@ -260,12 +281,14 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
                     <p className="mb-1.5 line-clamp-2 select-none text-[13px] leading-5 text-foreground">
                       {run.transcript || <span className="italic text-muted-foreground/80">(Empty prompt)</span>}
                     </p>
-                    {run.tools.length > 0 && (
+                    {run.replies > 0 || run.tools.length > 0 ? (
                       <p className="truncate text-[11px] text-muted-foreground">
+                        {run.replies > 0 ? `${run.replies} ${run.replies === 1 ? 'reply' : 'replies'}` : null}
+                        {run.replies > 0 && run.tools.length > 0 ? ' · ' : null}
                         {run.tools.slice(0, 3).map(toolLabel).join(' · ')}
                         {run.tools.length > 3 ? ` +${run.tools.length - 3}` : ''}
                       </p>
-                    )}
+                    ) : null}
                   </div>
               );
             })}
@@ -278,27 +301,22 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
             <div className="max-w-3xl space-y-6 px-6 py-5">
               <header className="space-y-1.5">
                 <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {selectedRunSummary ? (
+                  {headerStartedAt ? (
                     <>
-                      <span className="tabular-nums">{formatDate(selectedRunSummary.startedAt)}, {formatTime(selectedRunSummary.startedAt)}</span>
-                      {selectedRunSummary.status === 'completed' ? null : <StatusBadge status={selectedRunSummary.status} size="lg" />}
+                      <span className="tabular-nums">{formatDate(headerStartedAt)}, {formatTime(headerStartedAt)}</span>
+                      {/* Beside the first command, so its own status; each reply shows its own. The list's status is the latest turn's. */}
+                      {firstStatus && firstStatus !== 'completed' ? <StatusBadge status={firstStatus} size="lg" /> : null}
                     </>
                   ) : null}
                 </p>
                 <h3 className="select-text text-base font-medium leading-snug">
-                  {selectedRunSummary?.transcript || <span className="italic text-muted-foreground">(No prompt recorded)</span>}
+                  {selectedRunSummary?.transcript || selectedRun?.turns[0]?.transcript || <span className="italic text-muted-foreground">(No prompt recorded)</span>}
                 </h3>
               </header>
 
-              {selectedRunSummary?.response && (
-                <div className="select-text text-sm leading-relaxed">
-                  {renderMarkdown(selectedRunSummary.response)}
-                </div>
-              )}
-
-              {selectedRunSummary?.error && (
-                <RunError error={selectedRunSummary.error} />
-              )}
+              {selectedRun?.turns.map((turn, index) => (
+                <TurnView key={`${index}-${turn.startedAt}`} turn={turn} isReply={index > 0} />
+              ))}
 
               <details className="group">
                 <summary className="flex cursor-pointer select-none items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
@@ -362,7 +380,7 @@ function StatusBadge({
   status,
   size = 'sm',
 }: {
-  status: AuditRunSummary['status'];
+  status: AuditTurn['status'];
   size?: 'sm' | 'lg';
 }) {
   const className = size === 'lg' ? 'text-xs' : 'text-[10px]';
@@ -465,6 +483,33 @@ function TimelineNode({ event }: TimelineNodeProps) {
         ) : null}
       </details>
     </li>
+  );
+}
+
+/** One command or reply and how it ended. The run's first command is the page heading, so only replies repeat theirs. */
+function TurnView({ turn, isReply }: { turn: AuditTurn; isReply: boolean }) {
+  return (
+    <section className="space-y-2">
+      {isReply ? (
+        <div className="space-y-1 border-t border-border/40 pt-5">
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span>You replied · <span className="tabular-nums">{formatTime(turn.startedAt)}</span></span>
+            {turn.status === 'completed' ? null : <StatusBadge status={turn.status} />}
+          </p>
+          <p className="select-text text-sm font-medium leading-snug">
+            {turn.transcript || <span className="italic text-muted-foreground">(No reply recorded)</span>}
+          </p>
+        </div>
+      ) : null}
+      {turn.response ? (
+        <div className="select-text text-sm leading-relaxed">{renderMarkdown(turn.response)}</div>
+      ) : turn.status === 'completed' ? (
+        <p className="text-xs italic text-muted-foreground">
+          Answer not saved. Earlier versions left it out after Browser Use or Computer Use.
+        </p>
+      ) : null}
+      {turn.error ? <RunError error={turn.error} /> : null}
+    </section>
   );
 }
 

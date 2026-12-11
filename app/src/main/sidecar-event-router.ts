@@ -33,6 +33,11 @@ export function createSidecarEventRouter(deps: SidecarEventRouterDeps): SidecarE
     if (event.agentRunId !== deps.getActiveAgentRunId()) return;
     handler(event);
   };
+  // The sidecar logged how the run ended even after main moved on, so History refreshes either way.
+  const whenEnded = <T extends SidecarEvent & { agentRunId: string }>(handler: (event: T) => void) => (event: T) => {
+    deps.getSettingsWindow()?.webContents.send('audit:run-updated', event.agentRunId);
+    whenActive(handler)(event);
+  };
 
   const handlers: SidecarEventHandlers = {
     'memory:propose': event => deps.onMemoryEvent?.(event),
@@ -87,22 +92,19 @@ export function createSidecarEventRouter(deps: SidecarEventRouterDeps): SidecarE
         ...(event.site ? { site: event.site } : {}),
       });
     }),
-    'agent:completed': whenActive((event) => {
+    'agent:completed': whenEnded((event) => {
       console.log(`Agent run ${event.agentRunId} completed`);
       deps.presenter.completed(event.agentRunId, event.response, event.toolSummary, event.steps);
-      deps.getSettingsWindow()?.webContents.send('audit:run-updated', event.agentRunId);
       deps.onAgentTerminal?.(event.agentRunId);
     }),
-    'agent:failed': whenActive((event) => {
+    'agent:failed': whenEnded((event) => {
       console.error(`Agent run ${event.agentRunId} failed: ${event.error}`);
       deps.presenter.failed(event.agentRunId, event.error);
-      deps.getSettingsWindow()?.webContents.send('audit:run-updated', event.agentRunId);
       deps.onAgentTerminal?.(event.agentRunId);
     }),
-    'agent:cancelled': whenActive((event) => {
+    'agent:cancelled': whenEnded((event) => {
       console.log(`Agent run ${event.agentRunId} cancelled`);
       deps.presenter.cancelled(event.agentRunId);
-      deps.getSettingsWindow()?.webContents.send('audit:run-updated', event.agentRunId);
       deps.onAgentTerminal?.(event.agentRunId);
     }),
   };

@@ -7,7 +7,7 @@ import type {
   UpdateStatus,
   VersionReleaseNotes,
   AuditRunSummary,
-  AuditEventDetail,
+  AuditRunDetail,
   DictationHistoryEntry,
   DictationHistoryPage,
   CredentialKind,
@@ -83,7 +83,7 @@ export interface SettingsIpc {
   onNavigateRequested: (callback: (section: 'about') => void) => Unsubscribe | undefined;
   onMcpStatusSnapshot: (callback: (snapshot: McpStatusSnapshot) => void) => Unsubscribe | undefined;
   getAuditRuns: () => Promise<AuditRunSummary[]>;
-  getAuditRunDetail: (agentRunId: string) => Promise<AuditEventDetail[]>;
+  getAuditRunDetail: (agentRunId: string) => Promise<AuditRunDetail>;
   onAuditRunUpdated: (callback: (agentRunId: string) => void) => Unsubscribe | undefined;
   listDictationHistory: (query: string, beforeId: number | null) => Promise<DictationHistoryPage>;
   getDictationHistoryEntry: (id: number) => Promise<DictationHistoryEntry | null>;

@@ -12,12 +12,12 @@ export const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'running', label: 'Running' },
 ];
 
-/** Case-insensitive match over the prompt, response, error and tool names. */
 /** `mail.send_message` -> "Send message", as the run list shows it. */
 export function toolLabel(tool: string): string {
   return humanizeName(tool.split('.').pop() ?? tool);
 }
 
+/** Case-insensitive match over the command, the latest answer or error, and the tool names. */
 export function filterAuditRuns(runs: AuditRunSummary[], query: string, status: StatusFilter): AuditRunSummary[] {
   const needle = query.trim().toLowerCase();
   return runs.filter((run) =>

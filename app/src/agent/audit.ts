@@ -23,6 +23,7 @@ const listItem = z.object({
 });
 
 // Desktop windows and web pages are the user's private content: their tools' arguments and results stay out of the log.
+// The final answer stays in: the user already read it on screen, and History needs it to show how the command ended.
 const nativeSources = new Set<unknown>([COMPUTER_USE_SOURCE_ID, BROWSER_USE_SOURCE_ID]);
 function isNative(modelName: string | undefined) {
   return modelName !== undefined && nativeSources.has(parseModelToolName(modelName).serverId);
@@ -94,9 +95,6 @@ export class AgentAuditStore {
             break;
           case 'run_failed':
             if (privateContent) payload = { error: 'The Agent run failed after Computer Use or Browser Use.' };
-            break;
-          case 'run_completed':
-            if (privateContent) payload = { ...payload, response: undefined };
             break;
         }
         this.record(agentRunId, eventType, payload);

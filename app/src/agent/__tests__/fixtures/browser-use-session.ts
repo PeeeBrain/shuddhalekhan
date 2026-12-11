@@ -249,8 +249,16 @@ try {
   send({ type: 'browser:close' });
   await until(() => events.slice(cursor).some(event => event.type === 'browser:closed'));
   assert.equal(cliCloses(), closesBefore + 1);
+
+  // Shutting down while a command still waits on its MCP servers ends it where History hears of it.
+  settling = new Promise(() => {});
+  const settledBefore = settles;
+  const stopped = `run-${started++}`;
+  send({ type: 'agent:start', agentRunId: stopped, transcript: 'Check the site.' });
+  await until(() => settles > settledBefore);
   send({ type: 'sidecar:shutdown' });
   await until(() => events.some(event => event.type === 'sidecar:shutdown-complete'));
+  assert.ok(events.some(event => event.type === 'agent:cancelled' && event.agentRunId === stopped), 'History is told the stopped command ended');
   console.log('Browser Use session contracts passed');
 } finally {
   rmSync(dir, { recursive: true, force: true });

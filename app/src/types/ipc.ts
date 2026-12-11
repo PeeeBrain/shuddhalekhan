@@ -309,7 +309,7 @@ export interface RendererToMainInvokeChannels {
   'updater:get-status': () => Promise<UpdateStatus>;
   'updater:check': () => Promise<UpdateStatus>;
   'audit:get-runs': () => Promise<AuditRunSummary[]>;
-  'audit:get-run-detail': (agentRunId: string) => Promise<AuditEventDetail[]>;
+  'audit:get-run-detail': (agentRunId: string) => Promise<AuditRunDetail>;
   /** Newest first; pass the last row's id as `beforeId` for the next page. */
   'dictation-history:list': (query: string, beforeId: number | null) => Promise<DictationHistoryPage>;
   'dictation-history:get': (id: number) => Promise<DictationHistoryEntry | null>;
@@ -775,14 +775,37 @@ export type UpdateStatus =
       checkedAt: string;
     };
 
+export type AuditRunStatus = 'completed' | 'failed' | 'cancelled' | 'interrupted' | 'running';
+
+/** One command or reply in a run, with how it ended. */
+export interface AuditTurn {
+  transcript: string;
+  startedAt: string;
+  status: AuditRunStatus;
+  /** Missing from a completed turn when an older version left the answer out after Browser Use or Computer Use. */
+  response?: string;
+  error?: string;
+}
+
+/** A run in the list. The replies' text is only in its detail. */
 export interface AuditRunSummary {
   agentRunId: string;
   startedAt: string;
+  /** The first command. */
   transcript: string;
-  status: 'completed' | 'failed' | 'cancelled' | 'interrupted' | 'running';
+  /** The latest turn's status and error: how the run ended. */
+  status: AuditRunStatus;
+  /** The last answer saved, even if a later reply failed; search finds the run by it. */
   response?: string;
   error?: string;
+  replies: number;
   tools: string[];
+}
+
+export interface AuditRunDetail {
+  /** Oldest first: the command, then each reply. */
+  turns: AuditTurn[];
+  events: AuditEventDetail[];
 }
 
 export interface AuditEventDetail {
