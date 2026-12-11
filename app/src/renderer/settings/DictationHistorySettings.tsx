@@ -267,8 +267,6 @@ function HistoryRow({ row, entry, copied, onToggle, onCopy, onDelete }: {
           {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
         </Button>
         <ConfirmButton size="icon-sm" aria-label="Delete Dictation" title="Delete"
-          // Quiet on every row until pointed at; the variant turns it red on hover and focus.
-          className="text-muted-foreground"
           confirm={{ title: 'Delete this Dictation?', description: 'It is removed from History. This cannot be undone.', confirmLabel: 'Delete' }}
           onConfirm={onDelete}>
           <Trash2 className="size-3.5" />

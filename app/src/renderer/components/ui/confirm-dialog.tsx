@@ -21,7 +21,11 @@ interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
-/** Controlled confirmation. Focus starts on Cancel, and Escape cancels; a click outside does nothing, so a stray click never confirms or dismisses. */
+/**
+ * Controlled confirmation: `open` is the parent's, and only the parent closes it. Confirm calls
+ * `onConfirm`; Cancel and Escape call `onCancel`. Focus starts on Cancel, and a click outside does
+ * nothing, so a stray click never confirms or dismisses.
+ */
 export function ConfirmDialog({
   open,
   title,
@@ -31,18 +35,19 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  // Radix closes the dialog after the action too; only a close without it is a cancel.
-  const confirmed = useRef(false);
+  // The dialog has no Radix trigger, so it hands focus back to whatever opened it.
+  const opener = useRef<HTMLElement | null>(null);
   return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) return;
-        if (!confirmed.current) onCancel();
-        confirmed.current = false;
-      }}
-    >
-      <AlertDialogContent className="sm:max-w-md">
+    <AlertDialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
+      <AlertDialogContent
+        className="sm:max-w-md"
+        onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null; }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          opener.current?.focus();
+          opener.current = null;
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle className="text-base">{title}</AlertDialogTitle>
           <AlertDialogDescription className="text-[13px] leading-5">{description}</AlertDialogDescription>
@@ -52,8 +57,9 @@ export function ConfirmDialog({
           <AlertDialogAction
             size="sm"
             variant={confirmVariant}
-            onClick={() => {
-              confirmed.current = true;
+            onClick={(event) => {
+              // Radix would close the dialog itself, which onOpenChange can't tell from a cancel.
+              event.preventDefault();
               onConfirm();
             }}
           >
@@ -74,6 +80,9 @@ interface ConfirmButtonProps extends Omit<ComponentProps<typeof Button>, 'onClic
 /** A delete or remove button that always asks first. Red, so it never reads as a neutral action. */
 export function ConfirmButton({ confirm, onConfirm, variant = 'ghost-destructive', size = 'sm', ...props }: ConfirmButtonProps) {
   const [open, setOpen] = useState(false);
+  // A button that turns disabled (a download starts, the item changes) drops its question, so a
+  // stale confirm can't run and the dialog doesn't reappear once it's enabled again.
+  if (open && props.disabled) setOpen(false);
   return (
     <>
       <Button type="button" variant={variant} size={size} {...props} onClick={() => setOpen(true)} />

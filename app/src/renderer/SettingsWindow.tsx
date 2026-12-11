@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type {
   AppConfig,
   AppInfo,
@@ -24,8 +25,6 @@ import { SaveToast } from './settings/SaveToast';
 import { CommandPalette } from './settings/CommandPalette';
 import type { SettingsIpc } from './settings/settings-ipc';
 import { Onboarding } from './settings/Onboarding';
-
-type TabRefs = Partial<Record<SettingsSectionId, HTMLButtonElement | null>>;
 
 interface SettingsWindowProps {
   settingsIpc?: SettingsIpc;
@@ -54,7 +53,6 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** Run History opens on; null shows the newest. */
   const [historyRunId, setHistoryRunId] = useState<string | null>(null);
-  const tabRefs = useRef<TabRefs>({});
   const latestMcpStatusRevision = useRef(-1);
 
   const applyConfig = useCallback((patch: Partial<AppConfig>) => {
@@ -110,6 +108,8 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
       setConfigState((current) => current && { ...current, onboarding: { status: 'complete' }, setupChecklistDismissed: true });
     });
     const handlePaletteShortcut = (event: KeyboardEvent) => {
+      // A confirmation is modal; the palette must not open behind it.
+      if (document.querySelector('[role=alertdialog]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen((open) => !open);
@@ -162,11 +162,15 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
 
   const sidebarSection = sidebarSectionFor(activeSection);
 
-  const selectSection = (id: SettingsSectionId) => {
-    setActiveSection(id);
-    setHistoryRunId(null);
-    // Pages without a sidebar entry focus the entry that stays highlighted, so focus never drops to the page body.
-    tabRefs.current[sidebarSectionFor(id)]?.focus();
+  /** Shows `id` and focuses `focusId`: by default its sidebar tab, or the control that leads back for a page without one. */
+  const selectSection = (id: SettingsSectionId, focusId = sidebarSectionFor(id) === id ? `tab-${id}`
+    : id === 'history' ? 'history-switch-history' : 'settings-back') => {
+    // Commit first, so the target exists and a closing palette has lifted `inert` before focus moves.
+    flushSync(() => {
+      setActiveSection(id);
+      setHistoryRunId(null);
+    });
+    document.getElementById(focusId)?.focus();
   };
 
   const openRun = (agentRunId: string) => {
@@ -203,6 +207,7 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
   const pageNav = 'parent' in active && active.parent === 'agent' ? (
     <button
       type="button"
+      id="settings-back"
       onClick={() => selectSection('agent')}
       className="-ml-1.5 mb-3 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
@@ -231,11 +236,12 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
+            aria-keyshortcuts="Control+K"
             className="settings-nav-item mb-5 border border-border/60"
           >
             <Search className="size-4 shrink-0" aria-hidden="true" />
             <span className="flex-1 text-left">Search</span>
-            <KbdGroup><Kbd>Ctrl</Kbd><Kbd>K</Kbd></KbdGroup>
+            <KbdGroup aria-hidden="true"><Kbd>Ctrl</Kbd><Kbd>K</Kbd></KbdGroup>
           </button>
           {showAdvancedDuringOnboarding && config.onboarding.status === 'pending' && config.transcription.activeProvider === 'managed-local' ? (
             <button type="button" onClick={() => setShowAdvancedDuringOnboarding(false)} className="settings-nav-item -mt-3 mb-5">
@@ -256,9 +262,6 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
               return (
                 <button
                   key={section.id}
-                  ref={(el) => {
-                    tabRefs.current[section.id] = el;
-                  }}
                   type="button"
                   role="tab"
                   id={`tab-${section.id}`}
@@ -338,7 +341,7 @@ function TitleBarFrame({ children }: { children: React.ReactNode }) {
 /** Dictation | Agent switch shown above both history pages. */
 function HistorySwitch({ active, onSelect }: {
   active: SettingsSectionId;
-  onSelect: (id: SettingsSectionId) => void;
+  onSelect: (id: SettingsSectionId, focusId: string) => void;
 }) {
   const options = [
     { id: 'dictation-history', label: 'Dictation' },
@@ -349,9 +352,10 @@ function HistorySwitch({ active, onSelect }: {
       {options.map((option) => (
         <button
           key={option.id}
+          id={`history-switch-${option.id}`}
           type="button"
           aria-pressed={active === option.id}
-          onClick={() => onSelect(option.id)}
+          onClick={() => onSelect(option.id, `history-switch-${option.id}`)}
           className="h-7 rounded-md px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
         >
           {option.label}
@@ -371,7 +375,7 @@ function SectionFrame({
   description: string;
 }) {
   return (
-    <header className="flex shrink-0 items-start justify-between gap-6 px-10 pb-6 pt-9">
+    <header className="flex shrink-0 items-start justify-between gap-6 px-10 pb-6">
       <div>
         <h2
           id={`section-heading-${sectionId}`}

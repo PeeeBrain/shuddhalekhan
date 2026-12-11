@@ -2,7 +2,7 @@ import { ipcErrorMessage } from './use-settings-persistence';
 import { useEffect, useId, useRef, useState } from 'react';
 import { agentProviderSupportsCacheBreakpoints, agentProviderUsesChatCompletionsOnly } from '@shuddhalekhan/shared/providers';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ConfirmButton, ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { SectionHeader, SettingsCard, SettingsPanel, SettingsPanelHeader } from './ui/SectionHeader';
 import { ToggleRow, DraftTextRow, SelectRow, ReadOnlyRow, StatusRow, Tag, type TagTone } from './ui/rows';
@@ -18,6 +18,7 @@ import {
 } from '../../shared/agent-provider';
 import type { SettingsSectionProps } from './settings-section-props';
 import type { SettingsIpc } from './settings-ipc';
+import type { AgentSkillSummary } from '../../shared/agent-context';
 import type {
   AgentProviderCheck,
   AgentProviderConfig,
@@ -291,7 +292,7 @@ export function AgentSettings({ config, persistence, settingsIpc, mcpStatuses, o
             />
         </SettingsCard>
 
-        <AgentCapabilities agent={agent} mcpStatuses={mcpStatuses} onNavigate={onNavigate} />
+        <AgentCapabilities agent={agent} mcpStatuses={mcpStatuses} settingsIpc={settingsIpc} onNavigate={onNavigate} />
 
         <SettingsPanel>
           <SettingsPanelHeader
@@ -564,14 +565,23 @@ export function AgentSettings({ config, persistence, settingsIpc, mcpStatuses, o
 }
 
 /** Everything the agent can reach, one row each; the controls live on the page each row opens. */
-function AgentCapabilities({ agent, mcpStatuses, onNavigate }: {
+function AgentCapabilities({ agent, mcpStatuses, settingsIpc, onNavigate }: {
   agent: AppConfig['agent'];
+  settingsIpc: SettingsIpc;
   mcpStatuses: SettingsSectionProps['mcpStatuses'];
   onNavigate: SettingsSectionProps['onNavigate'];
 }) {
   const enabledServers = agent.mcpServers.filter((server) => server.enabled);
   const connected = enabledServers.filter((server) => mcpStatuses[server.id]?.status === 'connected').length;
   const plugins = agent.plugins?.length ?? 0;
+  // undefined while loading, null if the list could not be read.
+  const [skills, setSkills] = useState<AgentSkillSummary[] | null>();
+  useEffect(() => {
+    let live = true;
+    settingsIpc.listSkills().then((list) => { if (live) setSkills(list); }, () => { if (live) setSkills(null); });
+    return () => { live = false; };
+  }, [settingsIpc]);
+  const skillsOn = skills?.filter((skill) => skill.enabled && !skill.error).length ?? 0;
   const onOff = (on: boolean | undefined) => ({ status: on ? 'On' : 'Off', tone: on ? 'success' as const : 'neutral' as const });
   return (
     <SettingsPanel>
@@ -580,8 +590,10 @@ function AgentCapabilities({ agent, mcpStatuses, onNavigate }: {
         <StatusRow
           label="MCP servers"
           detail="Tools from local or remote Model Context Protocol servers"
-          status={!agent.mcpServers.length ? 'None' : enabledServers.length ? `${connected} of ${enabledServers.length} connected` : 'All off'}
-          tone={!enabledServers.length ? 'neutral' : connected === enabledServers.length ? 'success' : 'warning'}
+          // Servers only connect while Agent Mode is on, so 0 connected then is not a fault.
+          status={!agent.mcpServers.length ? 'None' : !enabledServers.length ? 'All off'
+            : agent.enabled ? `${connected} of ${enabledServers.length} connected` : `${enabledServers.length} on`}
+          tone={!enabledServers.length || !agent.enabled ? 'neutral' : connected === enabledServers.length ? 'success' : 'warning'}
           onClick={() => onNavigate('mcp')}
         />
         <StatusRow
@@ -605,6 +617,8 @@ function AgentCapabilities({ agent, mcpStatuses, onNavigate }: {
         <StatusRow
           label="Skills"
           detail="Workflows the agent reads only when a command needs them"
+          status={skills === undefined ? 'Checking' : skills === null ? undefined
+            : !skills.length ? 'None' : skillsOn ? `${skillsOn} on` : 'All off'}
           onClick={() => onNavigate('skills')}
         />
         <StatusRow
@@ -728,7 +742,12 @@ function ChatGptAccountPanel({ account }: { account: ReturnType<typeof useChatGp
                 </Button>
               ) : null}
               {status.state === 'signed-in' ? (
-                <Button type="button" size="sm" variant="ghost" onClick={signOut}>Disconnect</Button>
+                <ConfirmButton
+                  confirm={{ title: 'Disconnect ChatGPT?', description: 'Agent Mode stops using your ChatGPT plan, and a command running now is stopped. Sign in again to reconnect.', confirmLabel: 'Disconnect' }}
+                  onConfirm={signOut}
+                >
+                  Disconnect
+                </ConfirmButton>
               ) : null}
             </div>
           )}

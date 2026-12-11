@@ -556,16 +556,33 @@ describe('Settings navigation', () => {
 });
 
 describe('Settings section reachability', () => {
-  it('opens each agent capability from the Agent page and leads back to it', async () => {
+  it('opens each agent capability from the Agent page with Agent still selected, and leads back to it', async () => {
     renderSettings();
     await waitForLoaded();
-    fireEvent.click(tabByLabel('Agent'));
-    fireEvent.click(screen.getByRole('button', { name: 'Computer Use' }));
-
-    expect(await screen.findByRole('heading', { name: 'Computer Use' })).toBeInTheDocument();
-    expect(tabByLabel('Agent')).toHaveAttribute('aria-selected', 'true');
+    for (const [row, heading] of [['MCP servers', 'MCP Servers'], ['Computer Use', 'Computer Use'], ['Browser Use', 'Browser Use'],
+      ['Plugins', 'Plugins'], ['Skills', 'Skills'], ['Memory', 'Memory']] as const) {
+      fireEvent.click(tabByLabel('Agent'));
+      fireEvent.click(screen.getByRole('button', { name: row }));
+      expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+      expect(tabByLabel('Agent')).toHaveAttribute('aria-selected', 'true');
+      // The back control takes focus, so a keyboard user lands on the new page (Computer Use's first-run guide takes it instead).
+      if (row === 'MCP servers') expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agent' }));
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
     expect(screen.getByRole('switch', { name: 'Enable Agent Mode' })).toBeInTheDocument();
+  });
+
+  it('switches History between Dictations and agent runs with History selected and focus kept on the switch', async () => {
+    renderSettings();
+    await waitForLoaded();
+    fireEvent.click(tabByLabel('History'));
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
+
+    expect(await screen.findByRole('heading', { name: 'Agent History' })).toBeInTheDocument();
+    expect(tabByLabel('History')).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agent', pressed: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dictation' }));
+    expect(await screen.findByRole('heading', { name: 'Dictation History' })).toBeInTheDocument();
   });
 
   for (const provider of ['sarvam', 'openai'] as const) {

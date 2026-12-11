@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AgentSettings } from '../AgentSettings';
 import type { SettingsIpc } from '../settings-ipc';
 import type { SettingsSectionProps } from '../settings-section-props';
@@ -75,6 +75,7 @@ async function renderAgent({
     signOutChatGpt: mock((): Promise<ChatGptAccountStatus> => Promise.resolve({ state: 'signed-out' })),
     listChatGptModels: mock(() => Promise.resolve(MODELS)),
     onChatGptChanged: mock(() => () => undefined),
+    listSkills: mock(() => Promise.resolve([])),
   };
   const commit = mock(async (_key: 'agent', value: AppConfig['agent']) => {
     if (!saveFails) agent = value;
@@ -242,6 +243,7 @@ describe('AgentSettings ChatGPT plan', () => {
     expect(lastProvider().model).toBe('gpt-6-luna');
 
     await click(screen.getByRole('button', { name: 'Disconnect' }));
+    await click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect' }));
 
     expect(settingsIpc.signOutChatGpt).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('button', { name: 'Continue with ChatGPT' })).toBeInTheDocument();

@@ -956,7 +956,7 @@ function ArtifactRow({ title, artifact, optional = false, installLabel, deleteLa
         <ConfirmButton disabled={busy}
           confirm={{
             title: `${deleteLabel}?`,
-            description: `Frees ${formatMegabytes(artifact.installedBytes)}. Using ${optional ? 'the GPU' : 'this model'} again means downloading ${formatMegabytes(artifact.downloadBytes)} again.`,
+            description: `Using ${optional ? 'the GPU' : 'this model'} again means downloading these files again.`,
             confirmLabel: 'Delete',
           }}
           onConfirm={onDelete}>{deleteLabel}</ConfirmButton>
@@ -1790,14 +1790,15 @@ function DictionaryRow({ dictionary, description, error, validateAddition, onCha
             className="group inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/40 py-0.5 pl-2 pr-1 text-xs font-medium text-secondary-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
           >
             {word}
-            <button
-              type="button"
-              onClick={() => removeWord(word)}
+            <ConfirmButton
+              size="icon-xs"
+              className="size-5"
               aria-label={`Remove ${word}`}
-              className="rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-destructive focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+              confirm={{ title: `Remove “${word}” from your dictionary?`, description: 'Transcription stops getting it as a hint until you add it again.', confirmLabel: 'Remove' }}
+              onConfirm={() => removeWord(word)}
             >
               <X className="size-3" aria-hidden="true" />
-            </button>
+            </ConfirmButton>
           </span>
         ))}
         {dictionary.length === 0 ? (

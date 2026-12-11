@@ -9,6 +9,7 @@ import type {
 } from '../../types/ipc';
 import { assessBinding, formatBinding } from '../../shared/shortcut-bindings';
 import { Button } from '@/components/ui/button';
+import { ConfirmButton } from '@/components/ui/confirm-dialog';
 import {
   Select,
   SelectContent,
@@ -371,14 +372,13 @@ function ShortcutRow({
           <Button ref={changeButtonRef} size="sm" variant="outline" onClick={() => void beginCapture()}>
             Change
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
+          <ConfirmButton
             disabled={!shortcut.binding}
-            onClick={() => void commitBinding(null)}
+            confirm={{ title: `Clear the ${label} shortcut?`, description: `${label} has no shortcut until you choose one with Change.`, confirmLabel: 'Clear' }}
+            onConfirm={() => void commitBinding(null)}
           >
             Clear
-          </Button>
+          </ConfirmButton>
         </div>
       </div>
 

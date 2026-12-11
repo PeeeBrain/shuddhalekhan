@@ -394,7 +394,7 @@ export function StatusRow({ label, detail, tone = 'neutral', status, onClick }: 
       type="button"
       onClick={onClick}
       aria-labelledby={`${id}-label`}
-      aria-describedby={`${id}-detail ${id}-status`}
+      aria-describedby={[detail && `${id}-detail`, status && `${id}-status`].filter(Boolean).join(' ') || undefined}
       className="group flex w-full items-center gap-4 border-b border-border/50 py-3 text-left last:border-b-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="min-w-0 flex-1">

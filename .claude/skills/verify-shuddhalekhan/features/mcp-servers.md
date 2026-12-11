@@ -13,7 +13,7 @@ Users add MCP servers in Settings so Agent Mode can call their tools. A server i
 ## How to get to it (user POV)
 
 - Settings → `Agent` → `MCP servers` → `Add server`.
-- Installing a plugin (Settings → `Plugins`) also adds its remote servers. This entry is not covered here.
+- Installing a plugin (Settings → `Agent` → `Plugins`) also adds its remote servers. This entry is not covered here.
 
 ## Driving it with sl.ts
 
