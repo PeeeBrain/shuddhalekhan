@@ -255,8 +255,11 @@ export function createBrowserUseRun(options: {
     windows = windows.then(async () => {
       if (visible || closing) return;
       let socket: WebSocket | undefined;
+      let expired = false;
       const work = (async () => {
         const [port, path] = (await readFile(join(profileDirectory, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/);
+        // Past the deadline the next Chrome (a take-over) may be the one listening.
+        if (expired || visible || closing) return;
         const open = new WebSocket(`ws://127.0.0.1:${Number(port)}${path}`);
         socket = open;
         const replies = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
@@ -281,11 +284,15 @@ export function createBrowserUseRun(options: {
           const found = await Promise.race([send('Browser.getWindowForTarget', { targetId }), closed]).catch(() => undefined) as { windowId: number } | undefined;
           if (found) ids.add(found.windowId);
         }
-        for (const windowId of ids) await Promise.race([send('Browser.setWindowBounds', { windowId, bounds: { windowState: minimized ? 'minimized' : 'normal' } }), closed]);
+        for (const windowId of ids) {
+          await Promise.race([send('Browser.setWindowBounds', { windowId, bounds: { windowState: minimized ? 'minimized' : 'normal' } }), closed])
+            .catch(() => { if (open.readyState !== WebSocket.OPEN) throw new Error('Chrome closed DevTools.'); });
+        }
       })();
       try {
         await Promise.race([work, setTimeout(2000, undefined, { ref: false }).then(() => { throw new Error('Chrome did not answer.'); })]);
       } finally {
+        expired = true;
         socket?.close();
       }
     }).catch(() => undefined);

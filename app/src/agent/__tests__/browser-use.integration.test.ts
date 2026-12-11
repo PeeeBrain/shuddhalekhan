@@ -54,7 +54,7 @@ describe.skipIf(!executable)('agent browser on a live Chrome', () => {
     try {
       await call('browser_open', { url: `http://127.0.0.1:${port}/` });
       // Hidden on its own after the call, not by the next one.
-      await hidden;
+      await Promise.race([hidden, new Promise((_, reject) => setTimeout(() => reject(new Error('The page never went hidden.')), 10_000))]);
       expect(JSON.parse(JSON.parse(await call('browser_eval', { script: 'JSON.stringify(seen)' })))).toEqual(['visible', 'hidden', 'visible']);
     } finally {
       await run.close();
