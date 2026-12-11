@@ -24,9 +24,10 @@ function until(predicate: () => boolean): Promise<void> {
   });
 }
 const runs: Array<{ tools: Record<string, Tool>; callbacks: AgentRuntimeCallbacks; resolve: (messages: ModelMessage[] | null) => void }> = [];
-const audits: Array<{ agentRunId?: string; eventType: string; payload?: Record<string, unknown> }> = [];
+/** `sent` is how many sidecar events went out before the write, so tests can order writes against events. */
+const audits: Array<{ agentRunId?: string; eventType: string; payload?: Record<string, unknown>; sent?: number }> = [];
 mock.module('../../audit', () => ({ AgentAuditStore: class {
-  record(agentRunId: string, eventType: string, payload?: Record<string, unknown>) { audits.push({ agentRunId, eventType, payload }); }
+  record(agentRunId: string, eventType: string, payload?: Record<string, unknown>) { audits.push({ agentRunId, eventType, payload, sent: events.length }); }
   forExecution() {
     return { usedComputerUse: false, markComputerUseExecuted() {}, record(eventType: string, payload?: Record<string, unknown>) { audits.push({ eventType, payload }); } };
   }
@@ -268,9 +269,11 @@ try {
   await until(() => settles > settledBefore);
   send({ type: 'sidecar:shutdown' });
   await until(() => events.some(event => event.type === 'sidecar:shutdown-complete'));
-  assert.ok(events.some(event => event.type === 'agent:cancelled' && event.agentRunId === stopped), 'History is told the stopped command ended');
-  assert.ok(audits.some(audit => audit.agentRunId === stopped && audit.eventType === 'run_interrupted' && audit.payload?.transcript === 'Check the site.'),
-    'History keeps the stopped command and what was asked');
+  const cancelled = events.findIndex(event => event.type === 'agent:cancelled' && event.agentRunId === stopped);
+  assert.ok(cancelled >= 0, 'History is told the stopped command ended');
+  const interrupted = audits.find(audit => audit.agentRunId === stopped && audit.eventType === 'run_interrupted');
+  assert.equal(interrupted?.payload?.transcript, 'Check the site.', 'History keeps the stopped command and what was asked');
+  assert.ok(interrupted.sent! <= cancelled, 'the ending is saved before History refreshes on it');
   console.log('Browser Use session contracts passed');
 } finally {
   rmSync(dir, { recursive: true, force: true });
