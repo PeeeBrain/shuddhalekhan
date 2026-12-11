@@ -34,4 +34,28 @@ describe.skipIf(!executable)('agent browser on a live Chrome', () => {
       rmSync(profileDirectory, { recursive: true, force: true });
     }
   }, 60_000);
+
+  // Between calls the model is thinking or the answer is on screen; a shown page keeps painting its ads and animations.
+  it('shows the page for each call and hides it between calls', async () => {
+    const server = createServer((_request, response) => response.end(
+      '<script>window.seen = [document.visibilityState]; document.addEventListener("visibilitychange", () => seen.push(document.visibilityState));</script>'));
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const profileDirectory = mkdtempSync(join(tmpdir(), 'sl-ab-test-'));
+    const run = createBrowserUseRun({
+      executable: executable!, profileDirectory, chromeExecutable: findChrome()!, signal: new AbortController().signal,
+      approveSite: async () => ({ approved: true }), onLive() {}, onToolStarted() {}, onToolFinished() {},
+    });
+    const call = (name: string, input: unknown) => run.tools[`native-browser__${name}`]!.execute!(input, { abortSignal: undefined } as never) as Promise<string>;
+    try {
+      await call('browser_open', { url: `http://127.0.0.1:${port}/` });
+      // Past the hide delay: the page has to have gone hidden on its own, not just because a call is starting.
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      expect(JSON.parse(JSON.parse(await call('browser_eval', { script: 'JSON.stringify(seen)' })))).toEqual(['visible', 'hidden', 'visible']);
+    } finally {
+      await run.close();
+      server.close();
+      rmSync(profileDirectory, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

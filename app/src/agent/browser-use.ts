@@ -5,7 +5,7 @@ import type { Tool } from 'ai';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
@@ -84,6 +84,17 @@ const resultSchema = z.object({
   structuredContent: z.object({ response: z.object({ data: z.unknown() }).nullish() }).nullish(),
 });
 
+/** How long a page stays shown after a call, so what the action set off (a lazy load, a transition) still renders. */
+const HIDE_AFTER_MS = 2000;
+
+// ponytail: the ad exchanges and cookie-sync hosts seen on news sites; each of their frames is a renderer process under
+// site isolation. Swap for a filter list if pages keep spawning ad frames from hosts not listed here.
+const AD_HOSTS = [
+  'doubleclick.net', 'googlesyndication.com', 'amazon-adsystem.com', 'pubmatic.com', 'rubiconproject.com', 'adform.net',
+  'gumgum.com', 'everesttech.net', 'the-ozone-project.com', 'undertone.com', 'yellowblue.io', 'dianomi.com', 'simpli.fi',
+  'onetag-sys.com', 'criteo.com', 'taboola.com', 'outbrain.com', 'adnxs.com', 'casalemedia.com', 'openx.net',
+];
+
 const maxResultBytes = 64 * 1024;
 /** Cut on a whole line, so the model never acts on half a ref. */
 function cap(value: string) {
@@ -153,8 +164,10 @@ export function createBrowserUseRun(options: {
    * queued is not waited for (it may sit behind the very call that is closing) and finds the session closing instead. */
   let handoff: Promise<void> | undefined;
   let live = false;
-  /** Relaunched visible for the user: it has no live view. */
+  /** Relaunched visible for the user: it has no live view, and is never minimized. */
   let visible = false;
+  let windows = Promise.resolve();
+  let hideTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 
   async function connect() {
     // Short on purpose: the helper's daemon socket lives here, and Unix socket paths are limited to about 100 bytes.
@@ -172,6 +185,10 @@ export function createBrowserUseRun(options: {
       AGENT_BROWSER_EXECUTABLE_PATH: chromeExecutable,
       AGENT_BROWSER_HEADED: '0',
       AGENT_BROWSER_NO_VERSION_CHECK: '1',
+      // Twice the live view's 488px box, for high-DPI screens; the stream's default is the 1280px page.
+      AGENT_BROWSER_STREAM_MAX_WIDTH: '976',
+      AGENT_BROWSER_STREAM_MAX_HEIGHT: '549',
+      AGENT_BROWSER_STREAM_QUALITY: '70',
       // A sidecar killed before it closes the browser must not leave Chrome running for long.
       AGENT_BROWSER_IDLE_TIMEOUT_MS: '600000',
       // The daemon encrypts a take-over's saved state with this (writing `<file>.enc`); it never leaves this session.
@@ -198,7 +215,17 @@ export function createBrowserUseRun(options: {
     }
     // Chrome's own switch, not AGENT_BROWSER_USER_AGENT: that override drops the sec-ch-ua headers every real Chrome
     // sends, which bot checks catch. Newline-separated, as the user agent has commas.
-    env.AGENT_BROWSER_ARGS = ['--disable-blink-features=AutomationControlled', ...(agent ? [`--user-agent=${agent}`] : [])].join('\n');
+    env.AGENT_BROWSER_ARGS = [
+      '--disable-blink-features=AutomationControlled', ...(agent ? [`--user-agent=${agent}`] : []),
+      // Otherwise Chrome's new-tab page sits in a second tab, with its own renderers, and in the agent's tab list.
+      'about:blank',
+      '--disable-component-extensions-with-background-pages',
+      // The helper passes --disable-features=Translate and Chrome keeps only the last one, so Translate is repeated.
+      // The back-forward cache keeps every page the agent left alive; going back reloads instead.
+      '--disable-features=Translate,BackForwardCache',
+      // Ad frames are most of a news page's processes and CPU, and nothing the agent reads.
+      `--host-resolver-rules=${AD_HOSTS.map(host => `MAP *.${host} ~NOTFOUND, MAP ${host} ~NOTFOUND`).join(', ')}`,
+    ].join('\n');
     for (const name of sessionVariables) {
       const entry = process.env[name];
       if (entry !== undefined) env[name] = entry;
@@ -218,8 +245,48 @@ export function createBrowserUseRun(options: {
     return z.object({ url: z.string() }).parse(result.structuredContent?.response?.data).url;
   }
 
+  /**
+   * Minimizes the hidden Chrome between calls, or restores it for one. Minimized, Chrome treats the page as a background
+   * tab: no painting, animation frames or screencast, which were most of its CPU while the model thought or the answer
+   * sat on screen. Scripts and network keep running, so a page still loads behind it. Best effort: a page left shown
+   * only costs CPU.
+   */
+  function setMinimized(minimized: boolean) {
+    windows = windows.then(async () => {
+      if (visible || closing) return;
+      const [port, path] = (await readFile(join(profileDirectory, 'DevToolsActivePort'), 'utf8')).split('\n');
+      const socket = new WebSocket(`ws://127.0.0.1:${Number(port)}${path}`);
+      const replies = new Map<number, (result: unknown) => void>();
+      socket.onmessage = ({ data }) => {
+        const { id, result, error } = JSON.parse(String(data));
+        replies.get(id)?.(error ? Promise.reject(new Error(error.message)) : result);
+      };
+      let id = 0;
+      const send = (method: string, params = {}) => new Promise<unknown>(resolve => {
+        replies.set(++id, resolve);
+        socket.send(JSON.stringify({ id, method, params }));
+      });
+      const work = (async () => {
+        await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onclose = reject; });
+        const { targetInfos } = await send('Target.getTargets') as { targetInfos: Array<{ targetId: string; type: string }> };
+        const ids = new Set<number>();
+        for (const { targetId } of targetInfos.filter(target => target.type === 'page')) {
+          ids.add((await send('Browser.getWindowForTarget', { targetId }) as { windowId: number }).windowId);
+        }
+        for (const windowId of ids) await send('Browser.setWindowBounds', { windowId, bounds: { windowState: minimized ? 'minimized' : 'normal' } });
+      })();
+      try {
+        await Promise.race([work, setTimeout(2000).then(() => { throw new Error('Chrome did not answer.'); })]);
+      } finally {
+        socket.close();
+      }
+    }).catch(() => undefined);
+    return windows;
+  }
+
   function close() {
     closing ??= (async () => {
+      clearTimeout(hideTimer);
       signal.removeEventListener('abort', onAbort);
       try {
         await handoff?.catch(() => undefined);
@@ -267,6 +334,9 @@ export function createBrowserUseRun(options: {
   }
 
   async function relaunch(headed: boolean, stateDirectory: string) {
+    clearTimeout(hideTimer);
+    // Before Chrome relaunches: a minimize still queued must never reach the window the user takes over.
+    visible = headed;
     // The page now open, carried across; never opens a browser that is not already open.
     const client = connection && await connection.catch(() => null);
     const url = client ? await pageUrl(client, AbortSignal.timeout(5000)).catch(() => undefined) : undefined;
@@ -283,8 +353,8 @@ export function createBrowserUseRun(options: {
     }
     // The hidden browser streams on a new port; the visible one needs no live view.
     live = false;
-    visible = headed;
     await reportLive();
+    if (!headed) hideTimer = globalThis.setTimeout(() => void setMinimized(true), HIDE_AFTER_MS).unref();
   }
 
   // Asked of the CLI on the same session: the MCP stream tool only ships in the `debug` profile, which also brings
@@ -347,6 +417,9 @@ export function createBrowserUseRun(options: {
         }
       }
       if (closing || startup.aborted) return unavailable();
+      clearTimeout(hideTimer);
+      // After any approval card: a page waiting on the user stays minimized.
+      if (opened) await setMinimized(false);
       const result = resultSchema.safeParse(await settle(client.callTool({ ...helperCall(name, args), options: { signal: startup } }), startup));
       if (closing || startup.aborted) return unavailable();
       if (!result.success) return fail('INVALID_RESULT', 'The browser returned an unexpected result.');
@@ -377,6 +450,8 @@ export function createBrowserUseRun(options: {
       await close().catch(() => undefined);
       return fail('BROWSER_USE_FAILED', 'The browser call failed or was cancelled. Start a new Agent command to try again.');
     } finally {
+      clearTimeout(hideTimer);
+      hideTimer = globalThis.setTimeout(() => void setMinimized(true), HIDE_AFTER_MS).unref();
       // The audit log keeps which site, never the address: paths and queries can hold tokens.
       const metadata = { toolName: name, durationMs: Date.now() - startedAt, resultBytes, ...(site ? { site } : {}) };
       onToolFinished(errorCode ? { ...metadata, ok: false, errorCode } : { ...metadata, ok: true });
