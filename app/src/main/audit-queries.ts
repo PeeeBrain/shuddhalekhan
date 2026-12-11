@@ -8,8 +8,7 @@ type AuditReader = {
 
 export function queryAuditRuns(db: AuditReader): AuditRunSummary[] {
   const runs = db.prepare(`
-    SELECT agent_run_id, MIN(created_at) as started_at
-    FROM agent_audit_events GROUP BY agent_run_id ORDER BY started_at DESC LIMIT 100
+    SELECT agent_run_id FROM agent_audit_events GROUP BY agent_run_id ORDER BY MIN(id) DESC LIMIT 100
   `).all() as { agent_run_id: string }[];
   if (!runs.length) return [];
   const events = db.prepare(`

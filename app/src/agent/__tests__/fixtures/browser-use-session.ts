@@ -24,9 +24,9 @@ function until(predicate: () => boolean): Promise<void> {
   });
 }
 const runs: Array<{ tools: Record<string, Tool>; callbacks: AgentRuntimeCallbacks; resolve: (messages: ModelMessage[] | null) => void }> = [];
-const audits: Array<{ eventType: string; payload?: Record<string, unknown> }> = [];
+const audits: Array<{ agentRunId?: string; eventType: string; payload?: Record<string, unknown> }> = [];
 mock.module('../../audit', () => ({ AgentAuditStore: class {
-  record() {}
+  record(agentRunId: string, eventType: string, payload?: Record<string, unknown>) { audits.push({ agentRunId, eventType, payload }); }
   forExecution() {
     return { usedComputerUse: false, markComputerUseExecuted() {}, record(eventType: string, payload?: Record<string, unknown>) { audits.push({ eventType, payload }); } };
   }
@@ -269,6 +269,8 @@ try {
   send({ type: 'sidecar:shutdown' });
   await until(() => events.some(event => event.type === 'sidecar:shutdown-complete'));
   assert.ok(events.some(event => event.type === 'agent:cancelled' && event.agentRunId === stopped), 'History is told the stopped command ended');
+  assert.ok(audits.some(audit => audit.agentRunId === stopped && audit.eventType === 'run_interrupted' && audit.payload?.transcript === 'Check the site.'),
+    'History keeps the stopped command and what was asked');
   console.log('Browser Use session contracts passed');
 } finally {
   rmSync(dir, { recursive: true, force: true });
