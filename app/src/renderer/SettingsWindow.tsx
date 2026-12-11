@@ -307,7 +307,8 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
             </div>
           ) : (
             <ScrollArea className="h-full min-h-0 flex-1">
-              <div className="mx-auto w-full max-w-3xl px-10 py-9">
+              {/* Both histories span the width, so the switch above them doesn't move when toggled. */}
+              <div className={`w-full px-10 py-9 ${sidebarSection === 'dictation-history' ? '' : 'mx-auto max-w-3xl'}`}>
                 {pageNav}
                 <Section {...sectionProps} />
               </div>
