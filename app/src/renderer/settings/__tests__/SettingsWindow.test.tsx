@@ -250,6 +250,11 @@ function createMockSettingsIpc(
     cancelComputerUseInstall: mock(() => Promise.reject(new Error('not used'))),
     uninstallComputerUse: mock(() => Promise.reject(new Error('not used'))),
     onComputerUseStatusChanged: mock(() => undefined),
+    getBrowserUseStatus: mock(() => Promise.resolve({ state: 'absent' as const, chrome: true })),
+    installBrowserUse: mock(() => Promise.reject(new Error('not used'))),
+    cancelBrowserUseInstall: mock(() => Promise.reject(new Error('not used'))),
+    uninstallBrowserUse: mock(() => Promise.reject(new Error('not used'))),
+    onBrowserUseStatusChanged: mock(() => undefined),
   };
 }
 

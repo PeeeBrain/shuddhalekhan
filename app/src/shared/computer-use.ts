@@ -59,10 +59,12 @@ export function computerUseToolPolicy(config: ComputerUseConfig | undefined, nam
   return config?.toolPolicies[name] ?? COMPUTER_USE_TOOLS.find(tool => tool.name === name)!.defaultPolicy;
 }
 
-/** The managed binary's state, owned by main. Whether the agent may use it is `ComputerUseConfig.enabled`. */
-export type ComputerUseStatus =
+/** A managed helper binary's install state, owned by main. Whether the agent may use it is the feature's `enabled`. */
+export type HelperStatus =
   | { state: 'unsupported'; reason: string }
   | { state: 'absent' }
   | { state: 'installing'; receivedBytes: number; totalBytes: number }
   | { state: 'installed' }
   | { state: 'failed'; reason: string };
+
+export type ComputerUseStatus = HelperStatus;

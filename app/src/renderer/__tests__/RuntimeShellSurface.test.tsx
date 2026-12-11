@@ -99,6 +99,30 @@ describe('RuntimeShellSurface agent cards', () => {
     );
   });
 
+  it('asks for a site once, with no Always allow to press or type', async () => {
+    const user = userEvent.setup();
+    mockElectronAPI();
+    render(<RuntimeShellSurface />);
+
+    showCard({
+      kind: 'agent-approval',
+      agentRunId: 'run-1',
+      approvalId: 'approval-site',
+      serverId: 'native-browser',
+      toolName: 'browser_open',
+      modelToolName: 'native-browser__browser_open',
+      arguments: { url: 'https://github.com/login' },
+      site: 'github.com',
+      expiresAt: new Date(Date.now() + 30000).toISOString(),
+    });
+
+    expect(await screen.findByText('Allow the agent on github.com?')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /always allow/i })).toBeNull();
+    screen.getByRole('alert').focus();
+    await user.keyboard('a');
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
   it('sends populated denial feedback', async () => {
     const user = userEvent.setup();
     mockElectronAPI();

@@ -58,6 +58,8 @@ export type ApprovalRequestedEvent = {
   modelToolName: string;
   arguments: unknown;
   expiresAt: string;
+  /** Browser Use asks per site: approving lets the agent use this site for the rest of its browser session. */
+  site?: string;
 };
 
 export type AgentCompletedEvent = {
@@ -81,10 +83,13 @@ export type AgentCancelledEvent = {
 };
 
 export type SidecarEvent =
-  | { type: 'computer-use:closed'; requestId: string }
+  | { type: 'native:closed'; requestId: string }
   | { type: 'memory:propose'; agentRunId: string; requestId: string; revision: string; updates: AgentMemoryUpdate[] }
   | { type: 'memory:status'; agentRunId: string; status: string }
   | { type: 'provider:test-result'; requestId: string; result: AgentProviderTestResult }
+  /** The agent browser is open and streams its page on this localhost port; it outlives runs until `browser:closed`. */
+  | { type: 'browser:live'; port: number }
+  | { type: 'browser:closed' }
   | SidecarReadyEvent
   | SidecarShutdownCompleteEvent
   | McpServerStatusEvent
@@ -102,7 +107,10 @@ export type ConfigUpdateMessage = {
   config: AppConfig;
   agentApiKey?: string;
   computerUseExecutable?: string;
-  computerUseCloseRequestId?: string;
+  /** Answers `native:closed` once the native tools this update turns off have stopped (a helper is being removed). */
+  nativeCloseRequestId?: string;
+  /** Present while Browser Use is on and ready: the pinned agent-browser, the agent's own Chrome profile and the user's Chrome. */
+  browserUse?: { executable: string; profileDirectory: string; chromeExecutable: string };
 };
 
 export type AgentStartMessage = {
@@ -140,6 +148,11 @@ export type ElectronToSidecarMessage =
   | { type: 'memory:commit-result'; agentRunId: string; requestId: string; result: AgentMemoryCommitResult }
   | { type: 'provider:test'; requestId: string; provider: AgentProviderConfig; apiKey?: string }
   | { type: 'provider:cancel-test'; requestId: string }
+  /** The user drives the agent browser in a visible window: the running command stops, the browser session stays. */
+  | { type: 'browser:take-over' }
+  | { type: 'browser:hand-back' }
+  /** The answer was dismissed: its browser session ends. */
+  | { type: 'browser:close' }
   | ConfigUpdateMessage
   | AgentStartMessage
   | AgentCancelMessage
@@ -181,14 +194,19 @@ export function parseElectronMessage(line: string): ElectronToSidecarMessage | n
       return result.success ? result.data : null;
     }
     case 'config:update': {
+      const absolutePath = z.string().max(4096).refine(path => isAbsolute(path) && !path.includes('\0'));
       const fields = z.object({
-        computerUseExecutable: z.string().max(4096).refine(path => isAbsolute(path) && !path.includes('\0')).optional(),
-        computerUseCloseRequestId: z.string().uuid().optional(),
+        computerUseExecutable: absolutePath.optional(),
+        nativeCloseRequestId: z.string().uuid().optional(),
+        browserUse: z.object({ executable: absolutePath, profileDirectory: absolutePath, chromeExecutable: absolutePath }).optional(),
       }).safeParse(parsed);
-      if (!fields.success || (fields.data.computerUseExecutable && fields.data.computerUseCloseRequestId)
-        || !parsed.config?.agent) return null;
+      if (!fields.success || !parsed.config?.agent) return null;
       return { ...parsed, ...fields.data, type: 'config:update', config: parsed.config };
     }
+    case 'browser:take-over':
+    case 'browser:hand-back':
+    case 'browser:close':
+      return { type: parsed.type };
     case 'agent:cancel':
     case 'approval:decision':
     case 'mcp:test-server':

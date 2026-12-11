@@ -84,6 +84,11 @@ function auditIpc(overrides: Pick<SettingsIpc, 'getAuditRuns' | 'getAuditRunDeta
     cancelComputerUseInstall: mock(unused),
     uninstallComputerUse: mock(unused),
     onComputerUseStatusChanged: mock(() => undefined),
+    getBrowserUseStatus: mock(unused),
+    installBrowserUse: mock(unused),
+    cancelBrowserUseInstall: mock(unused),
+    uninstallBrowserUse: mock(unused),
+    onBrowserUseStatusChanged: mock(() => undefined),
     ...overrides,
   };
 }

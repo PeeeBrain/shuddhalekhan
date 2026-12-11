@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { describeArguments, humanizeName } from '@shuddhalekhan/shared/mcp';
 import type { ReactNode } from 'react';
-import { AlertTriangle, Bot, Check, ShieldQuestion, Wrench } from 'lucide-react';
+import { AlertTriangle, Bot, Check, Globe, ShieldQuestion, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type {
   AgentApprovalChoice,
@@ -16,6 +16,7 @@ import { Textarea } from './components/ui/textarea';
 import { ChainOfThought, ChainOfThoughtContent, ChainOfThoughtHeader, ChainOfThoughtStep } from './components/ai-elements/chain-of-thought';
 import { ProcessingPill, RecordingPopup, ThinkingField } from './RecordingPopup';
 import { renderMarkdown } from './markdown';
+import { BrowserLiveView } from './BrowserLiveView';
 
 const ACTION_LABELS: Record<DictationRecoveryAction, string> = {
   'retry-paste': 'Retry paste',
@@ -65,6 +66,7 @@ export function RuntimeShellSurface() {
           announcement={snapshot.thread ? snapshot.message : undefined}
           growRef={snapshot.thread !== undefined}
           measureKey={snapshot.revision}
+          browserLive={snapshot.browserLive}
         >
           <Thread thread={snapshot.thread} />
           {isThinkingMessage(snapshot.message) ? <ThinkingField /> : snapshot.message}
@@ -81,6 +83,7 @@ export function RuntimeShellSurface() {
           announcement="Agent response is streaming"
           growRef
           measureKey={snapshot.revision}
+          browserLive={snapshot.browserLive}
         >
           <Thread thread={snapshot.thread} />
           <StreamingSteps steps={snapshot.steps} />
@@ -96,6 +99,7 @@ export function RuntimeShellSurface() {
           live={{ role: 'status', 'aria-live': 'polite' }}
           growRef
           measureKey={snapshot.revision}
+          browserLive={snapshot.browserLive}
           actions={
             <Button
               type="button"
@@ -143,11 +147,30 @@ export function RuntimeShellSurface() {
       );
     case 'agent-approval':
       return <ApprovalView key={snapshot.approvalId} snapshot={snapshot} />;
+    case 'agent-browser':
+      return <DrivingView />;
     default: {
       const _exhaustive: never = snapshot;
       return _exhaustive;
     }
   }
+}
+
+/** The user drives the agent browser in a visible Chrome window. The agent has stopped; Hand back (or replying) returns the page to it. */
+function DrivingView() {
+  return (
+    <main className="agent-island flex h-screen w-screen flex-col overflow-hidden border text-card-foreground">
+      <IslandHeader icon={Globe} tone="primary" title="Agent browser · You're in control" />
+      <div className="flex shrink-0 items-center gap-3 px-4 pb-3">
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+          The page is open in a Chrome window. Sign in or finish the step there, then hand back. Replying hands back too.
+        </p>
+        <Button type="button" size="sm" onClick={() => window.electronAPI.send('browser:hand-back')}>
+          Hand back
+        </Button>
+      </div>
+    </main>
+  );
 }
 
 /** The spoken commands as chat bubbles: earlier exchanges from replies, then the one being answered. */
@@ -348,6 +371,7 @@ function AgentCard({
   announcement,
   growRef,
   measureKey,
+  browserLive,
   actions,
   children,
 }: {
@@ -361,6 +385,8 @@ function AgentCard({
   growRef?: boolean;
   /** Changing this re-measures; stream deltas arrive as new revisions. */
   measureKey?: number;
+  /** Shows the agent browser's page above the content; its height is fixed chrome main accounts for. */
+  browserLive?: boolean;
   actions?: ReactNode;
   children: ReactNode;
 }) {
@@ -425,6 +451,7 @@ function AgentCard({
         <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
       ) : null}
       <IslandHeader icon={icon} tone={tone} title={title} />
+      {browserLive ? <BrowserLiveView className="mx-4 mb-2 h-[242px] shrink-0" /> : null}
       <div
         ref={bodyRef}
         onScroll={(event) => {
@@ -473,7 +500,7 @@ function ApprovalView({ snapshot }: { snapshot: AgentApprovalSnapshot }) {
     if (tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'SUMMARY') return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const decision = APPROVAL_SHORTCUTS[event.key.toLowerCase()];
-    if (!decision) return;
+    if (!decision || (snapshot.site && decision === 'always-allow')) return;
     event.preventDefault();
     submitDecision(decision);
   };
@@ -497,11 +524,21 @@ function ApprovalView({ snapshot }: { snapshot: AgentApprovalSnapshot }) {
         title="Approval needed"
         meta={<p className="truncate text-xs text-muted-foreground">{server} · {snapshot.toolName}</p>}
       />
+      {snapshot.browserLive ? <BrowserLiveView className="mx-4 mb-2 h-[242px] shrink-0" /> : null}
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-3">
-        <h1 className="text-[15px] font-semibold leading-snug text-foreground">
-          {humanizeName(snapshot.toolName)}
-        </h1>
+        {snapshot.site ? (
+          <div className="space-y-1">
+            <h1 className="break-words text-[15px] font-semibold leading-snug text-foreground">Allow the agent on {snapshot.site}?</h1>
+            <p className="text-xs leading-5 text-muted-foreground">
+              It can read and act on {snapshot.site} and its subdomains until this browser session ends. First step: {humanizeName(snapshot.toolName)}.
+            </p>
+          </div>
+        ) : (
+          <h1 className="text-[15px] font-semibold leading-snug text-foreground">
+            {humanizeName(snapshot.toolName)}
+          </h1>
+        )}
 
         {fields ? (
           <dl className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5">
@@ -543,15 +580,17 @@ function ApprovalView({ snapshot }: { snapshot: AgentApprovalSnapshot }) {
         </p>
       ) : (
         <div className="flex shrink-0 items-center gap-1.5 border-t border-border/60 px-3 py-2.5">
-          <Button type="button" variant="ghost" size="sm" aria-keyshortcuts="A" onClick={() => submitDecision('always-allow')}>
-            Always allow<Kbd>A</Kbd>
-          </Button>
+          {snapshot.site ? null : (
+            <Button type="button" variant="ghost" size="sm" aria-keyshortcuts="A" onClick={() => submitDecision('always-allow')}>
+              Always allow<Kbd>A</Kbd>
+            </Button>
+          )}
           <div className="flex-1" />
           <Button type="button" variant="secondary" size="sm" aria-keyshortcuts="Escape" onClick={() => submitDecision('denied')}>
             Deny<Kbd>Esc</Kbd>
           </Button>
           <Button type="button" size="sm" aria-keyshortcuts="Enter" onClick={() => submitDecision('approved')}>
-            Approve<Kbd>↵</Kbd>
+            {snapshot.site ? 'Allow' : 'Approve'}<Kbd>↵</Kbd>
           </Button>
         </div>
       )}

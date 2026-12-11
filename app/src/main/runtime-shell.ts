@@ -1,11 +1,13 @@
 import { handle } from './typed-ipc';
 import { ipcMain, screen } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
+import type { AgentApprovalPresentation } from './agent-presentation';
 import { AudioSpool, sweepOrphanedSpools } from './audio-spool';
 import { markTiming } from './eval-timing';
 import type {
   AgentStep,
   AgentThread,
+  BrowserFrame,
   DictationRecoveryAction,
   RecordingIntent,
   RecordingCue,
@@ -36,6 +38,10 @@ const AGENT_STATUS_WINDOW_MS = 3500;
 // ponytail: fixed cadence; responses past ~30 KB still parse slower than this, adapt to render cost if that ever matters.
 const AGENT_STREAM_PUBLISH_INTERVAL_MS = 100;
 const BOTTOM_MARGIN = 48;
+/** The agent browser's page above an agent card's content (the renderer's live view box plus its gap). */
+const LIVE_VIEW_HEIGHT = 250;
+/** The note and Hand back while the user drives the visible Chrome window. */
+const BROWSER_DRIVING_HEIGHT = 120;
 
 /** Point-in-time run activity, e.g. tool progress. Auto-hides after a short window. */
 interface AgentStatusFact {
@@ -59,6 +65,7 @@ interface AgentApprovalFact {
   modelToolName: string;
   arguments: unknown;
   expiresAtMs: number;
+  site?: string;
 }
 
 /** How the run ended; survives Dictation preemption and renderer crashes. */
@@ -106,6 +113,8 @@ export class RuntimeShell {
   /** The commands of the latest run, kept across a reply; `response` is set once the current one is answered. */
   private agentThread: AgentThread & { agentRunId: string; response: string | null } | null = null;
   private agentResponseHeight = AGENT_RESPONSE_BASE_HEIGHT;
+  /** An open agent browser session, owned by main like the other agent facts; `driving` while the user has it. */
+  private browser: { driving: boolean } | null = null;
   private lastPresentedKey: string | null = null;
   private lastGeometry: WindowGeometry | null = null;
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -368,16 +377,7 @@ export class RuntimeShell {
     }, AGENT_STREAM_PUBLISH_INTERVAL_MS);
   }
 
-  showAgentApproval(approval: {
-    agentRunId: string;
-    approvalId: string;
-    serverId: string;
-    serverDisplayName?: string;
-    toolName: string;
-    modelToolName: string;
-    arguments: unknown;
-    expiresAt: string;
-  }): void {
+  showAgentApproval(approval: AgentApprovalPresentation): void {
     const expiresAtMs = new Date(approval.expiresAt).getTime();
     if (!Number.isFinite(expiresAtMs)) return;
 
@@ -395,6 +395,7 @@ export class RuntimeShell {
       modelToolName: approval.modelToolName,
       arguments: approval.arguments,
       expiresAtMs,
+      ...(approval.site ? { site: approval.site } : {}),
     };
     this.agentApproval = approvalFact;
     const delay = Math.max(0, expiresAtMs - Date.now());
@@ -448,8 +449,32 @@ export class RuntimeShell {
 
   /** The run whose answer is on screen. While it is, the next Agent command replies to it. */
   getPresentedCompletedRunId(): string | null {
-    const state = this.derive();
+    // Under the user driving the browser is the answer they took it over from, which a reply continues.
+    const state = this.deriveWithoutBrowser();
     return state.kind === 'agent-completed' ? state.agentRunId : null;
+  }
+
+  /** The sidecar opened (true) or closed (false) the agent browser. */
+  setBrowserLive(live: boolean): void {
+    if (live === (this.browser !== null)) return;
+    this.browser = live ? { driving: false } : null;
+    this.republish();
+  }
+
+  setBrowserDriving(driving: boolean): void {
+    if (!this.browser || this.browser.driving === driving) return;
+    this.browser.driving = driving;
+    this.republish();
+  }
+
+  isBrowserDriving(): boolean {
+    return this.browser?.driving === true;
+  }
+
+  /** Frames go to the shell whatever it shows; only a mounted live view draws and acks them. */
+  sendBrowserFrame(frame: BrowserFrame): void {
+    if (!this.browser) return;
+    this.send('browser:frame', frame);
   }
 
   dismissAgentCard(): void {
@@ -463,6 +488,8 @@ export class RuntimeShell {
   handleAgentCardSize(contentHeight: number): void {
     if (!Number.isFinite(contentHeight)) return;
     const state = this.derive();
+    // The live view is fixed-height chrome; geometry adds it back.
+    if ('browserLive' in state && state.browserLive) contentHeight -= LIVE_VIEW_HEIGHT;
     const presentingCompleted = state.kind === 'agent-completed';
     const threadStatus = state.kind === 'agent-status' && state.thread !== undefined;
     if (!presentingCompleted && !threadStatus && state.kind !== 'agent-streaming') return;
@@ -528,10 +555,27 @@ export class RuntimeShell {
     this.agentApproval = null;
     this.agentTerminal = null;
     this.agentThread = null;
+    this.browser = null;
     this.windows.destroy();
   }
 
   private derive(): RuntimePresentationState {
+    const state = this.deriveWithoutBrowser();
+    if (!this.browser) return state;
+    if (state.kind === 'recording' || state.kind === 'processing' || state.kind === 'failure') return state;
+    if (this.browser.driving) return { kind: 'agent-browser' };
+    switch (state.kind) {
+      case 'agent-status':
+      case 'agent-streaming':
+      case 'agent-approval':
+      case 'agent-completed':
+        return { ...state, browserLive: true };
+      default:
+        return state;
+    }
+  }
+
+  private deriveWithoutBrowser(): RuntimePresentationState {
     if (this.activeRecording) return this.activeRecording;
     if (this.processing) return this.processing;
     if (this.dictationFailure) {
@@ -555,6 +599,7 @@ export class RuntimeShell {
         modelToolName: approval.modelToolName,
         arguments: approval.arguments,
         expiresAt: new Date(approval.expiresAtMs).toISOString(),
+        ...(approval.site ? { site: approval.site } : {}),
       };
     }
 
@@ -651,16 +696,19 @@ export class RuntimeShell {
         // receive clicks; focusable remains false so cards never steal focus.
         return {
           width: AGENT_CARD_WIDTH,
-          height: state.kind === 'agent-status' && !state.thread
+          height: (state.kind === 'agent-status' && !state.thread
             ? AGENT_STATUS_HEIGHT
-            : Math.min(this.agentResponseHeight, AGENT_RESPONSE_MAX_HEIGHT),
+            : Math.min(this.agentResponseHeight, AGENT_RESPONSE_MAX_HEIGHT)) + (state.browserLive ? LIVE_VIEW_HEIGHT : 0),
           focusable: false,
           interactive: true,
         };
       case 'agent-approval':
         // Approval controls accept deliberate clicks and keyboard input, but
         // the card never activates on its own.
-        return { width: AGENT_CARD_WIDTH, height: AGENT_APPROVAL_HEIGHT, focusable: true, interactive: true };
+        return { width: AGENT_CARD_WIDTH, height: AGENT_APPROVAL_HEIGHT + (state.browserLive ? LIVE_VIEW_HEIGHT : 0), focusable: true, interactive: true };
+      case 'agent-browser':
+        // The user types in Chrome's own window, so this card takes clicks but never focus.
+        return { width: AGENT_CARD_WIDTH, height: BROWSER_DRIVING_HEIGHT, focusable: false, interactive: true };
       case 'agent-failed':
         return { width: AGENT_CARD_WIDTH, height: AGENT_FAILED_HEIGHT, focusable: false, interactive: true };
       default: {
@@ -672,11 +720,13 @@ export class RuntimeShell {
 
   private resize(win: ShellWindow, geometry: WindowGeometry): void {
     const display = screen.getPrimaryDisplay();
+    // A card never runs off a short display: its body scrolls, and its footer stays on screen.
+    const height = Math.min(geometry.height, display.workArea.height);
     const x = display.workArea.x + Math.max(0, (display.workArea.width - geometry.width) / 2);
-    const y = display.workArea.y + Math.max(0, display.workArea.height - geometry.height - BOTTOM_MARGIN);
+    const y = display.workArea.y + Math.max(0, display.workArea.height - height - BOTTOM_MARGIN);
     win.setFocusable(geometry.focusable);
     win.setIgnoreMouseEvents(!geometry.interactive, { forward: !geometry.interactive });
-    win.setBounds({ x: Math.round(x), y: Math.round(y), width: geometry.width, height: geometry.height }, false);
+    win.setBounds({ x: Math.round(x), y: Math.round(y), width: geometry.width, height }, false);
   }
 
   private publish(state: RuntimePresentationState): void {

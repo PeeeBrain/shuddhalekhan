@@ -4,6 +4,7 @@ import type { AgentToolApprovalPolicy } from '@shuddhalekhan/shared/mcp';
 import type { AgentMemorySnapshot, AgentSkillDocument, AgentSkillImport, AgentSkillSummary } from '../shared/agent-context';
 import type { DesktopStatus } from '../shared/desktop-status';
 import type { ComputerUseConfig, ComputerUseStatus } from '../shared/computer-use';
+import type { BrowserUseConfig, BrowserUseStatus } from '../shared/browser-use';
 import type { AgentProviderKind, TranscriptionProviderId } from '@shuddhalekhan/shared/providers';
 import type { AgentStep } from '@shuddhalekhan/shared/agent-loop';
 import type { TranscriptScript } from '@shuddhalekhan/shared/romanize';
@@ -233,6 +234,10 @@ export interface RendererToMainSendChannels {
   'runtime:recovery-action': (action: DictationRecoveryAction) => void;
   'runtime:agent-card-size': (height: number) => void;
   'runtime:agent-dismiss': () => void;
+  'browser:take-over': () => void;
+  'browser:hand-back': () => void;
+  /** No seq: a live view appeared and needs the current page. */
+  'browser:ack': (seq?: number) => void;
 }
 
 export type { DictationTargetSnapshot } from '../shared/dictation-target';
@@ -333,6 +338,12 @@ export interface RendererToMainInvokeChannels {
   'computer-use:cancel-install': () => Promise<void>;
   /** Also turns Computer Use off. Tool policies are kept. */
   'computer-use:uninstall': () => Promise<ComputerUseStatus>;
+  'browser-use:get-status': () => Promise<BrowserUseStatus>;
+  /** Resolves once the install settles; progress arrives as status events. */
+  'browser-use:install': () => Promise<BrowserUseStatus>;
+  'browser-use:cancel-install': () => Promise<void>;
+  /** Also turns Browser Use off and deletes the agent browser's profile, sign-ins included. */
+  'browser-use:uninstall': () => Promise<BrowserUseStatus>;
 }
 
 export interface MainToRendererChannels {
@@ -367,11 +378,13 @@ export interface MainToRendererChannels {
     chunkSequence: number,
   ) => void;
   'runtime:snapshot': (snapshot: RuntimePresentationSnapshot) => void;
+  'browser:frame': (frame: BrowserFrame) => void;
   /** One-shot; never replayed, so a reloaded renderer cannot repeat a cue. */
   'runtime:cue': (cue: RecordingCue) => void;
   'transcription:readiness-changed': (readiness: TranscriptionReadiness) => void;
   'managed-local:model-state-changed': (state: ManagedLocalModelState) => void;
   'computer-use:status-changed': (status: ComputerUseStatus) => void;
+  'browser-use:status-changed': (status: BrowserUseStatus) => void;
   'onboarding:completed': () => void;
 }
 
@@ -395,6 +408,12 @@ export type DictationRecoveryAction = 'retry-paste' | 'copy-full-transcript' | '
 /** The run's spoken commands: earlier exchanges (from replies) and the command being answered now. */
 export type AgentThread = { turns: Array<{ command: string; response: string }>; command: string };
 
+/** One JPEG of the agent browser's page, in page pixels; the live view acks `seq` once drawn. */
+export type BrowserFrame = { seq: number; data: string };
+
+/** Agent cards show the agent browser's page above their content while a browser session is open. */
+type BrowserLive = { browserLive?: true };
+
 export type RuntimePresentationState =
   | { kind: 'idle' }
   | {
@@ -414,9 +433,9 @@ export type RuntimePresentationState =
       message: string;
       recoveryActions: DictationRecoveryAction[];
     }
-  | { kind: 'agent-status'; agentRunId: string | null; message: string; thread?: AgentThread }
-  | { kind: 'agent-streaming'; agentRunId: string; steps: AgentStep[]; thread?: AgentThread }
-  | {
+  | ({ kind: 'agent-status'; agentRunId: string | null; message: string; thread?: AgentThread } & BrowserLive)
+  | ({ kind: 'agent-streaming'; agentRunId: string; steps: AgentStep[]; thread?: AgentThread } & BrowserLive)
+  | ({
       kind: 'agent-approval';
       agentRunId: string;
       approvalId: string;
@@ -426,9 +445,13 @@ export type RuntimePresentationState =
       modelToolName: string;
       arguments: unknown;
       expiresAt: string;
-    }
-  | { kind: 'agent-completed'; agentRunId: string; response: string; toolSummary: string[]; steps: AgentStep[]; thread?: AgentThread }
-  | { kind: 'agent-failed'; agentRunId: string | null; message: string };
+      /** Browser Use asks to allow a site, not a tool. */
+      site?: string;
+    } & BrowserLive)
+  | ({ kind: 'agent-completed'; agentRunId: string; response: string; toolSummary: string[]; steps: AgentStep[]; thread?: AgentThread } & BrowserLive)
+  | { kind: 'agent-failed'; agentRunId: string | null; message: string }
+  /** The user is driving the agent browser in a visible Chrome window, until they hand back. */
+  | { kind: 'agent-browser' };
 
 export type RuntimePresentationSnapshot = {
   generation: number;
@@ -682,6 +705,8 @@ export interface AppConfig {
     customInstructions?: string;
     /** Missing means off with default tool policies. */
     computerUse?: ComputerUseConfig;
+    /** Missing means off. */
+    browserUse?: BrowserUseConfig;
   };
 }
 

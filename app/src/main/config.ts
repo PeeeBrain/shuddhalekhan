@@ -1,4 +1,5 @@
 import { COMPUTER_USE_SOURCE_ID, COMPUTER_USE_TOOLS, DEFAULT_COMPUTER_USE_CONFIG, type ComputerUseConfig } from '../shared/computer-use';
+import { BROWSER_USE_SOURCE_ID, DEFAULT_BROWSER_USE_CONFIG, type BrowserUseConfig } from '../shared/browser-use';
 import { AGENT_CUSTOM_INSTRUCTIONS_LIMIT } from '@shuddhalekhan/shared/agent-prompt';
 import { DEFAULT_TOOL_POLICY, makeMcpToolPolicyKey, toolApprovalPolicySchema } from '@shuddhalekhan/shared/mcp';
 import { TRANSCRIPTION_PROVIDER_IDS } from '@shuddhalekhan/shared/providers';
@@ -113,6 +114,7 @@ const store = new Store<StoreConfig>({
       },
       mcpServers: [],
       computerUse: DEFAULT_COMPUTER_USE_CONFIG,
+      browserUse: DEFAULT_BROWSER_USE_CONFIG,
       disabledSkills: [],
       memoryEnabled: false,
     },
@@ -293,6 +295,18 @@ export function disableComputerUse(): void {
   store.set('agent', { ...agent, computerUse: { ...normalizeComputerUse(agent?.computerUse), enabled: false } });
 }
 
+function normalizeBrowserUse(value: unknown): BrowserUseConfig {
+  return { enabled: z.object({ enabled: z.boolean() }).safeParse(value).data?.enabled ?? false };
+}
+
+export function disableBrowserUse(): void {
+  const agent = store.get('agent');
+  store.set('agent', { ...agent, browserUse: { enabled: false } });
+}
+
+/** Ids the app's own tools use; an MCP server or plugin can never take them. */
+const nativeSourceIds = new Set<string>([COMPUTER_USE_SOURCE_ID, BROWSER_USE_SOURCE_ID]);
+
 export function getConfig(): AppConfig {
   const agent = store.get('agent');
   const parsedProvider = agentProviderSchema.safeParse(agent?.provider ?? {});
@@ -338,10 +352,11 @@ export function getConfig(): AppConfig {
       provider: { ...provider, ...normalizeAgentProvider(provider) },
       mcpServers,
       computerUse: normalizeComputerUse(agent?.computerUse),
+      browserUse: normalizeBrowserUse(agent?.browserUse),
       disabledSkills: z.array(z.string()).safeParse(agent?.disabledSkills).data ?? [],
       plugins: z.array(z.object({ name: z.string(), skills: z.array(z.string()), mcpServerIds: z.array(z.string()) }))
         .safeParse(agent?.plugins).data?.map(plugin => ({ ...plugin,
-          mcpServerIds: plugin.mcpServerIds.filter(id => id !== COMPUTER_USE_SOURCE_ID),
+          mcpServerIds: plugin.mcpServerIds.filter(id => !nativeSourceIds.has(id)),
         })) ?? [],
       pluginMarketplaces: z.array(z.string()).safeParse(agent?.pluginMarketplaces).data ?? [],
       memoryEnabled: agent?.memoryEnabled === true,
@@ -392,13 +407,15 @@ export function setConfig<K extends keyof AppConfig>(key: K, value: AppConfig[K]
     if (!parsed.success) throw new Error('Provider settings contain an invalid value.');
     const previousAgent = store.get('agent');
     const agent = value as AppConfig['agent'];
-    if (agent.mcpServers?.some(server => server.id === COMPUTER_USE_SOURCE_ID)) {
-      throw new Error('The native-computer connection name is reserved for Computer Use.');
+    const reserved = agent.mcpServers?.find(server => nativeSourceIds.has(server.id));
+    if (reserved) {
+      throw new Error(`The ${reserved.id} connection name is reserved for ${reserved.id === BROWSER_USE_SOURCE_ID ? 'Browser Use' : 'Computer Use'}.`);
     }
     const computerUse = normalizeComputerUse(agent.computerUse === undefined ? previousAgent?.computerUse : agent.computerUse);
+    const browserUse = normalizeBrowserUse(agent.browserUse === undefined ? previousAgent?.browserUse : agent.browserUse);
     // Disabling must work even when an existing provider profile is invalid.
     if (previousAgent?.enabled && !parsed.data.enabled) {
-      store.set('agent', { ...previousAgent, enabled: false, computerUse });
+      store.set('agent', { ...previousAgent, enabled: false, computerUse, browserUse });
       return;
     }
     const provider = parsed.data.provider;
@@ -410,7 +427,7 @@ export function setConfig<K extends keyof AppConfig>(key: K, value: AppConfig[K]
     // A deleted server leaves its plugin, so removing the plugin never takes a later server with the same id.
     const plugins = agent.plugins?.map(plugin => ({ ...plugin,
       mcpServerIds: plugin.mcpServerIds.filter(id => agent.mcpServers.some(server => server.id === id)) }));
-    store.set('agent', { ...agent, plugins, computerUse,
+    store.set('agent', { ...agent, plugins, computerUse, browserUse,
       provider: { ...provider, apiKeyEnvVar: normalizeAgentProvider(provider).apiKeyEnvVar } });
     return;
   }

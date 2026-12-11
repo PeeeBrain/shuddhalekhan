@@ -21,3 +21,8 @@ it('preserves provider failures during cancellation races and terminates unexpec
 it('keeps replacement execution callbacks, approvals and reply history separate when the audit run id is reused', async () => {
   expect(await runFixture('execution-ownership')).toContain('Execution ownership contracts passed');
 }, 20_000);
+
+// The stand-in helper is a script with a shebang, which Windows cannot run.
+it.skipIf(process.platform === 'win32')('offers the browser tools and asks once per site for a browser session that replies keep', async () => {
+  expect(await runFixture('browser-use-session')).toContain('Browser Use session contracts passed');
+}, 20_000);

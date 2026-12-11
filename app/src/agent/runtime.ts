@@ -9,6 +9,8 @@ import { providerDiagnostic, redactProviderText } from "./provider-diagnostic";
 import type { AgentMemoryCommitResult, AgentMemoryUpdate, AgentRunContext } from '../shared/agent-context';
 import { COMPUTER_USE_SOURCE_ID } from '../shared/computer-use';
 import { COMPUTER_USE_INSTRUCTIONS } from './computer-use';
+import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
+import { BROWSER_USE_INSTRUCTIONS } from './browser-use';
 import { createSkillTools } from './skills';
 import { learnAgentMemory } from './memory';
 
@@ -36,6 +38,8 @@ export interface ToolApprovalRequest {
   toolName: string;
   modelToolName: string;
   arguments: unknown;
+  /** Browser Use: the site the user is asked to allow. */
+  site?: string;
 }
 
 function normalizeFinalResponse(
@@ -105,8 +109,10 @@ export async function runAgent(
     const toolSummary: string[] = skillNotice ? [skillNotice] : [];
     const loop = await runAgentLoop({
       client,
-      instructions: buildSystemPrompt(config.agent.customInstructions,
-        Object.keys(runTools).some(name => name.startsWith(`${COMPUTER_USE_SOURCE_ID}__`)) ? [COMPUTER_USE_INSTRUCTIONS] : []),
+      instructions: buildSystemPrompt(config.agent.customInstructions, [
+        ...Object.keys(runTools).some(name => name.startsWith(`${COMPUTER_USE_SOURCE_ID}__`)) ? [COMPUTER_USE_INSTRUCTIONS] : [],
+        ...Object.keys(runTools).some(name => name.startsWith(`${BROWSER_USE_SOURCE_ID}__`)) ? [BROWSER_USE_INSTRUCTIONS] : [],
+      ]),
       messages: [...history, command],
       tools: runTools,
       signal,

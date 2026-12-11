@@ -1,6 +1,7 @@
 import { parseModelToolName } from '@shuddhalekhan/shared/mcp';
 import { z } from 'zod';
 import { COMPUTER_USE_SOURCE_ID } from '../shared/computer-use';
+import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
 import { mkdirSync } from 'fs';
 import { dirname } from 'path';
 import Database from 'better-sqlite3';
@@ -21,8 +22,10 @@ const listItem = z.object({
   toolCall: z.object({ toolName: z.string(), toolCallId: z.string().optional() }).optional(),
 });
 
+// Desktop windows and web pages are the user's private content: their tools' arguments and results stay out of the log.
+const nativeSources = new Set<unknown>([COMPUTER_USE_SOURCE_ID, BROWSER_USE_SOURCE_ID]);
 function isNative(modelName: string | undefined) {
-  return modelName !== undefined && parseModelToolName(modelName).serverId === COMPUTER_USE_SOURCE_ID;
+  return modelName !== undefined && nativeSources.has(parseModelToolName(modelName).serverId);
 }
 
 
@@ -52,7 +55,7 @@ export class AgentAuditStore {
         switch (eventType) {
           case 'approval_requested':
           case 'approval_decision': {
-            if (privateContent || payload.serverId === COMPUTER_USE_SOURCE_ID) {
+            if (privateContent || nativeSources.has(payload.serverId)) {
               payload = { ...payload, arguments: undefined, message: undefined };
             }
             break;
@@ -90,7 +93,7 @@ export class AgentAuditStore {
             if (privateContent) payload = { name: payload.name };
             break;
           case 'run_failed':
-            if (privateContent) payload = { error: 'The Agent run failed after Computer Use.' };
+            if (privateContent) payload = { error: 'The Agent run failed after Computer Use or Browser Use.' };
             break;
           case 'run_completed':
             if (privateContent) payload = { ...payload, response: undefined };
