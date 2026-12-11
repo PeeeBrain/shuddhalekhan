@@ -405,7 +405,7 @@ export function StatusRow({ id: rowId, label, detail, tone = 'neutral', status, 
         {detail ? <p id={`${id}-detail`} className="truncate text-xs text-muted-foreground">{detail}</p> : null}
       </div>
       {status ? <span id={`${id}-status`}><Tag tone={tone}>{status}</Tag></span> : null}
-      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground transition-opacity group-hover:text-foreground" />
+      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
     </button>
   );
 }
