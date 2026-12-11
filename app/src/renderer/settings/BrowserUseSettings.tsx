@@ -58,6 +58,7 @@ export function BrowserUseSettings({ config, persistence, settingsIpc }: Setting
       <SettingsCard>
         <EngineRow
           title="Browser helper"
+          removeWarning="Deletes the agent browser's profile and every sign-in in it. Browser Use stops working until you install the helper again."
           description="Install once to let Agent Mode drive Chrome. The agent browser keeps its own profile, separate from yours; removing it deletes that profile and its sign-ins."
           status={status}
           busy={busy}

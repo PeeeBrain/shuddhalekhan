@@ -3,6 +3,7 @@ import type { AgentToolApprovalPolicy } from '@shuddhalekhan/shared/mcp';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import {
   Select,
   SelectContent,
@@ -10,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Windows as WindowsIcon } from '@/components/ui/svgs/windows';
 
@@ -364,27 +366,46 @@ export function ToolPolicySelect({ value, label, disabled, onChange }: {
   );
 }
 
+/** A shortcut as shadcn keycaps; `value` is a formatted binding such as "Ctrl + Shift + K". */
 export function Keycaps({ value, label }: { value: string; label?: string }) {
-  const keys = value.split(' + ');
   return (
-    <span className="inline-flex flex-wrap items-center gap-1" aria-label={label ?? value}>
-      {keys.map((key, i) => (
-        <span key={key} className="flex items-center gap-1">
-          <kbd className="inline-flex min-h-7 items-center justify-center rounded-md border border-border/80 bg-muted/70 px-2 py-1 font-mono text-[10px] font-semibold text-foreground shadow-sm">
-            {key === 'Win' ? (
-              <>
-                <WindowsIcon className="size-3 text-primary" aria-hidden="true" />
-                <span className="sr-only">Win</span>
-              </>
-            ) : (
-              key
-            )}
-          </kbd>
-          {i < keys.length - 1 ? (
-            <span className="text-xs text-muted-foreground/60">+</span>
-          ) : null}
-        </span>
+    <KbdGroup role="img" aria-label={label ?? value} className="align-middle">
+      {value.split(' + ').map((key) => (
+        <Kbd key={key} className="text-foreground/80">
+          {key === 'Win' ? <WindowsIcon aria-hidden="true" /> : key}
+        </Kbd>
       ))}
-    </span>
+    </KbdGroup>
+  );
+}
+
+/** A row that opens another page: what it is, its state as a Tag, and a chevron. Use inside a SettingsCard. */
+export function StatusRow({ id: rowId, label, detail, tone = 'neutral', status, onClick }: {
+  /** Lets a page that this row opens hand focus back to it. */
+  id?: string;
+  label: string;
+  detail?: string;
+  tone?: TagTone;
+  status?: string;
+  onClick: () => void;
+}) {
+  const id = useId();
+  // Named by its label alone; detail and state are read as the description.
+  return (
+    <button
+      type="button"
+      id={rowId}
+      onClick={onClick}
+      aria-labelledby={`${id}-label`}
+      aria-describedby={[detail && `${id}-detail`, status && `${id}-status`].filter(Boolean).join(' ') || undefined}
+      className="group flex w-full items-center gap-4 border-b border-border/50 py-3 text-left last:border-b-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <div className="min-w-0 flex-1">
+        <p id={`${id}-label`} className="text-sm font-medium">{label}</p>
+        {detail ? <p id={`${id}-detail`} className="truncate text-xs text-muted-foreground">{detail}</p> : null}
+      </div>
+      {status ? <span id={`${id}-status`}><Tag tone={tone}>{status}</Tag></span> : null}
+      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+    </button>
   );
 }

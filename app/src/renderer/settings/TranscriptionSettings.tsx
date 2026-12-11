@@ -13,6 +13,7 @@ import {
 import { isValidHttpFieldName } from '@shuddhalekhan/shared/validation';
 import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ConfirmButton } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
@@ -801,13 +802,15 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
         </div>
       ) : null}
 
+      {/* Keyed by model so a delete question asked about one model never outlives the selection. */}
       {cpu ? (
-        <div className="mt-2 divide-y divide-border/50 border-t border-border/50">
+        <div key={selection.model} className="mt-2 divide-y divide-border/50 border-t border-border/50">
           <p className="py-3 text-xs leading-5 text-muted-foreground">
             Setup includes local punctuation and capitalization for CPU and GPU. Existing installs keep working; install any remaining files to enable it.
           </p>
           <ArtifactRow
             title={entry ? 'CPU files' : 'Model files'}
+            modelName={entry?.name ?? snapshot?.model.name ?? 'this model'}
             artifact={cpu}
             installLabel={cpu.legacy?.inUse ? 'Install update' : 'Install'}
             deleteLabel={entry ? 'Delete CPU files' : 'Delete model'}
@@ -826,13 +829,21 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
                   {formatMegabytes(cpu.legacy.installedBytes)} · {cpu.legacy.inUse ? 'In use until the update is installed' : 'No longer used'}
                 </p>
               </div>
-              <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={busy}
-                onClick={() => void runAction('cpu', 'delete-legacy')}>Delete previous files</Button>
+              <ConfirmButton disabled={busy}
+                confirm={{
+                  title: 'Delete the previous files?',
+                  description: cpu.legacy.inUse
+                    ? `Local Dictation uses these files until the update is installed, so it stops working until you install the update. Frees ${formatMegabytes(cpu.legacy.installedBytes)}.`
+                    : `These files are no longer used. Frees ${formatMegabytes(cpu.legacy.installedBytes)}.`,
+                  confirmLabel: 'Delete',
+                }}
+                onConfirm={() => void runAction('cpu', 'delete-legacy')}>Delete previous files</ConfirmButton>
             </div>
           ) : null}
           {gpu && showGpuFiles ? (
             <ArtifactRow
               title="GPU files"
+              modelName={entry?.name ?? 'this model'}
               artifact={gpu}
               optional
               installLabel="Install"
@@ -910,8 +921,9 @@ function RuntimeStatus({ runtime }: { runtime: ManagedLocalModelSnapshot['runtim
   );
 }
 
-function ArtifactRow({ title, artifact, optional = false, installLabel, deleteLabel, busy, onInstall, onDelete }: {
+function ArtifactRow({ title, modelName, artifact, optional = false, installLabel, deleteLabel, busy, onInstall, onDelete }: {
   title: string;
+  modelName: string;
   artifact: ManagedLocalArtifact;
   optional?: boolean;
   installLabel: string;
@@ -945,7 +957,13 @@ function ArtifactRow({ title, artifact, optional = false, installLabel, deleteLa
         {state.kind === 'error' ? <p className="text-xs text-destructive" role="alert">{state.message}</p> : null}
       </div>
       {state.kind === 'ready' ? (
-        <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={busy} onClick={onDelete}>{deleteLabel}</Button>
+        <ConfirmButton disabled={busy}
+          confirm={{
+            title: `${deleteLabel} for ${modelName}?`,
+            description: `Using ${optional ? 'the GPU' : 'this model'} again means downloading these files again.`,
+            confirmLabel: 'Delete',
+          }}
+          onConfirm={onDelete}>{deleteLabel}</ConfirmButton>
       ) : state.kind === 'downloading' || state.kind === 'installing' ? null : (
         <Button size="sm" variant={optional && state.kind !== 'error' ? 'secondary' : 'default'} disabled={busy} onClick={onInstall}>
           {state.kind === 'error'
@@ -1776,14 +1794,15 @@ function DictionaryRow({ dictionary, description, error, validateAddition, onCha
             className="group inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/40 py-0.5 pl-2 pr-1 text-xs font-medium text-secondary-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
           >
             {word}
-            <button
-              type="button"
-              onClick={() => removeWord(word)}
+            <ConfirmButton
+              size="icon-xs"
+              className="size-5"
               aria-label={`Remove ${word}`}
-              className="rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-destructive focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+              confirm={{ title: `Remove “${word}” from your dictionary?`, description: 'Transcription stops getting it as a hint until you add it again.', confirmLabel: 'Remove' }}
+              onConfirm={() => removeWord(word)}
             >
               <X className="size-3" aria-hidden="true" />
-            </button>
+            </ConfirmButton>
           </span>
         ))}
         {dictionary.length === 0 ? (

@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import type { SettingsIpc } from '../settings-ipc';
 import type {
@@ -352,6 +353,55 @@ describe('Settings navigation', () => {
     } }));
   });
 
+  it('opens an older Agent run from Search without first loading the newest one', async () => {
+    const run = (agentRunId: string, transcript: string, startedAt: string) =>
+      ({ agentRunId, transcript, startedAt, status: 'completed' as const, tools: [] });
+    const { settingsIpc } = renderSettings({ auditRuns: [
+      run('run-new', 'Newest command', '2026-06-26T10:00:00.000Z'),
+      run('run-old', 'Older command', '2026-06-25T10:00:00.000Z'),
+    ] });
+    await waitForLoaded();
+
+    fireEvent.click(screen.getByRole('button', { name: /Search/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search settings and runs' }), { target: { value: 'Older' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Older command/ }));
+
+    await waitFor(() => expect(settingsIpc.getAuditRunDetail).toHaveBeenCalledWith('run-old'));
+    // Pressing the History switch's already-selected Agent keeps the run open instead of reloading History.
+    const reads = (settingsIpc.getAuditRuns as ReturnType<typeof mock>).mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Agent History', pressed: true }));
+    expect(settingsIpc.getAuditRuns).toHaveBeenCalledTimes(reads);
+    expect(settingsIpc.getAuditRunDetail).not.toHaveBeenCalledWith('run-new');
+  });
+
+  it('drops an open delete question when the selected model changes, so it never deletes the other model', async () => {
+    const ready = (modelId: string) => ({ downloadBytes: 1, installedBytes: 1, state: { kind: 'ready' as const, modelId, path: modelId } });
+    const { settingsIpc } = renderSettings({
+      config: baseConfig({ transcription: { ...baseConfig().transcription, activeProvider: 'managed-local' } }),
+      managedLocalSnapshot: () => ({
+        inference: { maxThreads: 16, defaultThreads: 4 },
+        model: { id: 'parakeet', name: 'Parakeet', downloadBytes: 1, installedBytes: 1, languages: ['English'] },
+        state: { kind: 'ready', modelId: 'parakeet', path: 'parakeet' },
+        catalog: [
+          { key: 'parakeet', name: 'Parakeet', description: '', languages: ['English'], cpu: ready('parakeet') },
+          { key: 'granite', name: 'Granite', description: '', languages: ['English'], cpu: ready('granite') },
+        ],
+        runtime: { status: 'idle', backend: null, message: '' },
+        gpu: { name: null, message: '' },
+      }),
+    });
+    await waitForLoaded();
+    (settingsIpc.patchTranscriptionConfig as ReturnType<typeof mock>).mockImplementationOnce(async () => { throw new Error('disk full'); });
+
+    fireEvent.click(await screen.findByRole('radio', { name: /Granite/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete CPU files' }));
+    expect(screen.getByRole('alertdialog', { name: 'Delete CPU files for Granite?' })).toBeInTheDocument();
+    // The save fails and the selection rolls back to Parakeet under the open question.
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Parakeet/ })).toBeChecked());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(settingsIpc.deleteManagedLocalModel).not.toHaveBeenCalled();
+  });
+
   it.each(['settings', 'onboarding'] as const)('keeps previous Parakeet files usable in %s until an explicit update', async (screenMode: 'settings' | 'onboarding') => {
     const { settingsIpc } = renderSettings({
       config: baseConfig({ transcription: { ...baseConfig().transcription, activeProvider: 'managed-local' },
@@ -384,7 +434,13 @@ describe('Settings navigation', () => {
     expect(await screen.findByText('In use')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Install update' }));
     await waitFor(() => expect(settingsIpc.installManagedLocalModel).toHaveBeenCalledWith({ model: 'parakeet', backend: 'cpu' }));
+    // Deleting downloaded model files asks first, and Cancel keeps them.
     fireEvent.click(await screen.findByRole('button', { name: 'Delete previous files' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(settingsIpc.deleteManagedLocalModel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete previous files' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(settingsIpc.deleteManagedLocalModel)
       .toHaveBeenCalledWith({ model: 'parakeet', backend: 'cpu', legacy: true }));
   });
@@ -507,7 +563,7 @@ describe('Settings navigation', () => {
     await act(async () => finishRead(canonical));
     expect(read).toHaveBeenCalledTimes(stage === 'reload' ? 2 : 1);
     expect(screen.getByRole('switch', { name: 'Enable Agent Mode' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(tabByLabel('Memory'));
+    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
     fireEvent.click(await screen.findByRole('switch', { name: 'Enable memory' }));
     expect(save).toHaveBeenLastCalledWith('agent', { ...canonical.agent, memoryEnabled: true });
   });
@@ -549,6 +605,37 @@ describe('Settings navigation', () => {
 });
 
 describe('Settings section reachability', () => {
+  it('opens each agent capability from the Agent page with Agent still selected, and leads back to it', async () => {
+    renderSettings();
+    await waitForLoaded();
+    for (const [row, heading] of [['MCP servers', 'MCP Servers'], ['Computer Use', 'Computer Use'], ['Browser Use', 'Browser Use'],
+      ['Plugins', 'Plugins'], ['Skills', 'Skills'], ['Memory', 'Memory']] as const) {
+      fireEvent.click(tabByLabel('Agent'));
+      fireEvent.click(screen.getByRole('button', { name: row }));
+      expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+      expect(tabByLabel('Agent')).toHaveAttribute('aria-selected', 'true');
+      // The back control takes focus, so a keyboard user lands on the new page (Computer Use's first-run guide takes it instead).
+      if (row === 'MCP servers') expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agent' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    expect(screen.getByRole('switch', { name: 'Enable Agent Mode' })).toBeInTheDocument();
+    // Back lands on the row it left from, not at the top of the sidebar.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Memory' }));
+  });
+
+  it('switches History between Dictations and agent runs with History selected and focus kept on the switch', async () => {
+    renderSettings();
+    await waitForLoaded();
+    fireEvent.click(tabByLabel('History'));
+    fireEvent.click(screen.getByRole('button', { name: 'Agent History' }));
+
+    expect(await screen.findByRole('heading', { name: 'Agent History' })).toBeInTheDocument();
+    expect(tabByLabel('History')).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agent History', pressed: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dictation History' }));
+    expect(await screen.findByRole('heading', { name: 'Dictation History' })).toBeInTheDocument();
+  });
+
   for (const provider of ['sarvam', 'openai'] as const) {
     it(`refreshes ${provider} setup after saving and removing credentials without changing config`, async () => {
       const config = baseConfig();
@@ -578,7 +665,8 @@ describe('Settings section reachability', () => {
       fireEvent.change(screen.getByLabelText(provider === 'sarvam' ? 'Sarvam API key' : 'OpenAI API key'), { target: { value: 'test-secret' } });
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save key' })); });
       expect(await screen.findByText('Configured')).toBeInTheDocument();
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove key' })); });
+      fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
+      await act(async () => { fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' })); });
       expect(await screen.findByText('Credential required')).toBeInTheDocument();
       expect(settingsIpc.setConfig).not.toHaveBeenCalled();
     });
