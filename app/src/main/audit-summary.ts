@@ -54,8 +54,15 @@ export function summarizeAuditEvents(events: AuditSummaryEventRow[], now = Date.
  * sidecar wrote them, so a clock change mid-run cannot put an answer before its command.
  */
 export function summarizeRun(rows: AuditSummaryEventRow[], now = Date.now()): { turns: AuditTurn[]; tools: string[]; status: AuditRunStatus } {
+  const { turns, ...run } = splitRun(rows, now);
+  return { ...run, turns: turns.map(({ rows: _, ...turn }) => turn) };
+}
+
+/** `summarizeRun`, with each turn's own rows. Rows before the first turn belong to it. */
+export function splitRun(rows: AuditSummaryEventRow[], now = Date.now()) {
   const runEvents = [...rows].sort((a, b) => a.id - b.id);
-  const turns: AuditTurn[] = [];
+  const turns: Array<AuditTurn & { rows: AuditSummaryEventRow[] }> = [];
+  let unclaimed: AuditSummaryEventRow[] = [];
   const toolsSet = new Set<string>();
   // A terminal event settles the running turn. Otherwise it is a turn of its own: a reply stopped before
   // `run_started`. Older versions did not record that reply's command, and could write a turn's interruption
@@ -65,7 +72,7 @@ export function summarizeRun(rows: AuditSummaryEventRow[], now = Date.now()): { 
     const turn = turns.at(-1);
     if (turn?.status === 'running') Object.assign(turn, update);
     else if (!turn || payload.transcript || turn.status === 'completed') {
-      turns.push({ transcript: payload.transcript ?? '', startedAt: event.created_at, ...update });
+      turns.push({ transcript: payload.transcript ?? '', startedAt: event.created_at, ...update, rows: [] });
     }
   };
 
@@ -83,7 +90,7 @@ export function summarizeRun(rows: AuditSummaryEventRow[], now = Date.now()): { 
         // A reply starts the same run again as its next turn; a turn it replaced without finishing was interrupted.
         const previous = turns.at(-1);
         if (previous?.status === 'running') previous.status = 'interrupted';
-        turns.push({ transcript: payload.transcript ?? '', startedAt: event.created_at, status: 'running' });
+        turns.push({ transcript: payload.transcript ?? '', startedAt: event.created_at, status: 'running', rows: [] });
         break;
       }
       case 'run_completed':
@@ -127,6 +134,13 @@ export function summarizeRun(rows: AuditSummaryEventRow[], now = Date.now()): { 
           }
         }
         break;
+    }
+    const turn = turns.at(-1);
+    if (turn) {
+      turn.rows.push(...unclaimed, event);
+      unclaimed = [];
+    } else {
+      unclaimed.push(event);
     }
   }
 

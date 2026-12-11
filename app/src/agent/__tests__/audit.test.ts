@@ -92,4 +92,60 @@ describe('AgentAuditStore', () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+  it('keeps which MCP call failed after Browser Use or Computer Use, without what it returned or what the agent said', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-audit-'));
+    const dbPath = join(directory, 'agent-audit.sqlite');
+    try {
+      const store = new AgentAuditStore(dbPath);
+      const call = { serverId: 'jira', toolName: 'create_issue', modelToolName: 'jira__create_issue', toolCallId: 'file', durationMs: 90 };
+      const audit = store.forExecution('private-run', true);
+      audit.record('mcp_tool_execute_result', { ...call, result: { isError: true, content: [{ type: 'text', text: 'Page said: secret' }] } });
+      audit.record('tool_results', { toolResults: [{ toolName: 'read_skill_resource', toolCallId: 'skill', output: { error: 'No file at secret/path.' } }] });
+      audit.record('tool_requests', { text: 'The page says the code is secret; filing it.', toolCalls: [{ toolName: 'jira__create_issue', toolCallId: 'file' }] });
+      store.close();
+
+      const db = new Database(dbPath, { readonly: true });
+      try {
+        const [mcp, results, requests] = queryAuditRunDetail(db, 'private-run').events.map(event => event.payload);
+        expect(requests).toEqual({ toolCalls: [{ toolName: 'jira__create_issue', toolCallId: 'file' }] });
+        expect(mcp).toEqual({ ...call, isError: true });
+        expect(results).toEqual({ toolResults: [{ toolName: 'read_skill_resource', toolCallId: 'skill', isError: true }] });
+      } finally {
+        db.close();
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps what the agent said between steps and stores an MCP tool result once', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-audit-'));
+    const dbPath = join(directory, 'agent-audit.sqlite');
+    try {
+      const store = new AgentAuditStore(dbPath);
+      const audit = store.forExecution('trace-run', false);
+      const mcpCall = { toolName: 'github__search_issues', toolCallId: 'call-1', input: { query: 'crash' } };
+      audit.record('tool_requests', { text: 'Searching the tracker first.', toolCalls: [mcpCall] });
+      audit.record('tool_results', { toolResults: [
+        { ...mcpCall, output: { issues: ['#12'] } },
+        { toolName: 'answer_later', toolCallId: 'call-2', input: { when: 'soon' }, output: 'queued' },
+      ] });
+      store.close();
+
+      const db = new Database(dbPath, { readonly: true });
+      try {
+        const [requests, results] = queryAuditRunDetail(db, 'trace-run').events.map((event) => event.payload);
+        expect(requests).toEqual({ text: 'Searching the tracker first.', toolCalls: [mcpCall] });
+        // The input is already in tool_requests and the MCP output in mcp_tool_execute_result.
+        expect(results).toEqual({ toolResults: [
+          { toolName: 'github__search_issues', toolCallId: 'call-1' },
+          { toolName: 'answer_later', toolCallId: 'call-2', output: 'queued' },
+        ] });
+      } finally {
+        db.close();
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });

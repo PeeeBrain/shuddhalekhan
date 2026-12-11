@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AuditHistorySettings } from '../AuditHistorySettings';
-import { summarizeRunError } from '../audit-history-model';
+import { formatDuration, summarizeRunError } from '../audit-history-model';
 import type { SettingsIpc } from '../settings-ipc';
-import type { AuditEventDetail, AuditRunSummary } from '../../../types/ipc';
+import type { AuditEventDetail, AuditRunSummary, AuditTurn, AuditTurnTrace } from '../../../types/ipc';
 
 afterEach(cleanup);
 
@@ -101,6 +101,8 @@ const activeRun: AuditRunSummary = {
   replies: 0,
   tools: [],
 };
+/** A turn the agent finished without calling a tool. */
+const turn = (t: AuditTurn): AuditTurnTrace => ({ steps: [], approvals: 0, inputTokens: 0, outputTokens: 0, ...t });
 const startedEvent: AuditEventDetail = {
   id: 1, agentRunId: 'run-1', eventType: 'run_started', payload: { transcript: 'Active run' }, createdAt: '2026-06-25T10:00:00.000Z',
 };
@@ -111,7 +113,7 @@ describe('AuditHistorySettings run detail', () => {
     const consoleErrorSpy = spyOn(console, 'error').mockImplementation(() => {});
     const settingsIpc = auditIpc({
       getAuditRuns: mock(() => Promise.resolve([activeRun])),
-      getAuditRunDetail: mock(() => failDetail ? Promise.reject(new Error('offline')) : Promise.resolve({ turns: [{ transcript: 'Active run', startedAt: startedEvent.createdAt, status: 'running' as const }], events: [startedEvent] })),
+      getAuditRunDetail: mock(() => failDetail ? Promise.reject(new Error('offline')) : Promise.resolve({ turns: [turn({ transcript: 'Active run', startedAt: startedEvent.createdAt, status: 'running' })], events: [startedEvent] })),
     });
 
     try {
@@ -138,8 +140,8 @@ describe('AuditHistorySettings run detail', () => {
     const settingsIpc = auditIpc({
       getAuditRuns: mock(() => Promise.resolve([activeRun])),
       getAuditRunDetail: mock(() => Promise.resolve({ events: [startedEvent], turns: [finished.answer
-        ? { transcript: 'Active run', startedAt: startedEvent.createdAt, status: 'completed' as const, response: finished.answer }
-        : { transcript: 'Active run', startedAt: startedEvent.createdAt, status: 'running' as const }] })),
+        ? turn({ transcript: 'Active run', startedAt: startedEvent.createdAt, status: 'completed', response: finished.answer })
+        : turn({ transcript: 'Active run', startedAt: startedEvent.createdAt, status: 'running' })] })),
     });
 
     render(<AuditHistorySettings settingsIpc={settingsIpc} />);
@@ -153,10 +155,10 @@ describe('AuditHistorySettings run detail', () => {
   it('refreshes a running run when a new command ends it, though the update names only the new command', async () => {
     let notify: (runId: string) => void = () => undefined;
     const replaced: { yes?: boolean } = {};
-    const turn = () => ({ transcript: 'Active run', startedAt: startedEvent.createdAt, status: replaced.yes ? 'interrupted' as const : 'running' as const });
+    const current = () => turn({ transcript: 'Active run', startedAt: startedEvent.createdAt, status: replaced.yes ? 'interrupted' : 'running' });
     const settingsIpc = auditIpc({
-      getAuditRuns: mock(() => Promise.resolve([{ ...activeRun, status: turn().status }])),
-      getAuditRunDetail: mock(() => Promise.resolve({ events: [startedEvent], turns: [turn()] })),
+      getAuditRuns: mock(() => Promise.resolve([{ ...activeRun, status: current().status }])),
+      getAuditRunDetail: mock(() => Promise.resolve({ events: [startedEvent], turns: [current()] })),
       onAuditRunUpdated: mock((listener: (runId: string) => void) => { notify = listener; return () => undefined; }),
     });
 
@@ -173,9 +175,12 @@ describe('AuditHistorySettings run detail', () => {
     const settingsIpc = auditIpc({
       getAuditRuns: mock(() => Promise.resolve([{ ...activeRun, transcript: 'Plan a trip', status: 'failed' as const, replies: 2 }])),
       getAuditRunDetail: mock(() => Promise.resolve({ events: [], turns: [
-        { transcript: 'Plan a trip', startedAt: at, status: 'completed' as const, response: 'Here is the plan.' },
-        { transcript: 'Check in a browser', startedAt: at, status: 'completed' as const },
-        { transcript: 'Book it', startedAt: at, status: 'failed' as const, error: 'Payment needed. | HTTP 402' },
+        { ...turn({ transcript: 'Plan a trip', startedAt: at, status: 'completed', response: 'Here is the plan.' }), approvals: 1, steps: [
+          { text: 'Checking flights first.', calls: [{ label: 'Search flights', detail: 'Delhi to Goa', state: 'done', approved: true, durationMs: 1200 }] },
+          { calls: [{ label: 'Open page', detail: 'bank.example', state: 'denied' }] },
+        ] },
+        turn({ transcript: 'Check in a browser', startedAt: at, status: 'completed' }),
+        turn({ transcript: 'Book it', startedAt: at, status: 'failed', error: 'Payment needed. | HTTP 402' }),
       ] })),
     });
 
@@ -184,6 +189,10 @@ describe('AuditHistorySettings run detail', () => {
     expect(row).toHaveTextContent('2 replies');
     expect(row).toHaveTextContent('Failed');
     expect(await screen.findByText('Here is the plan.')).toBeInTheDocument();
+    // The path the first command took: what the agent said, each tool call and how it ended.
+    expect(screen.getByText('Checking flights first.')).toBeInTheDocument();
+    expect(screen.getByText('Search flights').parentElement?.parentElement).toHaveTextContent('Approved · 1.2 s');
+    expect(screen.getByText('Open page').parentElement?.parentElement).toHaveTextContent('Denied');
     expect(screen.getByText('Check in a browser')).toBeInTheDocument();
     expect(screen.getByText(/Answer not saved/)).toBeInTheDocument();
     expect(screen.getByText('Book it')).toBeInTheDocument();
@@ -195,6 +204,10 @@ describe('AuditHistorySettings run detail', () => {
 });
 
 describe('audit history model', () => {
+  it('rounds a duration before choosing its unit', () => {
+    expect([999.6, 1200, 9960, 59_600, 61_000].map(formatDuration)).toEqual(['1.0 s', '1.2 s', '10 s', '1 min 0 s', '1 min 1 s']);
+  });
+
   it('leads provider errors with their human message', () => {
     expect(summarizeRunError('Upstream request failed: payment needed. | HTTP 403 | Response: {}')).toBe('Upstream request failed: payment needed.');
     expect(summarizeRunError('Plain failure')).toBe('Plain failure');
