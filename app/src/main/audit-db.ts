@@ -1,6 +1,5 @@
 import Database from 'better-sqlite3';
 import { dirname, join } from 'path';
-import { spawnSync } from 'child_process';
 import { app } from 'electron';
 import fs from 'fs';
 import type { AuditRunSummary, AuditEventDetail } from '../types/ipc';
@@ -15,7 +14,6 @@ function getAuditDbPath(): string {
 }
 
 let dbInstance: Database.Database | null = null;
-let preferBunAuditReader = false;
 
 function getDb(): Database.Database {
   if (!dbInstance) {
@@ -84,18 +82,8 @@ function markAuditMigrationComplete(db: Database.Database): void {
 
 export function getAuditRuns(): AuditRunSummary[] {
   try {
-    if (preferBunAuditReader) {
-      return queryAuditRunsWithBunFallback() ?? [];
-    }
-
     return queryAuditRuns(getDb());
   } catch (err) {
-    const fallbackRuns = queryAuditRunsWithBunFallback();
-    if (fallbackRuns) {
-      preferBunAuditReader = true;
-      return fallbackRuns;
-    }
-
     console.error('Failed to query audit runs:', err);
     return [];
   }
@@ -103,53 +91,11 @@ export function getAuditRuns(): AuditRunSummary[] {
 
 export function getAuditRunDetail(agentRunId: string): AuditEventDetail[] {
   try {
-    if (preferBunAuditReader) {
-      return queryAuditRunDetailWithBunFallback(agentRunId) ?? [];
-    }
-
     return queryAuditRunDetail(getDb(), agentRunId);
   } catch (err) {
-    const fallbackDetail = queryAuditRunDetailWithBunFallback(agentRunId);
-    if (fallbackDetail) {
-      preferBunAuditReader = true;
-      return fallbackDetail;
-    }
-
     console.error(`Failed to query run detail for ${agentRunId}:`, err);
     return [];
   }
-}
-
-function queryAuditRunsWithBunFallback(): AuditRunSummary[] | null {
-  return runBunAuditQuery<AuditRunSummary[]>({ mode: 'runs', dbPath: getAuditDbPath() });
-}
-
-function queryAuditRunDetailWithBunFallback(agentRunId: string): AuditEventDetail[] | null {
-  return runBunAuditQuery<AuditEventDetail[]>({ mode: 'detail', dbPath: getAuditDbPath(), agentRunId });
-}
-
-function runBunAuditQuery<T>(request: { dbPath: string; mode: 'runs' | 'detail'; agentRunId?: string }): T | null {
-  if (app.isPackaged) return null;
-
-  const scriptPath = join(app.getAppPath(), 'src', 'main', 'audit-query-fallback.ts');
-  const result = spawnSync(getBunCommand(), [scriptPath, JSON.stringify(request)], {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-
-  if (result.status !== 0) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(result.stdout) as T;
-  } catch {
-    return null;
-  }
-}
-
-function getBunCommand(): string {
-  return process.platform === 'win32' ? 'bun.exe' : 'bun';
 }
 
 export function closeDb(): void {
@@ -157,5 +103,4 @@ export function closeDb(): void {
     dbInstance.close();
     dbInstance = null;
   }
-  preferBunAuditReader = false;
 }
