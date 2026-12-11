@@ -170,6 +170,17 @@ describe('summarizeAuditEvents turns', () => {
     expect(turnsOf(events.reverse())).toEqual({ status: 'completed', turns: [{ transcript: 'Weather?', status: 'completed', response: 'Sunny.' }] });
   });
 
+  it('starts and orders a run by its first command, even when a reply carries an earlier clock', () => {
+    const first = rows([['run_started', { transcript: 'Old' }], ['run_completed', { response: 'Done' }]], '2026-06-25T09:30:00.000Z', 'first');
+    const second = rows([
+      ['run_started', { transcript: 'Weather?' }], ['run_completed', { response: 'Which city?' }],
+      ['run_started', { transcript: 'Pune.', continuedMessageCount: 2 }], ['run_completed', { response: 'Sunny.' }],
+    ], '2026-06-25T10:00:00.000Z', 'second');
+    second[2]!.created_at = second[3]!.created_at = '2026-06-25T09:00:00.000Z';
+    const summaries = summarizeAuditEvents([...second, ...first], NOW);
+    expect(summaries.map(run => [run.agentRunId, run.startedAt])).toEqual([['second', '2026-06-25T10:00:00.000Z'], ['first', '2026-06-25T09:30:00.000Z']]);
+  });
+
   it('lists each run by its first command and how its latest turn ended, keeping the last answer for search', () => {
     const [summary] = summarizeAuditEvents(rows([
       ['run_started', { transcript: 'Summarize' }], ['run_completed', { response: 'Done.' }],

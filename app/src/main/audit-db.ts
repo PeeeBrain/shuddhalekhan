@@ -89,13 +89,9 @@ export function getAuditRuns(): AuditRunSummary[] {
   }
 }
 
+/** Throws on a failed query, so History keeps the detail it already shows instead of blanking the answers. */
 export function getAuditRunDetail(agentRunId: string): AuditRunDetail {
-  try {
-    return queryAuditRunDetail(getDb(), agentRunId);
-  } catch (err) {
-    console.error(`Failed to query run detail for ${agentRunId}:`, err);
-    return { turns: [], events: [] };
-  }
+  return queryAuditRunDetail(getDb(), agentRunId);
 }
 
 export function closeDb(): void {

@@ -21,10 +21,10 @@ const payloadSchema = z.object({
   toolCalls: z.array(z.object({ toolName: z.string().optional() }).nullable()).optional(),
 });
 
-/** The run list: one entry per run, newest first, without the replies' text. */
+/** The run list: one entry per run, newest first by when the sidecar wrote its first row, without the replies' text. */
 export function summarizeAuditEvents(events: AuditSummaryEventRow[], now = Date.now()): AuditRunSummary[] {
   const eventsByRunId = new Map<string, AuditSummaryEventRow[]>();
-  for (const event of events) {
+  for (const event of [...events].sort((a, b) => a.id - b.id)) {
     const runEvents = eventsByRunId.get(event.agent_run_id);
     if (runEvents) runEvents.push(event);
     else eventsByRunId.set(event.agent_run_id, [event]);
@@ -36,7 +36,8 @@ export function summarizeAuditEvents(events: AuditSummaryEventRow[], now = Date.
     const lastTurn = turns.at(-1);
     summaries.push({
       agentRunId,
-      startedAt: runEvents.reduce((first, event) => event.created_at < first ? event.created_at : first, runEvents[0].created_at),
+      // The first row written, so a clock change during a reply cannot move the run before its own command.
+      startedAt: runEvents[0].created_at,
       // The first command names the run; the latest turn says how it ended.
       transcript: turns[0]?.transcript ?? '',
       status,
@@ -46,7 +47,7 @@ export function summarizeAuditEvents(events: AuditSummaryEventRow[], now = Date.
       tools,
     });
   }
-  return summaries.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  return summaries.reverse();
 }
 
 /**
