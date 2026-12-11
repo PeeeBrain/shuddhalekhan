@@ -39,10 +39,11 @@ const DETAIL_CHARS = 80;
 
 /** Each turn of one run with the path it took: what the model said, the tools it called and how each ended. */
 export function traceRun(rows: AuditSummaryEventRow[], now = Date.now()): AuditTurnTrace[] {
-  return splitRun(rows, now).turns.map(({ rows: turnRows, ...turn }) => {
+  return splitRun(rows, now).turns.map(({ rows: turnRows, endedAt: endedAtTime, ...turn }) => {
     const steps: AuditStep[] = [];
     const calls = new Map<string, AuditToolCall>();
     const reused = new Set<string>();
+    const settled = new Set<string>();
     const approvalCalls = new Map<string, string>();
     // Only a site the user said no to is denied; one whose approval expired failed.
     const deniedCalls = new Set<string>();
@@ -139,6 +140,16 @@ export function traceRun(rows: AuditSummaryEventRow[], now = Date.now()): AuditT
             unfinishedStep.push(entry);
           }
           if (!entry || type === 'mcp_tool_execute_started') break;
+          // A second ending for one id: the provider reused it in a step the user stopped before its request was
+          // written. Neither call can claim either outcome, so both show none.
+          if (settled.has(result.toolCallId) && !reused.has(result.toolCallId)) {
+            for (const key of ['state', 'error', 'durationMs', 'approved'] as const) delete entry[key];
+            reused.add(result.toolCallId);
+            calls.set(result.toolCallId, { label: '' });
+            if (label) unfinishedStep.push({ label });
+            break;
+          }
+          settled.add(result.toolCallId);
           if (result.durationMs !== undefined) entry.durationMs = result.durationMs;
           if (result.site) entry.detail = result.site;
           if (result.approved) entry.approved = true;
@@ -172,7 +183,8 @@ export function traceRun(rows: AuditSummaryEventRow[], now = Date.now()): AuditT
     }
 
     if (unfinishedStep.length > 0) steps.push({ calls: unfinishedStep });
-    const endedAt = turn.status === 'running' ? undefined : Date.parse(turnRows.at(-1)?.created_at ?? '');
+    // The ending splitRun accepted, not a duplicate one older versions wrote after it.
+    const endedAt = turn.status === 'running' ? undefined : Date.parse(endedAtTime ?? turnRows.at(-1)?.created_at ?? '');
     const durationMs = endedAt === undefined ? undefined : endedAt - Date.parse(turn.startedAt);
     return {
       ...turn, steps, approvals, inputTokens, outputTokens,

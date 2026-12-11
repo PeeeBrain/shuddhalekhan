@@ -56,13 +56,13 @@ export function summarizeAuditEvents(events: AuditSummaryEventRow[], now = Date.
  */
 export function summarizeRun(rows: AuditSummaryEventRow[], now = Date.now()): { turns: AuditTurn[]; tools: string[]; status: AuditRunStatus } {
   const { turns, ...run } = splitRun(rows, now);
-  return { ...run, turns: turns.map(({ rows: _, ...turn }) => turn) };
+  return { ...run, turns: turns.map(({ rows: _, endedAt: __, ...turn }) => turn) };
 }
 
-/** `summarizeRun`, with each turn's own rows. Rows before the first turn belong to it. */
+/** `summarizeRun`, with each turn's own rows and when its accepted ending was written. Rows before the first turn belong to it. */
 export function splitRun(rows: AuditSummaryEventRow[], now = Date.now()) {
   const runEvents = [...rows].sort((a, b) => a.id - b.id);
-  const turns: Array<AuditTurn & { rows: AuditSummaryEventRow[] }> = [];
+  const turns: Array<AuditTurn & { rows: AuditSummaryEventRow[]; endedAt?: string }> = [];
   let unclaimed: AuditSummaryEventRow[] = [];
   const toolsSet = new Set<string>();
   // A terminal event settles the running turn. Otherwise it is a turn of its own: a reply stopped before
@@ -71,9 +71,9 @@ export function splitRun(rows: AuditSummaryEventRow[], now = Date.now()) {
   // other is that second copy.
   const settle = (update: Omit<AuditTurn, 'transcript' | 'startedAt'>, event: AuditSummaryEventRow, payload: z.infer<typeof payloadSchema>) => {
     const turn = turns.at(-1);
-    if (turn?.status === 'running') Object.assign(turn, update);
+    if (turn?.status === 'running') Object.assign(turn, update, { endedAt: event.created_at });
     else if (!turn || payload.transcript || turn.status === 'completed') {
-      turns.push({ transcript: payload.transcript ?? '', startedAt: event.created_at, ...update, rows: [] });
+      turns.push({ transcript: payload.transcript ?? '', startedAt: event.created_at, endedAt: event.created_at, ...update, rows: [] });
     }
   };
 
