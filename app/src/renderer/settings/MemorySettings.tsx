@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import type { AgentMemorySnapshot } from '../../shared/agent-context';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ConfirmButton, ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { SectionHeader, SettingsCard, SettingsPanel, SettingsPanelHeader } from './ui/SectionHeader';
 import { ToggleRow } from './ui/rows';
@@ -110,8 +110,7 @@ export function MemorySettings({ config, persistence, settingsIpc }: SettingsSec
             <Button
               type="button"
               size="sm"
-              variant="ghost"
-              className="text-muted-foreground hover:text-destructive"
+              variant="ghost-destructive"
               disabled={busy || !snapshot || (facts.length === 0 && !snapshot.error)}
               onClick={() => setConfirmClear(true)}
             >
@@ -221,17 +220,14 @@ function FactRow({
           <Button type="button" size="sm" variant="ghost" onClick={onDiscard}>Discard draft</Button>
         </>
       ) : null}
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="text-muted-foreground hover:text-destructive"
+      <ConfirmButton
         disabled={busy || conflict}
         aria-label={`Delete ${label.toLowerCase()}`}
-        onClick={onDelete}
+        confirm={{ title: 'Delete this fact?', description: 'The agent forgets it. This cannot be undone.', confirmLabel: 'Delete' }}
+        onConfirm={onDelete}
       >
         Delete
-      </Button>
+      </ConfirmButton>
     </form>
   );
 }

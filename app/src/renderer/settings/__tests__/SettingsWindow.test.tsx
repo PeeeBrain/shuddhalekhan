@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import type { SettingsIpc } from '../settings-ipc';
 import type {
@@ -384,7 +385,13 @@ describe('Settings navigation', () => {
     expect(await screen.findByText('In use')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Install update' }));
     await waitFor(() => expect(settingsIpc.installManagedLocalModel).toHaveBeenCalledWith({ model: 'parakeet', backend: 'cpu' }));
+    // Deleting downloaded model files asks first, and Cancel keeps them.
     fireEvent.click(await screen.findByRole('button', { name: 'Delete previous files' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(settingsIpc.deleteManagedLocalModel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete previous files' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(settingsIpc.deleteManagedLocalModel)
       .toHaveBeenCalledWith({ model: 'parakeet', backend: 'cpu', legacy: true }));
   });
@@ -507,7 +514,7 @@ describe('Settings navigation', () => {
     await act(async () => finishRead(canonical));
     expect(read).toHaveBeenCalledTimes(stage === 'reload' ? 2 : 1);
     expect(screen.getByRole('switch', { name: 'Enable Agent Mode' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(tabByLabel('Memory'));
+    fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
     fireEvent.click(await screen.findByRole('switch', { name: 'Enable memory' }));
     expect(save).toHaveBeenLastCalledWith('agent', { ...canonical.agent, memoryEnabled: true });
   });
@@ -549,6 +556,18 @@ describe('Settings navigation', () => {
 });
 
 describe('Settings section reachability', () => {
+  it('opens each agent capability from the Agent page and leads back to it', async () => {
+    renderSettings();
+    await waitForLoaded();
+    fireEvent.click(tabByLabel('Agent'));
+    fireEvent.click(screen.getByRole('button', { name: 'Computer Use' }));
+
+    expect(await screen.findByRole('heading', { name: 'Computer Use' })).toBeInTheDocument();
+    expect(tabByLabel('Agent')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    expect(screen.getByRole('switch', { name: 'Enable Agent Mode' })).toBeInTheDocument();
+  });
+
   for (const provider of ['sarvam', 'openai'] as const) {
     it(`refreshes ${provider} setup after saving and removing credentials without changing config`, async () => {
       const config = baseConfig();
@@ -578,7 +597,8 @@ describe('Settings section reachability', () => {
       fireEvent.change(screen.getByLabelText(provider === 'sarvam' ? 'Sarvam API key' : 'OpenAI API key'), { target: { value: 'test-secret' } });
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save key' })); });
       expect(await screen.findByText('Configured')).toBeInTheDocument();
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove key' })); });
+      fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
+      await act(async () => { fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' })); });
       expect(await screen.findByText('Credential required')).toBeInTheDocument();
       expect(settingsIpc.setConfig).not.toHaveBeenCalled();
     });

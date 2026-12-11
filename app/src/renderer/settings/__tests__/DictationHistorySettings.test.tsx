@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DictationHistorySettings } from '../DictationHistorySettings';
 import type { SettingsIpc } from '../settings-ipc';
 import type { SettingsSectionProps } from '../settings-section-props';
@@ -54,6 +54,7 @@ describe('DictationHistorySettings', () => {
     await screen.findByText('oldest dictation');
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete Dictation' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(holdStepBack).toBeDefined());
     // Newer now would pop past the page being stepped back to.
     expect(screen.getByRole('button', { name: 'Newer' })).toBeDisabled();
@@ -71,6 +72,7 @@ describe('DictationHistorySettings', () => {
     });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Dictation' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain('Could not delete this Dictation.');
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));

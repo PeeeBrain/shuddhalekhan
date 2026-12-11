@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { SectionHeader, SettingsCard, SettingsPanel, SettingsPanelHeader } from './ui/SectionHeader';
-import { ToggleRow, DraftTextRow, SelectRow, ReadOnlyRow, Tag, type TagTone } from './ui/rows';
+import { ToggleRow, DraftTextRow, SelectRow, ReadOnlyRow, StatusRow, Tag, type TagTone } from './ui/rows';
 import { CredentialControl } from './ui/CredentialControl';
 import { Disclosure } from './ui/Disclosure';
 import { looksLikeRawApiKey } from './settings-model';
@@ -134,7 +134,7 @@ interface TestRun extends Stamp {
   error?: string;
 }
 
-export function AgentSettings({ config, persistence, settingsIpc }: SettingsSectionProps) {
+export function AgentSettings({ config, persistence, settingsIpc, mcpStatuses, onNavigate }: SettingsSectionProps) {
   const { commit, fieldErrors, clearFieldError } = persistence;
   const agent = config.agent;
   const provider = normalizeAgentProvider(agent.provider);
@@ -290,6 +290,8 @@ export function AgentSettings({ config, persistence, settingsIpc }: SettingsSect
               onChange={toggleEnabled}
             />
         </SettingsCard>
+
+        <AgentCapabilities agent={agent} mcpStatuses={mcpStatuses} onNavigate={onNavigate} />
 
         <SettingsPanel>
           <SettingsPanelHeader
@@ -558,6 +560,61 @@ export function AgentSettings({ config, persistence, settingsIpc }: SettingsSect
         onCancel={() => setPendingDisable(false)}
       />
     </div>
+  );
+}
+
+/** Everything the agent can reach, one row each; the controls live on the page each row opens. */
+function AgentCapabilities({ agent, mcpStatuses, onNavigate }: {
+  agent: AppConfig['agent'];
+  mcpStatuses: SettingsSectionProps['mcpStatuses'];
+  onNavigate: SettingsSectionProps['onNavigate'];
+}) {
+  const enabledServers = agent.mcpServers.filter((server) => server.enabled);
+  const connected = enabledServers.filter((server) => mcpStatuses[server.id]?.status === 'connected').length;
+  const plugins = agent.plugins?.length ?? 0;
+  const onOff = (on: boolean | undefined) => ({ status: on ? 'On' : 'Off', tone: on ? 'success' as const : 'neutral' as const });
+  return (
+    <SettingsPanel>
+      <SettingsPanelHeader title="What the agent can use" />
+      <SettingsCard>
+        <StatusRow
+          label="MCP servers"
+          detail="Tools from local or remote Model Context Protocol servers"
+          status={!agent.mcpServers.length ? 'None' : enabledServers.length ? `${connected} of ${enabledServers.length} connected` : 'All off'}
+          tone={!enabledServers.length ? 'neutral' : connected === enabledServers.length ? 'success' : 'warning'}
+          onClick={() => onNavigate('mcp')}
+        />
+        <StatusRow
+          label="Computer Use"
+          detail="Reads text, fills fields, and clicks controls in your desktop apps"
+          {...onOff(agent.computerUse?.enabled)}
+          onClick={() => onNavigate('computer-use')}
+        />
+        <StatusRow
+          label="Browser Use"
+          detail="Reads and uses websites in its own Chrome, asking before each site"
+          {...onOff(agent.browserUse?.enabled)}
+          onClick={() => onNavigate('browser-use')}
+        />
+        <StatusRow
+          label="Plugins"
+          detail="App connections and skills you install"
+          status={plugins ? `${plugins} installed` : 'None'}
+          onClick={() => onNavigate('plugins')}
+        />
+        <StatusRow
+          label="Skills"
+          detail="Workflows the agent reads only when a command needs them"
+          onClick={() => onNavigate('skills')}
+        />
+        <StatusRow
+          label="Memory"
+          detail="Your preferences and facts, remembered between commands"
+          {...onOff(agent.memoryEnabled)}
+          onClick={() => onNavigate('memory')}
+        />
+      </SettingsCard>
+    </SettingsPanel>
   );
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FolderOpen, Search } from 'lucide-react';
 import type { PluginCatalog, PluginInstallResult } from '../../types/ipc';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ConfirmButton, ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { SectionHeader, SettingsCard } from './ui/SectionHeader';
 import { ipcErrorMessage } from './use-settings-persistence';
@@ -113,9 +113,8 @@ export function PluginsSettings({ config, settingsIpc, persistence, onNavigate }
                 <p className="break-words text-sm font-medium">{plugin.name}</p>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="ghost-destructive"
                   size="sm"
-                  className="text-muted-foreground hover:text-destructive"
                   disabled={busy !== null}
                   aria-label={`Remove ${plugin.name}`}
                   onClick={() => setRemoveTarget(plugin.name)}
@@ -193,17 +192,18 @@ export function PluginsSettings({ config, settingsIpc, persistence, onNavigate }
           {directories.map((repo) => (
             <div key={repo} className="flex items-center justify-between gap-4 py-3">
               <p className="break-words text-sm">{repo}</p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground hover:text-destructive"
+              <ConfirmButton
                 disabled={busy !== null}
                 aria-label={`Remove ${repo}`}
-                onClick={() => void persistence.commit('agent', { ...config.agent, pluginMarketplaces: directories.filter((item) => item !== repo) }, FIELD_ID_DIRECTORIES)}
+                confirm={{
+                  title: `Remove ${repo}?`,
+                  description: 'Plugins you installed from it stay installed. Add the repo again to browse its other plugins.',
+                  confirmLabel: 'Remove',
+                }}
+                onConfirm={() => void persistence.commit('agent', { ...config.agent, pluginMarketplaces: directories.filter((item) => item !== repo) }, FIELD_ID_DIRECTORIES)}
               >
                 Remove
-              </Button>
+              </ConfirmButton>
             </div>
           ))}
           <form

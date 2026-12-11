@@ -13,6 +13,7 @@ import {
 import { isValidHttpFieldName } from '@shuddhalekhan/shared/validation';
 import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ConfirmButton } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
@@ -826,8 +827,15 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
                   {formatMegabytes(cpu.legacy.installedBytes)} · {cpu.legacy.inUse ? 'In use until the update is installed' : 'No longer used'}
                 </p>
               </div>
-              <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={busy}
-                onClick={() => void runAction('cpu', 'delete-legacy')}>Delete previous files</Button>
+              <ConfirmButton disabled={busy}
+                confirm={{
+                  title: 'Delete the previous files?',
+                  description: cpu.legacy.inUse
+                    ? `Local Dictation uses these files until the update is installed, so it stops working until you install the update. Frees ${formatMegabytes(cpu.legacy.installedBytes)}.`
+                    : `These files are no longer used. Frees ${formatMegabytes(cpu.legacy.installedBytes)}.`,
+                  confirmLabel: 'Delete',
+                }}
+                onConfirm={() => void runAction('cpu', 'delete-legacy')}>Delete previous files</ConfirmButton>
             </div>
           ) : null}
           {gpu && showGpuFiles ? (
@@ -945,7 +953,13 @@ function ArtifactRow({ title, artifact, optional = false, installLabel, deleteLa
         {state.kind === 'error' ? <p className="text-xs text-destructive" role="alert">{state.message}</p> : null}
       </div>
       {state.kind === 'ready' ? (
-        <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={busy} onClick={onDelete}>{deleteLabel}</Button>
+        <ConfirmButton disabled={busy}
+          confirm={{
+            title: `${deleteLabel}?`,
+            description: `Frees ${formatMegabytes(artifact.installedBytes)}. Using ${optional ? 'the GPU' : 'this model'} again means downloading ${formatMegabytes(artifact.downloadBytes)} again.`,
+            confirmLabel: 'Delete',
+          }}
+          onConfirm={onDelete}>{deleteLabel}</ConfirmButton>
       ) : state.kind === 'downloading' || state.kind === 'installing' ? null : (
         <Button size="sm" variant={optional && state.kind !== 'error' ? 'secondary' : 'default'} disabled={busy} onClick={onInstall}>
           {state.kind === 'error'

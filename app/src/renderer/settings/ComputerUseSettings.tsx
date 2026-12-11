@@ -12,6 +12,7 @@ import {
   type HelperStatus,
 } from '../../shared/computer-use';
 import { Button } from '@/components/ui/button';
+import { ConfirmButton } from '@/components/ui/confirm-dialog';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
 import { SectionHeader, SettingsCard, SettingsPanel, SettingsPanelHeader } from './ui/SectionHeader';
@@ -216,6 +217,7 @@ export function ComputerUseSettings({ config, persistence, settingsIpc, onNaviga
         <EngineRow
           ref={targetOf('install')}
           title="Desktop helper"
+          removeWarning="Computer Use stops working until you install the helper again, which downloads it again."
           description={`Install once to let Agent Mode work with your desktop apps. ${HELPER_NOTE}`}
           status={status}
           busy={busy}
@@ -473,10 +475,12 @@ function TourSpotlight({ step, target }: { step: TourStep; target: HTMLElement }
 const formatMegabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
 /** A managed helper's install row: download progress, Install, Cancel, Retry and Remove. */
-export function EngineRow({ ref, title, description, status, busy, onInstall, onCancel, onRemove }: {
+export function EngineRow({ ref, title, description, removeWarning, status, busy, onInstall, onCancel, onRemove }: {
   ref?: Ref<HTMLDivElement>;
   title: string;
   description: string;
+  /** What removing loses, asked before the helper is deleted. */
+  removeWarning: string;
   status: HelperStatus | null;
   busy: boolean;
   onInstall: () => void;
@@ -506,7 +510,9 @@ export function EngineRow({ ref, title, description, status, busy, onInstall, on
         {status?.state === 'unsupported' ? <p className="text-xs text-muted-foreground" role="status">{status.reason}</p> : null}
       </div>
       {status?.state === 'installed' ? (
-        <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={busy} onClick={onRemove}>Remove</Button>
+        <ConfirmButton disabled={busy}
+          confirm={{ title: `Remove the ${title.toLowerCase()}?`, description: removeWarning, confirmLabel: 'Remove' }}
+          onConfirm={onRemove}>Remove</ConfirmButton>
       ) : status?.state === 'installing' ? (
         <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
       ) : status?.state === 'absent' || status?.state === 'failed' ? (

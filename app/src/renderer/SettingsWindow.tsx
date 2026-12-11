@@ -8,15 +8,15 @@ import type {
   VersionReleaseNotes,
 } from '../types/ipc';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { ArrowLeft, ChevronDown, Search } from 'lucide-react';
+import { Kbd, KbdGroup } from '@/components/ui/kbd';
+import { ArrowLeft, ChevronLeft, Search } from 'lucide-react';
 import { createSettingsIpc } from './settings/settings-ipc';
 import {
   DEFAULT_SETTINGS_SECTION,
-  isFoldedSection,
-  visibleNavGroups,
-  type SettingsNavGroupId,
+  SETTINGS_NAV_SECTIONS,
+  SIDEBAR_SECTIONS,
+  sidebarSectionFor,
   type SettingsSectionId,
-  type SettingsNavSection,
 } from './settings/settings-nav';
 import { isListboxNavKey, getNextListboxIndex } from './settings/audit-history-nav';
 import { useSettingsPersistence } from './settings/use-settings-persistence';
@@ -52,8 +52,6 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
     Record<string, McpServerRuntimeStatus>
   >({});
   const [paletteOpen, setPaletteOpen] = useState(false);
-  /** The user unfolding the Agent group while Agent Mode is off. */
-  const [agentFoldOpen, setAgentFoldOpen] = useState(false);
   /** Run History opens on; null shows the newest. */
   const [historyRunId, setHistoryRunId] = useState<string | null>(null);
   const tabRefs = useRef<TabRefs>({});
@@ -162,16 +160,13 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
     );
   }
 
-  // The Agent group is open while Agent Mode is on or its page is showing, so a deep link never lands in a folded section.
-  const agentLocked = config.agent.enabled || isFoldedSection(activeSection);
-  const agentExpanded = agentLocked || agentFoldOpen;
-  const navGroups = visibleNavGroups({ agentExpanded });
-  const navSections = navGroups.flatMap<SettingsNavSection>((group) => group.sections);
+  const sidebarSection = sidebarSectionFor(activeSection);
 
   const selectSection = (id: SettingsSectionId) => {
     setActiveSection(id);
     setHistoryRunId(null);
-    tabRefs.current[id]?.focus();
+    // Pages without a sidebar entry focus the entry that stays highlighted, so focus never drops to the page body.
+    tabRefs.current[sidebarSectionFor(id)]?.focus();
   };
 
   const openRun = (agentRunId: string) => {
@@ -182,9 +177,9 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (!isListboxNavKey(event.key)) return;
     event.preventDefault();
-    const currentIndex = navSections.findIndex((section) => section.id === activeSection);
-    const nextIndex = getNextListboxIndex(currentIndex, event.key, navSections.length);
-    const next = navSections[nextIndex];
+    const currentIndex = SIDEBAR_SECTIONS.findIndex((section) => section.id === sidebarSection);
+    const nextIndex = getNextListboxIndex(currentIndex, event.key, SIDEBAR_SECTIONS.length);
+    const next = SIDEBAR_SECTIONS[nextIndex];
     if (next) selectSection(next.id);
   };
 
@@ -202,8 +197,21 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
     onUpdateStatusChange: setUpdateStatus,
   };
 
-  const active = navSections.find((section) => section.id === activeSection)!;
+  const active = SETTINGS_NAV_SECTIONS.find((section) => section.id === activeSection)!;
   const Section = active.component;
+  // Agent detail pages lead back to Agent; the two histories switch between each other.
+  const pageNav = 'parent' in active && active.parent === 'agent' ? (
+    <button
+      type="button"
+      onClick={() => selectSection('agent')}
+      className="-ml-1.5 mb-3 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <ChevronLeft className="size-4" aria-hidden="true" />
+      Agent
+    </button>
+  ) : sidebarSection === 'dictation-history' ? (
+    <HistorySwitch active={activeSection} onSelect={selectSection} />
+  ) : null;
 
   return (
     <main className="settings-root relative flex h-full overflow-hidden bg-background text-foreground">
@@ -227,7 +235,7 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
           >
             <Search className="size-4 shrink-0" aria-hidden="true" />
             <span className="flex-1 text-left">Search</span>
-            <kbd className="text-[10px] font-normal text-muted-foreground">Ctrl K</kbd>
+            <KbdGroup><Kbd>Ctrl</Kbd><Kbd>K</Kbd></KbdGroup>
           </button>
           {showAdvancedDuringOnboarding && config.onboarding.status === 'pending' && config.transcription.activeProvider === 'managed-local' ? (
             <button type="button" onClick={() => setShowAdvancedDuringOnboarding(false)} className="settings-nav-item -mt-3 mb-5">
@@ -236,20 +244,38 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
             </button>
           ) : null}
 
-          <nav className="flex flex-1 flex-col gap-5" aria-label="Settings navigation">
-            {navGroups.map((group) => (
-              <NavGroup
-                key={group.id}
-                group={group}
-                activeSection={activeSection}
-                tabRefs={tabRefs}
-                fold={group.id === 'agent' && !agentLocked
-                  ? { open: agentExpanded, onToggle: () => setAgentFoldOpen((open) => !open) }
-                  : undefined}
-                onSelect={selectSection}
-                onKeyDown={handleTabKeyDown}
-              />
-            ))}
+          <nav
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label="Settings"
+            className="flex flex-1 flex-col gap-0.5"
+          >
+            {SIDEBAR_SECTIONS.map((section) => {
+              const isActive = sidebarSection === section.id;
+              const Icon = section.icon;
+              return (
+                <button
+                  key={section.id}
+                  ref={(el) => {
+                    tabRefs.current[section.id] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`tab-${section.id}`}
+                  aria-selected={isActive}
+                  aria-controls={`panel-${section.id}`}
+                  tabIndex={isActive ? 0 : -1}
+                  data-active={isActive}
+                  // About sits at the bottom, away from the everyday pages.
+                  className={`settings-nav-item ${section.id === 'about' ? 'mt-auto' : ''}`}
+                  onClick={() => selectSection(section.id)}
+                  onKeyDown={handleTabKeyDown}
+                >
+                  <Icon className={`size-4 shrink-0 ${isActive ? 'text-primary' : ''}`} aria-hidden="true" />
+                  {'navLabel' in section ? section.navLabel : section.label}
+                </button>
+              );
+            })}
           </nav>
         </div>
       </aside>
@@ -259,13 +285,14 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
         <div
           key={activeSection}
           role="tabpanel"
-          id={`panel-${activeSection}`}
-          aria-labelledby={`tab-${activeSection}`}
+          id={`panel-${sidebarSection}`}
+          aria-labelledby={`tab-${sidebarSection}`}
           tabIndex={0}
           className="content-enter flex min-h-0 flex-1 flex-col overflow-hidden focus:outline-none"
         >
           {activeSection === 'history' ? (
             <div className="flex min-h-0 flex-1 flex-col">
+              <div className="shrink-0 px-10 pt-9">{pageNav}</div>
               <SectionFrame
                 sectionId="history"
                 title="Agent History"
@@ -278,6 +305,7 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
           ) : (
             <ScrollArea className="h-full min-h-0 flex-1">
               <div className="mx-auto w-full max-w-3xl px-10 py-9">
+                {pageNav}
                 <Section {...sectionProps} />
               </div>
             </ScrollArea>
@@ -297,20 +325,6 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
   );
 }
 
-interface NavGroupProps {
-  group: {
-    id: SettingsNavGroupId;
-    label: string;
-    sections: readonly SettingsNavSection[];
-  };
-  activeSection: SettingsSectionId;
-  tabRefs: React.MutableRefObject<TabRefs>;
-  /** Present when the group's heading can fold its detail pages away. */
-  fold?: { open: boolean; onToggle: () => void };
-  onSelect: (id: SettingsSectionId) => void;
-  onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
-}
-
 /** Full-width drag strip above a single-column screen (loading, onboarding). */
 function TitleBarFrame({ children }: { children: React.ReactNode }) {
   return (
@@ -321,74 +335,28 @@ function TitleBarFrame({ children }: { children: React.ReactNode }) {
   );
 }
 
-function NavGroup({
-  group,
-  activeSection,
-  tabRefs,
-  fold,
-  onSelect,
-  onKeyDown,
-}: NavGroupProps) {
+/** Dictation | Agent switch shown above both history pages. */
+function HistorySwitch({ active, onSelect }: {
+  active: SettingsSectionId;
+  onSelect: (id: SettingsSectionId) => void;
+}) {
+  const options = [
+    { id: 'dictation-history', label: 'Dictation' },
+    { id: 'history', label: 'Agent' },
+  ] as const;
   return (
-    <div className={group.id === 'system' ? 'mt-auto' : undefined}>
-      {fold ? (
+    <div role="group" aria-label="History" className="mb-5 inline-flex rounded-lg bg-muted/40 p-0.5">
+      {options.map((option) => (
         <button
+          key={option.id}
           type="button"
-          id={`settings-group-${group.id}`}
-          aria-expanded={fold.open}
-          aria-controls={`settings-group-tabs-${group.id}`}
-          onClick={fold.onToggle}
-          className="mb-1 flex w-full items-center justify-between px-2.5 text-[11px] font-medium text-muted-foreground/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-pressed={active === option.id}
+          onClick={() => onSelect(option.id)}
+          className="h-7 rounded-md px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
         >
-          {group.label}
-          <ChevronDown
-            aria-hidden="true"
-            className={`size-3 shrink-0 transition-transform ${fold.open ? 'rotate-180' : ''}`}
-          />
+          {option.label}
         </button>
-      ) : (
-        <p
-          id={`settings-group-${group.id}`}
-          className="mb-1 px-2.5 text-[11px] font-medium text-muted-foreground/70"
-        >
-          {group.label}
-        </p>
-      )}
-      <div
-        id={`settings-group-tabs-${group.id}`}
-        role="tablist"
-        aria-orientation="vertical"
-        aria-label={group.label}
-        className="flex flex-col gap-0.5"
-      >
-        {group.sections.map((section) => {
-          const isActive = activeSection === section.id;
-          const Icon = section.icon;
-          return (
-            <button
-              key={section.id}
-              ref={(el) => {
-                tabRefs.current[section.id] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`tab-${section.id}`}
-              aria-selected={isActive}
-              aria-controls={`panel-${section.id}`}
-              tabIndex={isActive ? 0 : -1}
-              data-active={isActive}
-              className={`settings-nav-item ${
-                isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
-              }`}
-              onClick={() => onSelect(section.id)}
-              onKeyDown={onKeyDown}
-            >
-              <Icon className={`size-4 shrink-0 ${isActive ? 'text-primary' : ''}`} aria-hidden="true" />
-              {section.label}
-            </button>
-          );
-        })}
-      </div>
+      ))}
     </div>
   );
 }

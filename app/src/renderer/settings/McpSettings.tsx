@@ -402,9 +402,8 @@ function ConfiguredMcpServer({
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant="ghost-destructive"
             size="sm"
-            className="text-muted-foreground hover:text-destructive"
             onClick={onRemove}
           >
             Remove

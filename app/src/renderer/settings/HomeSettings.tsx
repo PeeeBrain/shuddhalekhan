@@ -4,8 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import type { AuditRunSummary, TranscriptionReadiness } from '../../types/ipc';
 import { activeTrigger, useDesktopStatus } from './use-desktop-status';
 import type { SettingsSectionProps } from './settings-section-props';
-import type { SettingsSectionId } from './settings-nav';
-import { Keycaps, Tag, type TagTone } from './ui/rows';
+import { Keycaps, StatusRow, Tag, type TagTone } from './ui/rows';
 import { transcriptionProviderLabel } from './settings-model';
 import { SectionHeader, SettingsCard, SettingsPanel, SettingsPanelHeader } from './ui/SectionHeader';
 
@@ -61,7 +60,7 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
         description={(
           <>
             {dictation.kind === 'active' ? (
-              <>Press <InlineKeys binding={dictation.text} /> to dictate</>
+              <>Press <Keycaps value={dictation.text} /> to dictate</>
             ) : dictation.kind === 'checking' ? (
               <>Checking your shortcuts</>
             ) : (
@@ -70,7 +69,7 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
               </LinkButton>
             )}
             {config.agent.enabled && agent.kind === 'active' ? (
-              <> or <InlineKeys binding={agent.text} /> to ask the agent</>
+              <> or <Keycaps value={agent.text} /> to ask the agent</>
             ) : null}
             .
           </>
@@ -90,8 +89,7 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
             status={!readiness ? 'Checking'
               : readiness.state === 'ready' && !LIVE_CHECKED.has(config.transcription.activeProvider) ? 'Configured'
               : READINESS_LABEL[readiness.state]}
-            section="transcription"
-            onNavigate={onNavigate}
+            onClick={() => onNavigate('transcription')}
           />
           {/* Separate from the speech engine: a ready transcriber can still be unable to type into apps. */}
           <StatusRow
@@ -100,24 +98,21 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
             tone={delivery ? (delivery.available ? 'success' : 'warning') : 'neutral'}
             status={delivery ? (!delivery.available ? 'Unavailable'
               : desktopStatus?.waylandInsertion?.state === 'ready' ? 'Best effort' : 'Automatic') : 'Checking'}
-            section="transcription"
-            onNavigate={onNavigate}
+            onClick={() => onNavigate('transcription')}
           />
           <StatusRow
             label="Microphone"
             detail=""
             tone="success"
             status={hasChosenMic ? 'Chosen device' : 'System default'}
-            section="shortcuts"
-            onNavigate={onNavigate}
+            onClick={() => onNavigate('shortcuts')}
           />
           <StatusRow
             label="Agent Mode"
             detail={config.agent.enabled ? config.agent.provider.model || 'No model set' : 'Voice commands to an agent with your tools'}
             tone={config.agent.enabled ? 'success' : 'neutral'}
             status={config.agent.enabled ? 'On' : 'Off'}
-            section="agent"
-            onNavigate={onNavigate}
+            onClick={() => onNavigate('agent')}
           />
           {config.agent.enabled ? (
             <StatusRow
@@ -125,8 +120,7 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
               detail={!servers.length ? 'Add one in MCP Servers' : enabledServers.map((server) => server.displayName).join(', ')}
               tone={enabledServers.length === 0 ? 'neutral' : connected === enabledServers.length ? 'success' : 'warning'}
               status={!servers.length ? 'None' : enabledServers.length ? `${connected} of ${enabledServers.length} connected` : 'All off'}
-              section="mcp"
-              onNavigate={onNavigate}
+              onClick={() => onNavigate('mcp')}
             />
           ) : null}
         </SettingsCard>
@@ -165,43 +159,10 @@ export function HomeSettings({ config, mcpStatuses, settingsIpc, onNavigate, onO
   );
 }
 
-/** Small inline keycaps that sit in a sentence instead of headlining the page. */
-function InlineKeys({ binding }: { binding: string }) {
-  return (
-    <span className="inline-flex align-middle [&_kbd]:min-h-5 [&_kbd]:px-1.5 [&_kbd]:py-0 [&_kbd]:shadow-none">
-      <Keycaps value={binding} />
-    </span>
-  );
-}
-
 function LinkButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" onClick={onClick} className="text-foreground underline underline-offset-4">
       {children}
-    </button>
-  );
-}
-
-function StatusRow({ label, detail, tone, status, section, onNavigate }: {
-  label: string;
-  detail: string;
-  tone: TagTone;
-  status: string;
-  section: SettingsSectionId;
-  onNavigate: (section: SettingsSectionId) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onNavigate(section)}
-      className="group flex w-full items-center gap-4 border-b border-border/50 py-3 text-left last:border-b-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{label}</p>
-        {detail ? <p className="truncate text-xs text-muted-foreground">{detail}</p> : null}
-      </div>
-      <Tag tone={tone}>{status}</Tag>
-      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground transition-opacity group-hover:text-foreground" />
     </button>
   );
 }

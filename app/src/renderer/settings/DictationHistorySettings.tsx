@@ -9,7 +9,7 @@ import {
   type DictationHistoryRow,
 } from '../../types/ipc';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ConfirmButton, ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { SectionHeader, SettingsCard, SettingsPanel, SettingsPanelHeader } from './ui/SectionHeader';
@@ -102,7 +102,7 @@ export function DictationHistorySettings({ config, persistence, settingsIpc }: S
   return (
     <div className="space-y-8">
       <SectionHeader
-        title="History"
+        title="Dictation History"
         description="Your recent Dictations, kept as text on this computer. Audio and Agent Mode commands are never saved here."
       />
 
@@ -139,8 +139,7 @@ export function DictationHistorySettings({ config, persistence, settingsIpc }: S
               <Button
                 type="button"
                 size="sm"
-                variant="ghost"
-                className="text-muted-foreground hover:text-destructive"
+                variant="ghost-destructive"
                 disabled={!page || (rows.length === 0 && !query && cursors.length === 1)}
                 onClick={() => setConfirmClear(true)}
               >
@@ -267,10 +266,13 @@ function HistoryRow({ row, entry, copied, onToggle, onCopy, onDelete }: {
         <Button type="button" variant="ghost" size="icon-sm" aria-label="Copy Dictation" title="Copy" onClick={onCopy}>
           {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
         </Button>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Delete Dictation" title="Delete"
-          className="text-muted-foreground hover:text-destructive" onClick={onDelete}>
+        <ConfirmButton size="icon-sm" aria-label="Delete Dictation" title="Delete"
+          // Quiet on every row until pointed at; the variant turns it red on hover and focus.
+          className="text-muted-foreground"
+          confirm={{ title: 'Delete this Dictation?', description: 'It is removed from History. This cannot be undone.', confirmLabel: 'Delete' }}
+          onConfirm={onDelete}>
           <Trash2 className="size-3.5" />
-        </Button>
+        </ConfirmButton>
       </div>
     </li>
   );

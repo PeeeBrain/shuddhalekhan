@@ -31,63 +31,45 @@ function McpPage(props: SettingsPageProps) {
   });
 }
 
-export const SETTINGS_NAV_GROUPS = [
-  {
-    id: 'general',
-    label: 'Dictation',
-    sections: [
-      { id: 'home', label: 'Home', icon: House, component: HomeSettings },
-      { id: 'transcription', label: 'Transcription', icon: FileText, component: TranscriptionSettings },
-      { id: 'shortcuts', label: 'Shortcuts & Mic', icon: Keyboard, component: ShortcutsSettings },
-      { id: 'dictation-history', label: 'History', icon: ScrollText, component: DictationHistorySettings },
-    ],
-  },
-  {
-    id: 'agent',
-    label: 'Agent Mode',
-    sections: [
-      { id: 'agent', label: 'Agent', icon: Bot, component: AgentSettings },
-      // Folded while Agent Mode is off; they stay configurable, and nothing about them is deleted.
-      { id: 'mcp', label: 'MCP Servers', icon: Plug, component: McpPage, folded: true },
-      { id: 'computer-use', label: 'Computer Use', icon: MousePointerClick, component: ComputerUseSettings, folded: true },
-      { id: 'browser-use', label: 'Browser Use', icon: Globe, component: BrowserUseSettings, folded: true },
-      { id: 'plugins', label: 'Plugins', icon: Puzzle, component: PluginsSettings, folded: true },
-      { id: 'skills', label: 'Skills', icon: BookOpen, component: SkillsSettings, folded: true },
-      { id: 'memory', label: 'Memory', icon: Brain, component: MemorySettings, folded: true },
-      { id: 'history', label: 'Agent History', icon: History, component: AuditHistorySettings, folded: true },
-    ],
-  },
-  {
-    id: 'system',
-    label: 'System',
-    sections: [{ id: 'about', label: 'About', icon: Info, component: AboutSettings }],
-  },
+/**
+ * Every settings page. Pages with a `parent` are reached from that page rather than the sidebar,
+ * which highlights the parent while they show. `navLabel` overrides `label` in the sidebar only.
+ */
+export const SETTINGS_NAV_SECTIONS = [
+  { id: 'home', label: 'Home', icon: House, component: HomeSettings },
+  { id: 'transcription', label: 'Transcription', icon: FileText, component: TranscriptionSettings },
+  { id: 'shortcuts', label: 'Shortcuts & Mic', icon: Keyboard, component: ShortcutsSettings },
+  { id: 'agent', label: 'Agent', icon: Bot, component: AgentSettings },
+  { id: 'mcp', label: 'MCP Servers', icon: Plug, component: McpPage, parent: 'agent' },
+  { id: 'computer-use', label: 'Computer Use', icon: MousePointerClick, component: ComputerUseSettings, parent: 'agent' },
+  { id: 'browser-use', label: 'Browser Use', icon: Globe, component: BrowserUseSettings, parent: 'agent' },
+  { id: 'plugins', label: 'Plugins', icon: Puzzle, component: PluginsSettings, parent: 'agent' },
+  { id: 'skills', label: 'Skills', icon: BookOpen, component: SkillsSettings, parent: 'agent' },
+  { id: 'memory', label: 'Memory', icon: Brain, component: MemorySettings, parent: 'agent' },
+  { id: 'dictation-history', label: 'Dictation History', navLabel: 'History', icon: ScrollText, component: DictationHistorySettings },
+  { id: 'history', label: 'Agent History', icon: History, component: AuditHistorySettings, parent: 'dictation-history' },
+  { id: 'about', label: 'About', icon: Info, component: AboutSettings },
 ] as const satisfies ReadonlyArray<{
   id: string;
   label: string;
-  sections: ReadonlyArray<{ id: string; label: string; icon: typeof House; component: ComponentType<SettingsPageProps>; folded?: true }>;
+  navLabel?: string;
+  icon: typeof House;
+  component: ComponentType<SettingsPageProps>;
+  parent?: string;
 }>;
 
-export type SettingsNavGroupId = typeof SETTINGS_NAV_GROUPS[number]['id'];
-export type SettingsNavSection = typeof SETTINGS_NAV_GROUPS[number]['sections'][number];
+export type SettingsNavSection = typeof SETTINGS_NAV_SECTIONS[number];
 export type SettingsSectionId = SettingsNavSection['id'];
 
 export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = 'home';
 
-export const SETTINGS_NAV_SECTIONS: readonly SettingsNavSection[] =
-  SETTINGS_NAV_GROUPS.flatMap<SettingsNavSection>((group) => group.sections);
+/** The sidebar entries, in order. */
+export const SIDEBAR_SECTIONS = SETTINGS_NAV_SECTIONS.filter((section) => !('parent' in section));
 
-/** Whether the section sits folded under the Agent entry until the Agent group is expanded. */
-export function isFoldedSection(id: SettingsSectionId): boolean {
-  return SETTINGS_NAV_SECTIONS.some((section) => section.id === id && 'folded' in section);
-}
-
-/** The groups the sidebar lists; a collapsed Agent group keeps just its Agent entry. */
-export function visibleNavGroups({ agentExpanded }: { agentExpanded: boolean }) {
-  return SETTINGS_NAV_GROUPS.map((group) => ({
-    ...group,
-    sections: group.sections.filter((section) => agentExpanded || !('folded' in section)),
-  }));
+/** The sidebar entry that stays highlighted while `id` shows. */
+export function sidebarSectionFor(id: SettingsSectionId): SettingsSectionId {
+  const section = SETTINGS_NAV_SECTIONS.find((candidate) => candidate.id === id);
+  return section && 'parent' in section ? section.parent : id;
 }
 
 /** Command palette entries: settings sections and agent runs. */

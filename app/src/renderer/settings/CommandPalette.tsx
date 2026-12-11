@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, History, Search } from 'lucide-react';
+import { Kbd } from '@/components/ui/kbd';
 import type { AuditRunSummary } from '../../types/ipc';
 import type { SettingsIpc } from './settings-ipc';
 import {
@@ -101,7 +102,7 @@ export function CommandPalette({ settingsIpc, onClose, onNavigate, onOpenRun }: 
             aria-activedescendant={items[current] ? `palette-${items[current].kind}-${items[current].id}` : undefined}
             className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
-          <kbd className="text-[10px] text-muted-foreground">Esc</kbd>
+          <Kbd>Esc</Kbd>
         </div>
         <div ref={listRef} id="command-palette-list" role="listbox" className="max-h-80 overflow-y-auto p-1.5">
           {items.length === 0 ? (

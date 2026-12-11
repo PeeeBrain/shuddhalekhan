@@ -67,7 +67,7 @@ Pages are addressed by route: `settings` (the Settings window) and `runtime` (th
 | `bun $S config agent.enabled` | Prints a value from the config file in use. With no path, it prints the file path. |
 | `bun $S sidecar` | Prints how many Agent Mode sidecar processes are running (`bun …/app/src/agent/index.ts`). |
 
-Sidebar sections are buttons named `Home`, `Transcription`, `Shortcuts & Mic`, `History` (Dictation history), `Agent`, `MCP Servers`, `Computer Use`, `Plugins`, `Skills`, `Memory`, `Agent History`, `About`. While Agent Mode is off, everything after `Agent` is folded away: `click settings "Agent Mode"` on the group heading (`aria-expanded`) unfolds it. A fresh config hides them behind onboarding until you `click settings "Configure an advanced provider"`.
+Sidebar sections are tabs named `Home`, `Transcription`, `Shortcuts & Mic`, `Agent`, `History`, `About`. The Agent page lists `MCP servers`, `Computer Use`, `Browser Use`, `Plugins`, `Skills` and `Memory` as rows; click one by that name to open its page, and `Agent` on the page leads back. `History` opens Dictation history; the `Agent` switch above it opens Agent History. A fresh config hides them behind onboarding until you `click settings "Configure an advanced provider"`.
 
 To find handles on a new screen, list the controls:
 

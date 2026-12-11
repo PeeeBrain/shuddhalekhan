@@ -1,6 +1,7 @@
 import { parseGoogleServiceAccount } from '../../../shared/google-service-account';
 import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ConfirmButton } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { CredentialKind, CredentialStatus } from '../../../types/ipc';
@@ -100,9 +101,16 @@ export function CredentialControl({ credential, label, settingsIpc, documentImpo
           {isSaved ? (documentImport ? 'Replace document' : 'Replace key') : (documentImport ? 'Import document' : 'Save key')}
         </Button>
         {isSaved ? (
-          <Button type="button" size="sm" variant="outline" onClick={() => void remove()}>
+          <ConfirmButton
+            confirm={{
+              title: documentImport ? 'Remove the saved document?' : 'Remove the saved key?',
+              description: `${label} is deleted from this device's credential vault. Anything that uses it stops working until you save it again.`,
+              confirmLabel: 'Remove',
+            }}
+            onConfirm={() => void remove()}
+          >
             {documentImport ? 'Remove document' : 'Remove key'}
-          </Button>
+          </ConfirmButton>
         ) : null}
         {isSaved ? <span className="text-xs text-muted-foreground">Saved securely</span> : null}
       </div>
