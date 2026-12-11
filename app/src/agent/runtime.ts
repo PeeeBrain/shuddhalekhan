@@ -40,6 +40,8 @@ export interface ToolApprovalRequest {
   arguments: unknown;
   /** Browser Use: the site the user is asked to allow. */
   site?: string;
+  /** The SDK's id for the call, so History can show that call as approved or denied. */
+  toolCallId?: string;
 }
 
 function normalizeFinalResponse(

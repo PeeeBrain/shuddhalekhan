@@ -157,7 +157,7 @@ export async function runAgentLoop({ client, instructions, messages: initialMess
   onStatus(status: string): void;
   /** The run's steps so far, the last one live. The array keeps changing: read it before returning. */
   onSteps?(steps: AgentStep[]): void;
-  requestToolApproval(request: { modelToolName: string; arguments: unknown }): Promise<ToolApprovalDecision>;
+  requestToolApproval(request: { modelToolName: string; arguments: unknown; toolCallId: string }): Promise<ToolApprovalDecision>;
   onStepEnd?(step: { toolCalls: Array<{ toolName: string }>; warnings?: unknown[]; usage: LanguageModelUsage }): void;
   onAudit?(eventType: string, payload?: Record<string, unknown>): void;
 }): Promise<AgentLoopResult> {
@@ -197,7 +197,8 @@ export async function runAgentLoop({ client, instructions, messages: initialMess
       onStepEnd: step => {
         onStepEnd?.(step);
         if (step.toolCalls.length > 0) {
-          onAudit?.('tool_requests', { toolCalls: step.toolCalls });
+          // What the model said before calling them is the readable path History shows.
+          onAudit?.('tool_requests', { toolCalls: step.toolCalls, ...step.text.trim() ? { text: step.text } : {} });
           onStatus(`Using ${step.toolCalls.map(call => humanizeName(parseModelToolName(String(call.toolName)).toolName)).join(', ')}`);
         } else {
           onStatus('Thinking...');
@@ -222,7 +223,7 @@ export async function runAgentLoop({ client, instructions, messages: initialMess
     const approvalResponses = [];
     // One at a time: each request is its own decision on screen.
     for (const request of consumed.approvalRequests) {
-      const decision = await requestToolApproval({ modelToolName: request.toolCall.toolName, arguments: request.toolCall.input });
+      const decision = await requestToolApproval({ modelToolName: request.toolCall.toolName, arguments: request.toolCall.input, toolCallId: request.toolCall.toolCallId });
       approvalResponses.push({
         type: 'tool-approval-response' as const, approvalId: request.approvalId, approved: decision.approved,
         reason: decision.approved ? 'User approved tool execution.' : decision.message.trim() || 'User denied tool execution.',

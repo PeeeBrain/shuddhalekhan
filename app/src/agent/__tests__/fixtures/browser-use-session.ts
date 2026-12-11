@@ -24,9 +24,12 @@ function until(predicate: () => boolean): Promise<void> {
   });
 }
 const runs: Array<{ tools: Record<string, Tool>; callbacks: AgentRuntimeCallbacks; resolve: (messages: ModelMessage[] | null) => void }> = [];
+const audits: Array<{ eventType: string; payload?: Record<string, unknown> }> = [];
 mock.module('../../audit', () => ({ AgentAuditStore: class {
   record() {}
-  forExecution() { return { usedComputerUse: false, markComputerUseExecuted() {}, record() {} }; }
+  forExecution() {
+    return { usedComputerUse: false, markComputerUseExecuted() {}, record(eventType: string, payload?: Record<string, unknown>) { audits.push({ eventType, payload }); } };
+  }
   close() {}
 } }));
 /** Held open to keep a command waiting on its MCP servers; counts the commands that reached that wait. */
@@ -113,6 +116,9 @@ try {
   const denied = await first.call('browser_open', { url: 'https://example.org/' }, 'denied');
   assert.equal(denied.site, 'example.org');
   assert.match(denied.result, /^SITE_NOT_ALLOWED:/);
+  const decision = [...audits].reverse().find(audit => audit.eventType === 'approval_decision')?.payload;
+  assert.equal(decision?.toolCallId, 'call', 'History can show which call the user denied the site for');
+  assert.equal(decision?.answered, true);
   assert.equal((await first.call('browser_open', { url: 'https://example.org/' }, 'denied')).site, 'example.org', 'a declined site asks again rather than being remembered');
   assert.match((await first.call('browser_click', { ref: 'e1' })).result, /Clicked @e1/, 'a ref copied as the page read prints it still names the element');
   const closedTab = await first.call('browser_click', { ref: 'e8' });
@@ -155,11 +161,15 @@ try {
   const other = slow.callbacks.requestToolApproval({ serverId: 'files', toolName: 'write', modelToolName: 'files__write', arguments: {} });
   await until(() => events.slice(cursor).some(event => event.type === 'approval:requested'));
   const gaveUp = new AbortController();
+  const decisionsBefore = audits.filter(audit => audit.eventType === 'approval_decision').length;
   const queued = Promise.resolve(slow.tools['native-browser__browser_open']!.execute!({ url: 'https://example.net/' },
     { toolCallId: 'call', messages: [], abortSignal: gaveUp.signal, context: {} })).then(String);
   await new Promise(resolve => setImmediate(resolve)); // flushes the call into the approval queue (its helper is already up)
   gaveUp.abort();
   assert.match(await queued, /^SITE_NOT_ALLOWED:/, 'it ends without waiting for the card ahead of it');
+  const gaveUpDecisions = audits.filter(audit => audit.eventType === 'approval_decision').slice(decisionsBefore).map(audit => audit.payload);
+  assert.deepEqual(gaveUpDecisions.map(decision => [decision?.toolCallId, decision?.approved, decision?.answered]), [['call', false, undefined]],
+    'History reads a call that never asked as unanswered, not denied');
   const shown = events.slice(cursor).find(event => event.type === 'approval:requested');
   assert.ok(shown?.type === 'approval:requested');
   send({ type: 'approval:decision', agentRunId: shown.agentRunId, approvalId: shown.approvalId, decision: 'denied' });

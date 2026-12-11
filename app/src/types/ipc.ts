@@ -802,9 +802,37 @@ export interface AuditRunSummary {
   tools: string[];
 }
 
+/** One tool call as History shows it. No `state` means nothing recorded how it ended (still running, or an older version). */
+export interface AuditToolCall {
+  label: string;
+  /** What it acted on: the site, or the search, address or name it was given. */
+  detail?: string;
+  state?: 'done' | 'failed' | 'denied';
+  /** True when the user approved it. */
+  approved?: boolean;
+  error?: string;
+  durationMs?: number;
+}
+
+/** One model step: what the model said, then the tools it called. */
+export interface AuditStep {
+  text?: string;
+  calls: AuditToolCall[];
+}
+
+export interface AuditTurnTrace extends AuditTurn {
+  steps: AuditStep[];
+  /** Tools and sites the user approved; a denied call shows on its own row. */
+  approvals: number;
+  /** Until the turn ended; missing while it runs. */
+  durationMs?: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export interface AuditRunDetail {
   /** Oldest first: the command, then each reply. */
-  turns: AuditTurn[];
+  turns: AuditTurnTrace[];
   events: AuditEventDetail[];
 }
 

@@ -178,7 +178,7 @@ function parseJson(text: string): unknown {
   }
 }
 
-type ComputerUseAudit = { toolName: ComputerUseToolName; durationMs: number; resultBytes: number }
+type ComputerUseAudit = { toolName: ComputerUseToolName; toolCallId: string; durationMs: number; resultBytes: number }
   & ({ ok: true } | { ok: false; errorCode: string });
 
 /** System prompt section for runs that offer the desktop tools. */
@@ -197,7 +197,7 @@ export function createComputerUseRun(options: {
   executable: string;
   signal: AbortSignal;
   getConfig: () => ComputerUseConfig | undefined;
-  onToolStarted: (name: ComputerUseToolName) => void;
+  onToolStarted: (name: ComputerUseToolName, toolCallId: string) => void;
   onToolFinished: (event: ComputerUseAudit) => void;
 }) {
   const { executable, signal, getConfig, onToolStarted, onToolFinished } = options;
@@ -250,7 +250,7 @@ export function createComputerUseRun(options: {
     return client;
   }
 
-  async function execute(name: ComputerUseToolName, input: unknown, callSignal?: AbortSignal) {
+  async function execute(name: ComputerUseToolName, input: unknown, toolCallId: string, callSignal?: AbortSignal) {
     const startedAt = Date.now();
     let resultBytes = 0;
     let errorCode: string | undefined;
@@ -258,7 +258,7 @@ export function createComputerUseRun(options: {
       errorCode = code;
       return `${code}: ${message}`;
     };
-    onToolStarted(name);
+    onToolStarted(name, toolCallId);
     const deadline = AbortSignal.timeout(35_000);
     const toolSignal = AbortSignal.any(callSignal ? [signal, callSignal, deadline] : [signal, deadline]);
     toolSignal.addEventListener('abort', onAbort, { once: true });
@@ -341,7 +341,7 @@ export function createComputerUseRun(options: {
       return fail('COMPUTER_USE_FAILED', 'The Computer Use call failed or was cancelled. Start a new Agent command to try again.');
     } finally {
       toolSignal.removeEventListener('abort', onAbort);
-      const metadata = { toolName: name, durationMs: Date.now() - startedAt, resultBytes };
+      const metadata = { toolName: name, toolCallId, durationMs: Date.now() - startedAt, resultBytes };
       onToolFinished(errorCode ? { ...metadata, ok: false, errorCode } : { ...metadata, ok: true });
     }
   }
@@ -362,9 +362,9 @@ export function createComputerUseRun(options: {
       description: `${label}.${guidance}`,
       inputSchema: inputs[name],
       needsApproval: () => policy(name) === 'alwaysAsk',
-      execute: (input, { abortSignal }) => {
+      execute: (input, { abortSignal, toolCallId }) => {
         const startedAt = Date.now();
-        const result = queue.then(() => execute(name, input, abortSignal)).then(output => {
+        const result = queue.then(() => execute(name, input, toolCallId, abortSignal)).then(output => {
           // cu-bench only: the exact call and the result the model saw, written as it happens so cancelled runs keep it.
           const trace = process.env.SHUDDHALEKHAN_CU_TRACE;
           // A trace the bench cannot write must not fail the desktop call.

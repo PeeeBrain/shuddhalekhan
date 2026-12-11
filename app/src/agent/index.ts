@@ -77,26 +77,33 @@ function openBrowserSession(paths: NonNullable<ConfigUpdateMessage['browserUse']
   const controller = new AbortController();
   const key = JSON.stringify(paths);
   const session: BrowserSession = { controller, key, owner: null, driving: false, run: null! };
+  // Which command each browser call started under.
+  const callOwners = new Map<string, AgentExecution>();
   session.run = createBrowserUseRun({
     ...paths,
     signal: controller.signal,
-    approveSite: (site, name, input, signal) => {
-      const owner = session.owner;
-      if (!owner) return Promise.resolve({ approved: false, message: 'Rejected: no Agent command is running.' });
+    approveSite: (site, name, input, signal, toolCallId) => {
+      // Asked under the command that started the call, never a reply that took the browser since.
+      const owner = callOwners.get(toolCallId);
+      if (!owner || owner !== session.owner) return Promise.resolve({ approved: false, message: 'Rejected: no Agent command is running.' });
       return requestToolApproval(owner, {
-        serverId: BROWSER_USE_SOURCE_ID, toolName: name, modelToolName: modelToolName(BROWSER_USE_SOURCE_ID, name), arguments: input, site,
+        serverId: BROWSER_USE_SOURCE_ID, toolName: name, modelToolName: modelToolName(BROWSER_USE_SOURCE_ID, name), arguments: input, site, toolCallId,
       }, signal);
     },
     onLive: port => { if (browserSession === session) writeJsonLine({ type: 'browser:live', port }); },
-    onToolStarted: name => {
+    onToolStarted: (name, toolCallId) => {
       const run = session.owner;
       if (!run) return;
+      callOwners.set(toolCallId, run);
       // Page content is as private as window content: the audit log and replies treat it the same.
       run.audit.markComputerUseExecuted();
-      reportTool(run, BROWSER_USE_SOURCE_ID, name);
+      reportTool(run, BROWSER_USE_SOURCE_ID, name, toolCallId);
     },
     onToolFinished: metadata => {
-      session.owner?.audit.record('browser_use_tool_execute', metadata);
+      const run = callOwners.get(metadata.toolCallId);
+      callOwners.delete(metadata.toolCallId);
+      // A call still settling when a reply took the browser belongs to the turn before it, which has ended.
+      if (run && run === session.owner) recordForCommand(run)('browser_use_tool_execute', metadata);
       if (session.run.closed && browserSession === session) void closeBrowserSession();
     },
   });
@@ -142,10 +149,11 @@ function takeOverBrowser(): void {
   writeJsonLine({ type: 'agent:completed', agentRunId: run.agentRunId, response: TAKE_OVER_ANSWER, toolSummary: [], steps: [] });
 }
 
-function reportTool(run: AgentExecution, serverId: string, name: string): void {
+/** `toolCallId` lets History show a call whose finish was never recorded (the user took over or stopped it). */
+function reportTool(run: AgentExecution, serverId: string, name: string, toolCallId?: string): void {
   if (!ownsExecution(run)) return;
   const status = `Using ${humanizeName(name)}`;
-  run.audit.record('status', { status, tool: `${serverId}.${name}` });
+  run.audit.record('status', { status, tool: `${serverId}.${name}`, ...toolCallId ? { toolCallId } : {} });
   writeJsonLine({ type: 'agent:status', agentRunId: run.agentRunId, status });
 }
 
@@ -199,11 +207,17 @@ type PendingApproval = {
   approvalId: string;
   serverId: string;
   timeout: ReturnType<typeof setTimeout>;
-  resolve: (decision: ToolApprovalDecision) => void;
+  /** `answered`: the user decided, rather than a cancel, take-over or expiry closing the card. */
+  resolve: (decision: ToolApprovalDecision, answered?: boolean) => void;
 };
 
 function ownsExecution(run: AgentExecution): boolean {
   return execution === run && run.phase === 'running';
+}
+
+/** A tool still finishing after the next command started would land in that command's turn (a reply shares the run id). */
+function recordForCommand(run: AgentExecution): AgentExecution['audit']['record'] {
+  return (eventType, payload) => { if (execution === run) run.audit.record(eventType, payload); };
 }
 
 function exitWithGroup(): void {
@@ -432,18 +446,18 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
     if (nativeExecutable && computerUseRuns.size > 0) await closeComputerUseRuns();
 
     const toolSnapshot = mcpRegistry.createRunSnapshot(
-      run.audit.record, tool => reportTool(run, tool.serverId, tool.toolName)
+      recordForCommand(run), tool => reportTool(run, tool.serverId, tool.toolName)
     );
     const native = nativeExecutable && nativeExecutable === computerUseExecutable ? createComputerUseRun({
       executable: nativeExecutable,
       signal: runController.signal,
       getConfig: () => computerUseExecutable === nativeExecutable ? config?.agent.computerUse : undefined,
-      onToolStarted: name => {
+      onToolStarted: (name, toolCallId) => {
         run.audit.markComputerUseExecuted();
-        reportTool(run, COMPUTER_USE_SOURCE_ID, name);
+        reportTool(run, COMPUTER_USE_SOURCE_ID, name, toolCallId);
       },
       onToolFinished: metadata => {
-        run.audit.record('computer_use_tool_execute', metadata);
+        recordForCommand(run)('computer_use_tool_execute', metadata);
         // A failed call already closed the helper; a close that could not stop it must not wait for the run to end.
         if (native?.closed) void closeComputerUseRuns([native]);
       },
@@ -545,6 +559,21 @@ function handleAgentCancel(agentRunId: string): void {
 /** `signal` is the call's own: the loop's tool timeout can end it first, and the card must not outlive it. */
 async function requestToolApproval(run: AgentExecution, request: ToolApprovalRequest, signal?: AbortSignal): Promise<ToolApprovalDecision> {
   const { agentRunId } = run;
+  // Every way this ends is recorded, so History never reads the "no" the model gets as the user's.
+  const decide = (decision: ToolApprovalDecision, answered = false, approvalId?: string) => {
+    recordForCommand(run)('approval_decision', {
+      ...(approvalId ? { approvalId } : {}),
+      serverId: request.serverId,
+      toolName: request.toolName,
+      modelToolName: request.modelToolName,
+      ...(request.site ? { site: request.site } : {}),
+      ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
+      approved: decision.approved,
+      ...(answered ? { answered } : {}),
+      message: decision.approved ? undefined : decision.message,
+    });
+    return decision;
+  };
   const previousQueue = approvalQueue;
   let releaseQueue: () => void = () => undefined;
   approvalQueue = new Promise<void>((resolve) => {
@@ -560,42 +589,33 @@ async function requestToolApproval(run: AgentExecution, request: ToolApprovalReq
 
   if (signal?.aborted) {
     void previousQueue.then(releaseQueue);
-    return { approved: false, message: APPROVAL_TIMEOUT_MESSAGE };
+    return decide({ approved: false, message: APPROVAL_TIMEOUT_MESSAGE });
   }
   if (!ownsExecution(run)) {
     releaseQueue();
-    return { approved: false, message: 'Rejected: agent run is no longer active.' };
+    return decide({ approved: false, message: 'Rejected: agent run is no longer active.' });
   }
 
   if (request.serverId === COMPUTER_USE_SOURCE_ID && (!computerUseExecutable || run.native?.closed !== false)) {
     releaseQueue();
-    return { approved: false, message: 'Computer Use is unavailable for this run.' };
+    return decide({ approved: false, message: 'Computer Use is unavailable for this run.' });
   }
   if (request.serverId === BROWSER_USE_SOURCE_ID && (!browserUse || run.browser?.closed !== false)) {
     releaseQueue();
-    return { approved: false, message: 'Browser Use is unavailable for this run.' };
+    return decide({ approved: false, message: 'Browser Use is unavailable for this run.' });
   }
 
   return new Promise<ToolApprovalDecision>((resolve) => {
     const approvalId = randomUUID();
     const expiresAt = new Date(Date.now() + APPROVAL_TIMEOUT_MS).toISOString();
-    const finish = (decision: ToolApprovalDecision) => {
+    const finish = (decision: ToolApprovalDecision, answered = false) => {
       if (pendingApproval?.approvalId === approvalId) {
         clearTimeout(pendingApproval.timeout);
         pendingApproval = null;
       }
       signal?.removeEventListener('abort', expire);
       releaseQueue();
-      run.audit.record('approval_decision', {
-        approvalId,
-        serverId: request.serverId,
-        toolName: request.toolName,
-        modelToolName: request.modelToolName,
-        ...(request.site ? { site: request.site } : {}),
-        approved: decision.approved,
-        message: decision.approved ? undefined : decision.message,
-      });
-      resolve(decision);
+      resolve(decide(decision, answered, approvalId));
     };
 
     const expire = () => {
@@ -649,14 +669,14 @@ function handleApprovalDecision(message: ApprovalDecisionMessage): void {
   }
 
   if (message.decision === 'approved') {
-    pendingApproval.resolve({ approved: true });
+    pendingApproval.resolve({ approved: true }, true);
     return;
   }
 
   pendingApproval.resolve({
     approved: false,
     message: message.message?.trim() || 'Rejected: user denied tool approval.',
-  });
+  }, true);
 }
 
 function rejectPendingApproval(run: AgentExecution, message: string): void {

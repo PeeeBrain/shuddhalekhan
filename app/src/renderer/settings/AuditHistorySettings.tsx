@@ -1,6 +1,6 @@
 import { useEffect, useState, useTransition, useCallback, useRef } from 'react';
 import type { SettingsIpc } from './settings-ipc';
-import type { AuditRunDetail, AuditRunSummary, AuditEventDetail, AuditTurn } from '../../types/ipc';
+import type { AuditRunDetail, AuditRunSummary, AuditEventDetail, AuditStep, AuditToolCall, AuditTurn, AuditTurnTrace } from '../../types/ipc';
 import { renderMarkdown } from '../markdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,9 @@ import {
   Check,
   RotateCw,
   Search,
+  X,
+  Ban,
+  Circle,
 } from 'lucide-react';
 import {
   getNextListboxIndex,
@@ -29,6 +32,8 @@ import {
 import {
   filterAuditRuns,
   STATUS_FILTERS,
+  describeTrace,
+  formatDuration,
   summarizeRunError,
   toolLabel,
   type StatusFilter,
@@ -321,7 +326,7 @@ export function AuditHistorySettings({ settingsIpc, initialRunId = null }: Audit
               <details className="group">
                 <summary className="flex cursor-pointer select-none items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
                   <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
-                  Activity
+                  Raw events
                 </summary>
                 <div className="mt-2">
                   {detail?.status === 'failed' ? (
@@ -487,7 +492,7 @@ function TimelineNode({ event }: TimelineNodeProps) {
 }
 
 /** One command or reply and how it ended. The run's first command is the page heading, so only replies repeat theirs. */
-function TurnView({ turn, isReply }: { turn: AuditTurn; isReply: boolean }) {
+function TurnView({ turn, isReply }: { turn: AuditTurnTrace; isReply: boolean }) {
   return (
     <section className="space-y-2">
       {isReply ? (
@@ -501,6 +506,19 @@ function TurnView({ turn, isReply }: { turn: AuditTurn; isReply: boolean }) {
           </p>
         </div>
       ) : null}
+      {turn.steps.length === 0 ? (
+        describeTrace(turn) ? <p className="px-0.5 text-xs text-muted-foreground">{describeTrace(turn)}</p> : null
+      ) : (
+        <details className="group/trace rounded-lg border border-border/50">
+          <summary className="flex cursor-pointer select-none items-center gap-1.5 px-3 py-2 text-xs text-muted-foreground hover:text-foreground">
+            <ChevronRight className="size-3.5 shrink-0 transition-transform group-open/trace:rotate-90" aria-hidden="true" />
+            {describeTrace(turn)}
+          </summary>
+          <ol className="space-y-3 border-t border-border/50 px-3 py-3">
+            {turn.steps.map((step, index) => <StepView key={index} step={step} />)}
+          </ol>
+        </details>
+      )}
       {turn.response ? (
         <div className="select-text text-sm leading-relaxed">{renderMarkdown(turn.response)}</div>
       ) : turn.status === 'completed' ? (
@@ -510,6 +528,45 @@ function TurnView({ turn, isReply }: { turn: AuditTurn; isReply: boolean }) {
       ) : null}
       {turn.error ? <RunError error={turn.error} /> : null}
     </section>
+  );
+}
+
+/** What the model said, then each tool it called and how that ended. */
+function StepView({ step }: { step: AuditStep }) {
+  return (
+    <li className="space-y-1">
+      {step.text ? <p className="select-text whitespace-pre-wrap text-xs leading-5 text-foreground/80">{step.text}</p> : null}
+      {step.calls.length > 0 ? (
+        <ul className="space-y-0.5">
+          {step.calls.map((call, index) => <ToolCallRow key={index} call={call} />)}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+const CALL_STATES = {
+  done: { Icon: Check, label: 'Done', className: 'text-success' },
+  failed: { Icon: X, label: 'Failed', className: 'text-destructive' },
+  denied: { Icon: Ban, label: 'Denied', className: 'text-warning' },
+} as const;
+
+function ToolCallRow({ call }: { call: AuditToolCall }) {
+  const state = call.state ? CALL_STATES[call.state] : null;
+  const Icon = state?.Icon ?? Circle;
+  const outcome = [call.approved ? 'Approved' : '', call.state === 'denied' ? 'Denied' : '', formatDuration(call.durationMs)].filter(Boolean).join(' · ');
+  return (
+    <li className="flex items-start gap-2 text-xs leading-5">
+      <Icon className={`mt-1 size-3 shrink-0 ${state?.className ?? 'text-muted-foreground/60'}`} aria-hidden="true" />
+      {/* A denial is already in the visible outcome. */}
+      {state && call.state !== 'denied' ? <span className="sr-only">{state.label}:</span> : null}
+      <span className="min-w-0 flex-1">
+        <span className="text-foreground">{call.label}</span>
+        {call.detail ? <span className="select-text break-words text-muted-foreground"> · {call.detail}</span> : null}
+        {call.error ? <span className="block select-text text-destructive">{call.error}</span> : null}
+      </span>
+      {outcome ? <span className="shrink-0 tabular-nums text-muted-foreground">{outcome}</span> : null}
+    </li>
   );
 }
 
@@ -577,7 +634,8 @@ function getEventDisplayInfo(event: AuditEventDetail): EventDisplay {
       };
     case 'approval_decision':
       return {
-        title: p.approved ? 'Approved' : 'Denied',
+        // Rows with a call id say whether the user answered; older rows did not.
+        title: p.approved ? 'Approved' : p.toolCallId && !p.answered ? 'Not answered' : 'Denied',
         description: p.approved
           ? formatServerTool(p.serverId, p.toolName)
           : unknownAsString(p.message, 'No reason given'),
@@ -596,7 +654,7 @@ function getEventDisplayInfo(event: AuditEventDetail): EventDisplay {
       return {
         title: 'Tool failed',
         tone: 'text-destructive',
-        description: `${formatServerTool(p.serverId, p.toolName)}: ${summarizeRunError(unknownAsString(p.error, 'Unknown error'))}`,
+        description: `${formatServerTool(p.serverId, p.toolName)}: ${summarizeRunError(unknownAsString(typeof p.error === 'object' && p.error !== null && 'message' in p.error ? p.error.message : p.error, 'Unknown error'))}`,
       };
     case 'empty_response_degraded':
       return {
@@ -644,8 +702,12 @@ function getEventDisplayInfo(event: AuditEventDetail): EventDisplay {
       return { title: 'Memory updated', description: '' };
     case 'skills_unavailable':
       return { title: 'Skills unavailable', tone: 'text-warning', description: unknownAsString(p.error, 'Skills could not be loaded.') };
+    case 'skill_loaded':
+      return p.isError ? { title: 'Could not load skill', tone: 'text-destructive', description: unknownAsString(p.name, '') }
+        : { title: 'Loaded skill', description: unknownAsString(p.name, '') };
     case 'skill_resource_read':
-      return { title: 'Read skill file', description: unknownAsString(p.name, '') };
+      return p.isError ? { title: 'Could not read skill file', tone: 'text-destructive', description: unknownAsString(p.name, '') }
+        : { title: 'Read skill file', description: unknownAsString(p.name, '') };
     case 'computer_use_tool_execute':
       return {
         title: p.ok === false ? 'Computer Use failed' : 'Computer Use',
