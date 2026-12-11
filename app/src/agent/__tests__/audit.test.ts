@@ -2,17 +2,9 @@ import { describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createRequire } from 'module';
 import { AgentAuditStore, sanitizeAuditPayload } from '../audit';
 import { queryAuditRunDetail } from '../../main/audit-queries';
-
-const require = createRequire(import.meta.url);
-const { Database } = require('bun:sqlite') as {
-  Database: new (path: string, options?: { readonly?: boolean }) => {
-    prepare(sql: string): { all(...args: string[]): unknown[] };
-    close(throwOnError?: boolean): void;
-  };
-};
+import Database from 'better-sqlite3';
 
 describe('sanitizeAuditPayload', () => {
   it('redacts credential assignments embedded in audit text', () => {
@@ -75,7 +67,7 @@ describe('AgentAuditStore', () => {
           toolName: 'desktop_set_value', ok: true, resultBytes: 10,
         });
       } finally {
-        db.close(true);
+        db.close();
       }
     } finally {
       rmSync(directory, { recursive: true, force: true });

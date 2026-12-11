@@ -1,33 +1,17 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { electronMock, installElectronMock, resetElectronMock } from '../../test/electron-mock';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { AgentAuditStore } from '../../agent/audit';
 
-const spawnSync = mock();
 const originalAppData = process.env.APPDATA;
 const originalAuditDir = process.env.SHUDDHALEKHAN_AUDIT_DIR;
-const actualChildProcess = { ...await import('child_process') };
-const actualSqlite = { ...await import('better-sqlite3') };
-
-mock.module('better-sqlite3', () => ({
-  default: class BrokenDatabase {
-    constructor() {
-      throw new Error('native binding missing');
-    }
-  },
-}));
-mock.module('child_process', () => ({ spawnSync }));
 installElectronMock();
+// Imported after the mock, which audit-db needs in place of Electron.
+const { closeDb, getAuditRunDetail, getAuditRuns } = await import('../audit-db');
 
-// Bun's mock.restore() does not undo mock.module replacements.
-afterAll(() => {
-  mock.module('child_process', () => actualChildProcess);
-  mock.module('better-sqlite3', () => actualSqlite);
-});
-
-describe('audit-db Bun fallback', () => {
+describe('Agent History reads the sidecar audit', () => {
   let appData: string;
   beforeEach(() => {
     resetElectronMock();
@@ -37,9 +21,6 @@ describe('audit-db Bun fallback', () => {
     electronMock.app.getPath.mockImplementation((name: string) =>
       name === 'appData' ? appData : join(appData, '@shuddhalekhan', 'app')
     );
-    electronMock.app.getAppPath.mockReturnValue(join(import.meta.dir, '../../..'));
-    electronMock.app.isPackaged = false;
-    spawnSync.mockReset();
   });
 
   afterEach(() => {
@@ -50,7 +31,7 @@ describe('audit-db Bun fallback', () => {
     else process.env.SHUDDHALEKHAN_AUDIT_DIR = originalAuditDir;
   });
 
-  it('reads sidecar runs when Linux userData differs from the persistent store', async () => {
+  it('reads sidecar runs when Linux userData differs from the persistent store', () => {
     delete process.env.APPDATA;
 
     // Match the environment supplied by agent-sidecar.ts, without leaking it to main.
@@ -61,11 +42,6 @@ describe('audit-db Bun fallback', () => {
     store.close();
     delete process.env.SHUDDHALEKHAN_AUDIT_DIR;
 
-    spawnSync.mockImplementation((command: string, args: string[]) => {
-      const result = Bun.spawnSync([command, ...args]);
-      return { status: result.exitCode, stdout: new TextDecoder().decode(result.stdout), stderr: new TextDecoder().decode(result.stderr) };
-    });
-    const { getAuditRuns, getAuditRunDetail, closeDb }: typeof import('../audit-db') = await import(`../audit-db?linux=${Date.now()}`);
     try {
       expect(getAuditRuns().map(run => run.agentRunId)).toEqual(['linux-run']);
       expect(getAuditRunDetail('linux-run').map(event => event.eventType))

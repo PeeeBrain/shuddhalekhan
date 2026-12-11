@@ -4,20 +4,11 @@ import { COMPUTER_USE_SOURCE_ID } from '../shared/computer-use';
 import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
 import { mkdirSync } from 'fs';
 import { dirname } from 'path';
-import { openAuditDatabase } from '../shared/audit-sqlite';
+import Database from 'better-sqlite3';
 import { SECRET_KEY_PATTERN, redactAgentSecrets } from '../shared/agent-secrets';
 import { AGENT_AUDIT_SCHEMA_SQL, resolveAuditDbPath } from '../shared/audit-db';
 
 type AuditPayload = Record<string, unknown>;
-type SqliteStatement = {
-  run(...args: unknown[]): unknown;
-  finalize?(): unknown;
-};
-type SqliteDatabase = {
-  exec(sql: string): unknown;
-  prepare(sql: string): SqliteStatement;
-  close(): unknown;
-};
 
 
 const toolListEventKeys = {
@@ -39,14 +30,14 @@ function isNative(modelName: string | undefined) {
 
 
 export class AgentAuditStore {
-  private readonly db: SqliteDatabase;
-  private readonly insertEvent: SqliteStatement;
+  private readonly db: Database.Database;
+  private readonly insertEvent: Database.Statement;
   private readonly lastStatusByRunId = new Map<string, string>();
   private isClosed = false;
 
   constructor(dbPath = resolveAuditDbPath()) {
     mkdirSync(dirname(dbPath), { recursive: true });
-    this.db = openAuditDatabase(dbPath);
+    this.db = new Database(dbPath);
     this.db.exec(AGENT_AUDIT_SCHEMA_SQL);
     this.insertEvent = this.db.prepare(
       'INSERT INTO agent_audit_events (agent_run_id, event_type, payload_json, created_at) VALUES (?, ?, ?, ?)'
@@ -137,7 +128,6 @@ export class AgentAuditStore {
   close(): void {
     if (this.isClosed) return;
     this.isClosed = true;
-    this.insertEvent.finalize?.();
     this.db.close();
   }
 }
