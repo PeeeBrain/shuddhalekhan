@@ -7,6 +7,9 @@ const RELEASE_API_ROOT =
   'https://api.github.com/repos/PeeeBrain/shuddhalekhan/releases/tags';
 const MAX_RELEASE_NOTES_LENGTH = 200_000;
 
+/** A summarized release folds GitHub's full list under `<details>`; the app shows only the summary. */
+const summaryOnly = (notes: string) => notes.split(/^<details>/m)[0].trim();
+
 export function getBundledReleaseNotes(): VersionReleaseNotes | null {
   if (!app.isPackaged) return null;
 
@@ -20,7 +23,7 @@ export function getBundledReleaseNotes(): VersionReleaseNotes | null {
     ) {
       return null;
     }
-    return { version: parsed.version, notes: parsed.notes };
+    return { version: parsed.version, notes: summaryOnly(parsed.notes) };
   } catch (error) {
     console.warn('Could not read bundled release notes:', error);
     return null;
@@ -59,7 +62,7 @@ export async function fetchReleaseNotesForVersion(
       return null;
     }
 
-    return { version, notes: payload.body.trim() };
+    return { version, notes: summaryOnly(payload.body) };
   } catch {
     return null;
   }
@@ -73,7 +76,7 @@ export function getReleaseNotesPreview(
     .flatMap(({ notes }) => notes.split(/\r?\n/))
     .map((line) => line.trim())
     .filter((line) => /^[-*]\s+/.test(line))
-    .map((line) => line.replace(/^[-*]\s+/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1'))
+    .map((line) => line.replace(/^[-*]\s+/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*/g, ''))
     .slice(0, maximumItems);
 
   if (items.length === 0) {

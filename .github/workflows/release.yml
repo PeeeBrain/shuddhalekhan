@@ -86,6 +86,26 @@ jobs:
             args+=(-f "previous_tag_name=$previous_tag")
           fi
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > release-notes.md
+
+      # A free OpenRouter model summarizes the list. On any failure the plain list ships.
+      - name: Summarize release notes
+        if: inputs.resume-run-id == ''
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # Comma-separated OpenRouter model ids, tried in order; unset uses the script's defaults.
+          OPENROUTER_MODELS: ${{ vars.OPENROUTER_MODELS }}
+        run: |
+          python3 .github/scripts/summarize-release-notes.py "$GITHUB_REPOSITORY" release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Bundle release notes for the app
+        if: inputs.resume-run-id == ''
+        env:
+          VERSION: ${{ steps.release_version.outputs.version }}
+        run: |
           jq -n --arg version "$VERSION" --rawfile notes release-notes.md \
             '{version: $version, notes: $notes}' > release-notes.json
 
