@@ -802,13 +802,15 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
         </div>
       ) : null}
 
+      {/* Keyed by model so a delete question asked about one model never outlives the selection. */}
       {cpu ? (
-        <div className="mt-2 divide-y divide-border/50 border-t border-border/50">
+        <div key={selection.model} className="mt-2 divide-y divide-border/50 border-t border-border/50">
           <p className="py-3 text-xs leading-5 text-muted-foreground">
             Setup includes local punctuation and capitalization for CPU and GPU. Existing installs keep working; install any remaining files to enable it.
           </p>
           <ArtifactRow
             title={entry ? 'CPU files' : 'Model files'}
+            modelName={entry?.name ?? snapshot?.model.name ?? 'this model'}
             artifact={cpu}
             installLabel={cpu.legacy?.inUse ? 'Install update' : 'Install'}
             deleteLabel={entry ? 'Delete CPU files' : 'Delete model'}
@@ -841,6 +843,7 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
           {gpu && showGpuFiles ? (
             <ArtifactRow
               title="GPU files"
+              modelName={entry?.name ?? 'this model'}
               artifact={gpu}
               optional
               installLabel="Install"
@@ -918,8 +921,9 @@ function RuntimeStatus({ runtime }: { runtime: ManagedLocalModelSnapshot['runtim
   );
 }
 
-function ArtifactRow({ title, artifact, optional = false, installLabel, deleteLabel, busy, onInstall, onDelete }: {
+function ArtifactRow({ title, modelName, artifact, optional = false, installLabel, deleteLabel, busy, onInstall, onDelete }: {
   title: string;
+  modelName: string;
   artifact: ManagedLocalArtifact;
   optional?: boolean;
   installLabel: string;
@@ -955,7 +959,7 @@ function ArtifactRow({ title, artifact, optional = false, installLabel, deleteLa
       {state.kind === 'ready' ? (
         <ConfirmButton disabled={busy}
           confirm={{
-            title: `${deleteLabel}?`,
+            title: `${deleteLabel} for ${modelName}?`,
             description: `Using ${optional ? 'the GPU' : 'this model'} again means downloading these files again.`,
             confirmLabel: 'Delete',
           }}

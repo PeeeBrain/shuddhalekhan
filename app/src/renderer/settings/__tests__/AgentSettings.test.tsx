@@ -98,6 +98,10 @@ async function renderAgent({
       agent = { ...agent, provider: { ...agent.provider, ...patch } };
       view.rerender(<AgentSettings {...props()} />);
     }),
+    updateAgent: (patch: Partial<AppConfig['agent']>) => act(async () => {
+      agent = { ...agent, ...patch };
+      view.rerender(<AgentSettings {...props()} />);
+    }),
   };
 }
 
@@ -114,6 +118,19 @@ async function startTest() {
   await waitFor(() => expect(button).toBeEnabled());
   await click(button);
 }
+
+describe('AgentSettings capabilities', () => {
+  it('recounts skills when a plugin that bundles one is installed', async () => {
+    const { settingsIpc, updateAgent } = await renderAgent();
+    const skillsRow = () => screen.getByRole('button', { name: 'Skills' });
+    await waitFor(() => expect(skillsRow()).toHaveAccessibleDescription(/None/));
+
+    settingsIpc.listSkills.mockImplementation(() => Promise.resolve([{ enabled: true }] as never));
+    await updateAgent({ plugins: [{ id: 'notes' }] as never });
+
+    await waitFor(() => expect(skillsRow()).toHaveAccessibleDescription(/1 on/));
+  });
+});
 
 describe('AgentSettings custom instructions', () => {
   it('keeps typed instructions when the save is rejected', async () => {

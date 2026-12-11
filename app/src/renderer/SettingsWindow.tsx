@@ -108,12 +108,11 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
       setConfigState((current) => current && { ...current, onboarding: { status: 'complete' }, setupChecklistDismissed: true });
     });
     const handlePaletteShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       // A confirmation is modal; the palette must not open behind it.
       if (document.querySelector('[role=alertdialog]')) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setPaletteOpen((open) => !open);
-      }
+      event.preventDefault();
+      setPaletteOpen((open) => !open);
     };
     window.addEventListener('keydown', handlePaletteShortcut);
 
@@ -162,21 +161,19 @@ export function SettingsWindow({ settingsIpc: provided }: SettingsWindowProps = 
 
   const sidebarSection = sidebarSectionFor(activeSection);
 
-  /** Shows `id` and focuses `focusId`: by default its sidebar tab, or the control that leads back for a page without one. */
+  /** Shows `id` (on Agent History, `runId` or the newest run) and focuses `focusId`: by default its sidebar tab, or the control that leads back for a page without one. */
   const selectSection = (id: SettingsSectionId, focusId = sidebarSectionFor(id) === id ? `tab-${id}`
-    : id === 'history' ? 'history-switch-history' : 'settings-back') => {
-    // Commit first, so the target exists and a closing palette has lifted `inert` before focus moves.
+    : id === 'history' ? 'history-switch-history' : 'settings-back', runId: string | null = null) => {
+    // Commit page and run together, so History loads once, and before focus moves, so the target exists
+    // and a closing palette has lifted `inert`.
     flushSync(() => {
       setActiveSection(id);
-      setHistoryRunId(null);
+      setHistoryRunId(runId);
     });
     document.getElementById(focusId)?.focus();
   };
 
-  const openRun = (agentRunId: string) => {
-    selectSection('history');
-    setHistoryRunId(agentRunId);
-  };
+  const openRun = (agentRunId: string) => selectSection('history', undefined, agentRunId);
 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (!isListboxNavKey(event.key)) return;

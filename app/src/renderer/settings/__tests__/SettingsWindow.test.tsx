@@ -353,6 +353,51 @@ describe('Settings navigation', () => {
     } }));
   });
 
+  it('opens an older Agent run from Search without first loading the newest one', async () => {
+    const run = (agentRunId: string, transcript: string, startedAt: string) =>
+      ({ agentRunId, transcript, startedAt, status: 'completed' as const, tools: [] });
+    const { settingsIpc } = renderSettings({ auditRuns: [
+      run('run-new', 'Newest command', '2026-06-26T10:00:00.000Z'),
+      run('run-old', 'Older command', '2026-06-25T10:00:00.000Z'),
+    ] });
+    await waitForLoaded();
+
+    fireEvent.click(screen.getByRole('button', { name: /Search/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search settings and runs' }), { target: { value: 'Older' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Older command/ }));
+
+    await waitFor(() => expect(settingsIpc.getAuditRunDetail).toHaveBeenCalledWith('run-old'));
+    expect(settingsIpc.getAuditRunDetail).not.toHaveBeenCalledWith('run-new');
+  });
+
+  it('drops an open delete question when the selected model changes, so it never deletes the other model', async () => {
+    const ready = (modelId: string) => ({ downloadBytes: 1, installedBytes: 1, state: { kind: 'ready' as const, modelId, path: modelId } });
+    const { settingsIpc } = renderSettings({
+      config: baseConfig({ transcription: { ...baseConfig().transcription, activeProvider: 'managed-local' } }),
+      managedLocalSnapshot: () => ({
+        inference: { maxThreads: 16, defaultThreads: 4 },
+        model: { id: 'parakeet', name: 'Parakeet', downloadBytes: 1, installedBytes: 1, languages: ['English'] },
+        state: { kind: 'ready', modelId: 'parakeet', path: 'parakeet' },
+        catalog: [
+          { key: 'parakeet', name: 'Parakeet', description: '', languages: ['English'], cpu: ready('parakeet') },
+          { key: 'granite', name: 'Granite', description: '', languages: ['English'], cpu: ready('granite') },
+        ],
+        runtime: { status: 'idle', backend: null, message: '' },
+        gpu: { name: null, message: '' },
+      }),
+    });
+    await waitForLoaded();
+    (settingsIpc.patchTranscriptionConfig as ReturnType<typeof mock>).mockImplementationOnce(async () => { throw new Error('disk full'); });
+
+    fireEvent.click(await screen.findByRole('radio', { name: /Granite/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete CPU files' }));
+    expect(screen.getByRole('alertdialog', { name: 'Delete CPU files for Granite?' })).toBeInTheDocument();
+    // The save fails and the selection rolls back to Parakeet under the open question.
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Parakeet/ })).toBeChecked());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(settingsIpc.deleteManagedLocalModel).not.toHaveBeenCalled();
+  });
+
   it.each(['settings', 'onboarding'] as const)('keeps previous Parakeet files usable in %s until an explicit update', async (screenMode: 'settings' | 'onboarding') => {
     const { settingsIpc } = renderSettings({
       config: baseConfig({ transcription: { ...baseConfig().transcription, activeProvider: 'managed-local' },

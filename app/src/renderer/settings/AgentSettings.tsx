@@ -576,11 +576,13 @@ function AgentCapabilities({ agent, mcpStatuses, settingsIpc, onNavigate }: {
   const plugins = agent.plugins?.length ?? 0;
   // undefined while loading, null if the list could not be read.
   const [skills, setSkills] = useState<AgentSkillSummary[] | null>();
+  // Plugins bundle skills, so installing one or toggling a skill changes the list.
+  const skillSources = JSON.stringify([agent.plugins, agent.disabledSkills]);
   useEffect(() => {
     let live = true;
     settingsIpc.listSkills().then((list) => { if (live) setSkills(list); }, () => { if (live) setSkills(null); });
     return () => { live = false; };
-  }, [settingsIpc]);
+  }, [settingsIpc, skillSources]);
   const skillsOn = skills?.filter((skill) => skill.enabled && !skill.error).length ?? 0;
   const onOff = (on: boolean | undefined) => ({ status: on ? 'On' : 'Off', tone: on ? 'success' as const : 'neutral' as const });
   return (
@@ -617,7 +619,7 @@ function AgentCapabilities({ agent, mcpStatuses, settingsIpc, onNavigate }: {
         <StatusRow
           label="Skills"
           detail="Workflows the agent reads only when a command needs them"
-          status={skills === undefined ? 'Checking' : skills === null ? undefined
+          status={skills === undefined ? 'Checking' : skills === null ? 'Unavailable'
             : !skills.length ? 'None' : skillsOn ? `${skillsOn} on` : 'All off'}
           onClick={() => onNavigate('skills')}
         />
