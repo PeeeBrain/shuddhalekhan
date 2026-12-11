@@ -44,7 +44,7 @@ describe('Agent History reads the sidecar audit', () => {
 
     try {
       expect(getAuditRuns().map(run => run.agentRunId)).toEqual(['linux-run']);
-      expect(getAuditRunDetail('linux-run').map(event => event.eventType))
+      expect(getAuditRunDetail('linux-run').events.map(event => event.eventType))
         .toEqual(['run_started', 'run_completed']);
     } finally {
       closeDb();

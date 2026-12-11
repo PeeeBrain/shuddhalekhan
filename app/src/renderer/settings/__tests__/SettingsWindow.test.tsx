@@ -13,7 +13,6 @@ import type { SettingsIpc } from '../settings-ipc';
 import type {
   AppConfig,
   AppInfo,
-  AuditEventDetail,
   AuditRunSummary,
   UpdateStatus,
   VersionReleaseNotes,
@@ -106,7 +105,6 @@ interface MockSettingsIpcOptions {
   /** Main's rejection message for every transcription transition. */
   failPatch?: string;
   auditRuns?: AuditRunSummary[];
-  auditRunDetail?: AuditEventDetail[];
   credentialStatus?: CredentialStatus;
   releaseNotes?: VersionReleaseNotes | null;
   mcpStatusSnapshot?: import('../../../types/ipc').McpStatusSnapshot;
@@ -208,7 +206,7 @@ function createMockSettingsIpc(
       return () => {};
     }),
     getAuditRuns: mock(() => Promise.resolve(options.auditRuns ?? [])),
-    getAuditRunDetail: mock(() => Promise.resolve(options.auditRunDetail ?? [])),
+    getAuditRunDetail: mock(() => Promise.resolve({ turns: [], events: [] })),
     onAuditRunUpdated: mock((_callback: (runId: string) => void) => undefined),
     listDictationHistory: mock(() => Promise.resolve({ entries: [], hasMore: false })),
     getDictationHistoryEntry: mock(() => Promise.resolve(null)),
@@ -355,7 +353,7 @@ describe('Settings navigation', () => {
 
   it('opens an older Agent run from Search without first loading the newest one', async () => {
     const run = (agentRunId: string, transcript: string, startedAt: string) =>
-      ({ agentRunId, transcript, startedAt, status: 'completed' as const, tools: [] });
+      ({ agentRunId, transcript, startedAt, status: 'completed' as const, replies: 0, tools: [] });
     const { settingsIpc } = renderSettings({ auditRuns: [
       run('run-new', 'Newest command', '2026-06-26T10:00:00.000Z'),
       run('run-old', 'Older command', '2026-06-25T10:00:00.000Z'),

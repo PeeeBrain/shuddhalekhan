@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { dirname, join } from 'path';
 import { app } from 'electron';
 import fs from 'fs';
-import type { AuditRunSummary, AuditEventDetail } from '../types/ipc';
+import type { AuditRunSummary, AuditRunDetail } from '../types/ipc';
 import { AGENT_AUDIT_DB_FILENAME, AGENT_AUDIT_SCHEMA_SQL, resolveAuditDbPath } from '../shared/audit-db';
 import { queryAuditRuns, queryAuditRunDetail } from './audit-queries';
 import { getPersistentStoreDirectory } from './store-path';
@@ -89,12 +89,12 @@ export function getAuditRuns(): AuditRunSummary[] {
   }
 }
 
-export function getAuditRunDetail(agentRunId: string): AuditEventDetail[] {
+export function getAuditRunDetail(agentRunId: string): AuditRunDetail {
   try {
     return queryAuditRunDetail(getDb(), agentRunId);
   } catch (err) {
     console.error(`Failed to query run detail for ${agentRunId}:`, err);
-    return [];
+    return { turns: [], events: [] };
   }
 }
 

@@ -32,7 +32,7 @@ describe('sanitizeAuditPayload', () => {
 });
 
 describe('AgentAuditStore', () => {
-  it('keeps Computer Use arguments, UI text, and model copies out of SQLite', () => {
+  it('keeps Computer Use arguments, UI text, and model copies out of SQLite, but keeps the answer the user saw', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agent-audit-'));
     const dbPath = join(directory, 'agent-audit.sqlite');
     const marker = 'private-desktop-fixture-19f1';
@@ -52,20 +52,39 @@ describe('AgentAuditStore', () => {
       run.record('mcp_tool_execute_started', { serverId: 'mail', toolName: 'search', arguments: marker });
       run.record('skill_resource_read', { name: 'crm', path: `customers/${marker}.md` });
       run.record('computer_use_tool_execute', { toolName: 'desktop_set_value', ok: true, durationMs: 2, resultBytes: 10 });
-      run.record('run_completed', { response: marker, toolSummary: [] });
+      run.record('run_completed', { response: 'Saved the draft.', toolSummary: [] });
       store.close();
 
       const db = new Database(dbPath, { readonly: true });
       try {
-        const events = queryAuditRunDetail(db, 'native-run');
+        const { events } = queryAuditRunDetail(db, 'native-run');
         expect(JSON.stringify(events)).not.toContain(marker);
-        expect(events.find(event => event.eventType === 'run_completed')?.payload).toEqual({ toolSummary: [] });
+        expect(events.find(event => event.eventType === 'run_completed')?.payload).toEqual({ response: 'Saved the draft.', toolSummary: [] });
         expect(events.find(event => event.eventType === 'tool_requests')?.payload).toEqual({
           toolCalls: [{ toolName, toolCallId: 'call' }, ordinaryCall],
         });
         expect(events.find(event => event.eventType === 'computer_use_tool_execute')?.payload).toMatchObject({
           toolName: 'desktop_set_value', ok: true, resultBytes: 10,
         });
+      } finally {
+        db.close();
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the answer of a reply that continues a Browser Use or Computer Use conversation', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-audit-'));
+    const dbPath = join(directory, 'agent-audit.sqlite');
+    try {
+      const store = new AgentAuditStore(dbPath);
+      store.forExecution('reply-run', true).record('run_completed', { response: 'Fares start at 4,500.', toolSummary: [] });
+      store.close();
+
+      const db = new Database(dbPath, { readonly: true });
+      try {
+        expect(queryAuditRunDetail(db, 'reply-run').events[0]?.payload).toEqual({ response: 'Fares start at 4,500.', toolSummary: [] });
       } finally {
         db.close();
       }

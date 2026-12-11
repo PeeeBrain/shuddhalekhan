@@ -94,4 +94,14 @@ describe('SidecarEventRouter', () => {
     expect(harness.presenter.streaming).not.toHaveBeenCalled();
     expect(harness.presenter.approval).not.toHaveBeenCalled();
   });
+
+  it('tells History a run ended after main moved on, without touching the card', () => {
+    // Cancelled by a new recording that never became a command, so nothing else refreshes History.
+    getActiveAgentRunId.mockReturnValue(null);
+
+    router.handle({ type: 'agent:cancelled', agentRunId: 'run-stale' });
+
+    expect(send).toHaveBeenCalledWith('audit:run-updated', 'run-stale');
+    expect(harness.presenter.cancelled).not.toHaveBeenCalled();
+  });
 });

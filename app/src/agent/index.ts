@@ -1,6 +1,6 @@
 import { COMPUTER_USE_SOURCE_ID, COMPUTER_USE_TOOLS, computerUseToolPolicy } from '../shared/computer-use';
 import { createComputerUseRun } from './computer-use';
-import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
+import { BROWSER_USE_SOURCE_ID, TAKE_OVER_ANSWER } from '../shared/browser-use';
 import { createBrowserUseRun } from './browser-use';
 import { APPROVAL_TIMEOUT_MESSAGE } from '@shuddhalekhan/shared/agent-prompt';
 import { humanizeName, modelToolName } from '@shuddhalekhan/shared/mcp';
@@ -104,7 +104,6 @@ function openBrowserSession(paths: NonNullable<ConfigUpdateMessage['browserUse']
   return session;
 }
 
-const TAKE_OVER_ANSWER = 'You took over the agent browser, so I stopped here. Reply when you want me to continue.';
 
 /** Shows the browser for the user to drive, or hides it again on the same page for the agent. */
 function showBrowser(session: BrowserSession, headed: boolean): void {
@@ -132,7 +131,8 @@ function takeOverBrowser(): void {
   if (!run || !ownsExecution(run)) return;
   run.phase = 'completed';
   run.takenOver = true;
-  auditStore.record(run.agentRunId, 'run_interrupted', { reason: 'The user took over the agent browser.' });
+  // Recorded as the card shows it: an answer the user can reply to.
+  auditStore.record(run.agentRunId, 'run_completed', { response: TAKE_OVER_ANSWER, transcript: run.transcript });
   rejectPendingApproval(run, 'The user took over the browser.');
   run.controller.abort();
   lastConversation = {
@@ -375,7 +375,8 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
   const previous = execution;
   if (previous?.phase === 'running') {
     previous.phase = 'cancelled';
-    auditStore.record(previous.agentRunId, 'run_interrupted');
+    // The command, in case it was stopped before `run_started`: History still shows what was asked.
+    auditStore.record(previous.agentRunId, 'run_interrupted', { transcript: previous.transcript });
     // Answered before the abort, which would otherwise expire a pending site approval instead.
     rejectPendingApproval(previous, 'Agent run was interrupted.');
     previous.controller.abort();
@@ -530,7 +531,7 @@ function handleAgentCancel(agentRunId: string): void {
   const run = execution;
   if (run?.agentRunId === agentRunId && ownsExecution(run)) {
     run.phase = 'cancelled';
-    auditStore.record(agentRunId, 'run_interrupted');
+    auditStore.record(agentRunId, 'run_interrupted', { transcript: run.transcript });
     rejectPendingApproval(run, 'Agent run was interrupted.');
     run.controller.abort();
     if (browserSession?.owner === run) void closeBrowserSession();
@@ -672,12 +673,19 @@ async function shutdown(): Promise<void> {
   }
   await configUpdateQueue.catch(() => undefined);
   // The aborted run records its own interruption; a tool that ignores the abort must not hold MCP cleanup hostage.
-  const runningId = execution?.phase === 'running' ? execution.agentRunId : null;
-  const settled = await Promise.race([
+  const running = execution?.phase === 'running' ? execution : null;
+  await Promise.race([
     Promise.allSettled(pendingRuns).then(() => true),
     new Promise<false>((resolve) => setTimeout(resolve, RUN_SETTLE_TIMEOUT_MS, false).unref()),
   ]);
-  if (!settled && runningId) auditStore.record(runningId, 'run_interrupted', { reason: 'Agent Mode stopped before the run finished.' });
+  // A run that recorded its own ending left the running phase. One still in it either hung, or stopped before
+  // `run_started` and recorded nothing; either way History needs its ending and what was asked.
+  if (running?.phase === 'running') {
+    running.phase = 'cancelled';
+    auditStore.record(running.agentRunId, 'run_interrupted', { reason: 'Agent Mode stopped before the run finished.', transcript: running.transcript });
+    // Main refreshes History on it, though it stopped tracking the run.
+    writeJsonLine({ type: 'agent:cancelled', agentRunId: running.agentRunId });
+  }
   await Promise.all([mcpRegistry.close(), closeComputerUseRuns(), closeBrowserSession()]);
   auditStore.close();
 }
