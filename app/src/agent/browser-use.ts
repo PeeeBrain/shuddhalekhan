@@ -254,31 +254,39 @@ export function createBrowserUseRun(options: {
   function setMinimized(minimized: boolean) {
     windows = windows.then(async () => {
       if (visible || closing) return;
-      const [port, path] = (await readFile(join(profileDirectory, 'DevToolsActivePort'), 'utf8')).split('\n');
-      const socket = new WebSocket(`ws://127.0.0.1:${Number(port)}${path}`);
-      const replies = new Map<number, (result: unknown) => void>();
-      socket.onmessage = ({ data }) => {
-        const { id, result, error } = JSON.parse(String(data));
-        replies.get(id)?.(error ? Promise.reject(new Error(error.message)) : result);
-      };
-      let id = 0;
-      const send = (method: string, params = {}) => new Promise<unknown>(resolve => {
-        replies.set(++id, resolve);
-        socket.send(JSON.stringify({ id, method, params }));
-      });
+      let socket: WebSocket | undefined;
       const work = (async () => {
-        await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onclose = reject; });
-        const { targetInfos } = await send('Target.getTargets') as { targetInfos: Array<{ targetId: string; type: string }> };
+        const [port, path] = (await readFile(join(profileDirectory, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/);
+        const open = new WebSocket(`ws://127.0.0.1:${Number(port)}${path}`);
+        socket = open;
+        const replies = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
+        open.onmessage = ({ data }) => {
+          const { id, result, error } = JSON.parse(String(data));
+          if (error) replies.get(id)?.reject(new Error(error.message));
+          else replies.get(id)?.resolve(result);
+        };
+        let id = 0;
+        const send = (method: string, params = {}) => new Promise<unknown>((resolve, reject) => {
+          replies.set(++id, { resolve, reject });
+          open.send(JSON.stringify({ id, method, params }));
+        });
+        // Chrome gone (closed, or relaunching) fails at once, before or after the socket opened.
+        const closed = new Promise<never>((_, reject) => { open.onclose = () => reject(new Error('Chrome closed DevTools.')); });
+        closed.catch(() => undefined);
+        await Promise.race([new Promise(resolve => { open.onopen = resolve; }), closed]);
+        const { targetInfos } = await Promise.race([send('Target.getTargets'), closed]) as { targetInfos: Array<{ targetId: string; type: string }> };
         const ids = new Set<number>();
+        // A tab that closed meanwhile has no window; the others still change.
         for (const { targetId } of targetInfos.filter(target => target.type === 'page')) {
-          ids.add((await send('Browser.getWindowForTarget', { targetId }) as { windowId: number }).windowId);
+          const found = await Promise.race([send('Browser.getWindowForTarget', { targetId }), closed]).catch(() => undefined) as { windowId: number } | undefined;
+          if (found) ids.add(found.windowId);
         }
-        for (const windowId of ids) await send('Browser.setWindowBounds', { windowId, bounds: { windowState: minimized ? 'minimized' : 'normal' } });
+        for (const windowId of ids) await Promise.race([send('Browser.setWindowBounds', { windowId, bounds: { windowState: minimized ? 'minimized' : 'normal' } }), closed]);
       })();
       try {
-        await Promise.race([work, setTimeout(2000).then(() => { throw new Error('Chrome did not answer.'); })]);
+        await Promise.race([work, setTimeout(2000, undefined, { ref: false }).then(() => { throw new Error('Chrome did not answer.'); })]);
       } finally {
-        socket.close();
+        socket?.close();
       }
     }).catch(() => undefined);
     return windows;
@@ -335,8 +343,9 @@ export function createBrowserUseRun(options: {
 
   async function relaunch(headed: boolean, stateDirectory: string) {
     clearTimeout(hideTimer);
-    // Before Chrome relaunches: a minimize still queued must never reach the window the user takes over.
+    // Before Chrome relaunches: a minimize still queued or under way must never reach the window the user takes over.
     visible = headed;
+    await windows;
     // The page now open, carried across; never opens a browser that is not already open.
     const client = connection && await connection.catch(() => null);
     const url = client ? await pageUrl(client, AbortSignal.timeout(5000)).catch(() => undefined) : undefined;
@@ -401,6 +410,9 @@ export function createBrowserUseRun(options: {
         await close();
         return fail('CATALOG_MISMATCH', 'The installed browser helper does not match this app.');
       }
+      clearTimeout(hideTimer);
+      // Shown before its site is read: a page that moves on as it becomes visible is checked where it lands.
+      if (opened) await setMinimized(false);
       // The site this call reads or acts on: where it goes, or the page it starts on. A browser opened by this very
       // call is still on about:blank.
       site = typeof args.url === 'string' ? siteOf(args.url)
@@ -417,9 +429,6 @@ export function createBrowserUseRun(options: {
         }
       }
       if (closing || startup.aborted) return unavailable();
-      clearTimeout(hideTimer);
-      // After any approval card: a page waiting on the user stays minimized.
-      if (opened) await setMinimized(false);
       const result = resultSchema.safeParse(await settle(client.callTool({ ...helperCall(name, args), options: { signal: startup } }), startup));
       if (closing || startup.aborted) return unavailable();
       if (!result.success) return fail('INVALID_RESULT', 'The browser returned an unexpected result.');

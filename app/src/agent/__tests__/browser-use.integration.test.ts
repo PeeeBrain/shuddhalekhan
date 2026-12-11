@@ -37,8 +37,12 @@ describe.skipIf(!executable)('agent browser on a live Chrome', () => {
 
   // Between calls the model is thinking or the answer is on screen; a shown page keeps painting its ads and animations.
   it('shows the page for each call and hides it between calls', async () => {
-    const server = createServer((_request, response) => response.end(
-      '<script>window.seen = [document.visibilityState]; document.addEventListener("visibilitychange", () => seen.push(document.visibilityState));</script>'));
+    let wentHidden!: () => void;
+    const hidden = new Promise<void>(resolve => { wentHidden = resolve; });
+    const server = createServer((request, response) => {
+      if (request.url === '/hidden') wentHidden();
+      response.end('<script>window.seen = [document.visibilityState]; document.addEventListener("visibilitychange", () => { seen.push(document.visibilityState); if (document.hidden) fetch("/hidden"); });</script>');
+    });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
     const profileDirectory = mkdtempSync(join(tmpdir(), 'sl-ab-test-'));
@@ -49,8 +53,8 @@ describe.skipIf(!executable)('agent browser on a live Chrome', () => {
     const call = (name: string, input: unknown) => run.tools[`native-browser__${name}`]!.execute!(input, { abortSignal: undefined } as never) as Promise<string>;
     try {
       await call('browser_open', { url: `http://127.0.0.1:${port}/` });
-      // Past the hide delay: the page has to have gone hidden on its own, not just because a call is starting.
-      await new Promise(resolve => setTimeout(resolve, 3000));
+      // Hidden on its own after the call, not by the next one.
+      await hidden;
       expect(JSON.parse(JSON.parse(await call('browser_eval', { script: 'JSON.stringify(seen)' })))).toEqual(['visible', 'hidden', 'visible']);
     } finally {
       await run.close();
