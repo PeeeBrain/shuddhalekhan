@@ -440,10 +440,13 @@ export function createBrowserUseRun(options: {
       if (closing || startup.aborted) return unavailable();
       if (!result.success) return fail('INVALID_RESULT', 'The browser returned an unexpected result.');
       // The page can move on during the call (a redirect as it is shown again, or on a timer): what it returned may come
-      // from a site never allowed, so it is dropped.
-      const after = site && typeof args.url !== 'string' ? siteOf(await settle(pageUrl(client, startup), startup)) : null;
+      // from a site never allowed, so it is dropped. A step that closed its tab leaves no site to read; the session stays.
+      const after = site && typeof args.url !== 'string'
+        ? await settle(pageUrl(client, startup), startup).then(siteOf, error => { if (startup.aborted) throw error; return false as const; })
+        : null;
+      if (after === false) return fail('SITE_UNKNOWN', 'This step ran, but the browser could not tell which site the page is on now. List the tabs or read the page.');
       if (after && ![...allowedSites].some(allowed => covers(allowed, after))) {
-        return fail('SITE_CHANGED', `The page moved to ${after} during this step. Try again to ask about it.`);
+        return fail('SITE_CHANGED', `This step ran, and the page moved to ${after}. Read the page before acting on it.`);
       }
       await reportLive();
       const texts = result.data.content.flatMap(part => 'text' in part && typeof part.text === 'string' ? [part.text] : []);

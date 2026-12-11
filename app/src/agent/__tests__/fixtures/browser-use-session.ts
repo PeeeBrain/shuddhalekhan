@@ -115,10 +115,13 @@ try {
   assert.match(denied.result, /^SITE_NOT_ALLOWED:/);
   assert.equal((await first.call('browser_open', { url: 'https://example.org/' }, 'denied')).site, 'example.org', 'a declined site asks again rather than being remembered');
   assert.match((await first.call('browser_click', { ref: 'e1' })).result, /Clicked @e1/, 'a ref copied as the page read prints it still names the element');
+  const closedTab = await first.call('browser_click', { ref: 'e8' });
+  assert.match(closedTab.result, /^SITE_UNKNOWN:/, 'a step that closed its tab cannot vouch for its site');
+  assert.match((await first.call('browser_read_page', {})).result, /Page at/, 'and the browser session goes on');
   // A step that moves the page off its allowed site returns nothing from it.
   const clicked = await first.call('browser_click', { ref: 'e9' });
   assert.equal(clicked.site, undefined);
-  assert.match(clicked.result, /^SITE_CHANGED: The page moved to example\.com/);
+  assert.match(clicked.result, /^SITE_CHANGED: This step ran, and the page moved to example\.com/);
   // A page that moves on while its card waits is not covered by approving the site it was on.
   const moved = await first.call('browser_read_page', {});
   assert.equal(moved.site, 'example.com');
