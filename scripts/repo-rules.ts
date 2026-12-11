@@ -43,11 +43,10 @@ for (const file of tracked('package.json', 'app/package.json', 'mobile/package.j
   if (version !== '0.0.0-development') fail(file, `version must stay 0.0.0-development, not ${version}`);
 }
 
-// CI and release build with the same Bun the repo pins.
-const { packageManager } = JSON.parse(readFileSync('package.json', 'utf8'));
+// CI tracks the latest Bun, as maintainers' machines do; a pin drifts behind them.
 for (const file of tracked('.github/workflows/*.yml')) {
-  for (const [, pinned] of readFileSync(file, 'utf8').matchAll(/bun-version:\s*(\S+)/g)) {
-    if (packageManager !== `bun@${pinned}`) fail(file, `bun-version ${pinned} must match packageManager ${packageManager}`);
+  for (const [, version] of readFileSync(file, 'utf8').matchAll(/bun-version:\s*(\S+)/g)) {
+    if (version !== 'latest') fail(file, `bun-version ${version} must be latest`);
   }
 }
 

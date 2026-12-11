@@ -24,7 +24,6 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "packageManager": "bun@1.4.4",
   "patchedDependencies": {
     "expo-audio@58.0.12": "patches/expo-audio@58.0.12.patch"
   }
