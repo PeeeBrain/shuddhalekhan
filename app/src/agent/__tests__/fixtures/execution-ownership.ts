@@ -25,6 +25,8 @@ const runs: Array<{
   resolve: (messages: ModelMessage[] | null) => void;
 }> = [];
 const closed = new Set<number>();
+/** Each command's MCP tool audit, as the registry is handed it. */
+const toolAudits: Array<(event: string, payload?: Record<string, unknown>) => void> = [];
 mock.module('../../audit', () => ({ AgentAuditStore: class {
   record(_runId: string, event: string) { audit.push(event); }
   forExecution() {
@@ -35,7 +37,8 @@ mock.module('../../audit', () => ({ AgentAuditStore: class {
 mock.module('../../mcp-registry', () => ({ McpRegistry: class {
   async updateConfig() {}
   async settle() { return { connected: 0, enabled: 0 }; }
-  createRunSnapshot() {
+  createRunSnapshot(record: (event: string, payload?: Record<string, unknown>) => void) {
+    toolAudits.push(record);
     const index = runs.length;
     return { tools: {}, close: async () => { closed.add(index); changed(); } };
   }
@@ -74,7 +77,10 @@ old.callbacks.onCompleted('Stale answer', [], []);
 old.callbacks.onMemoryStatus?.('Stale memory');
 assert.equal(events.length, eventCount, 'a replaced execution cannot publish into its reply with the same run id');
 const request = { serverId: 'mail', toolName: 'send', modelToolName: 'mail__send', arguments: {} };
+const auditBefore = audit.length;
 assert.equal((await old.callbacks.requestToolApproval(request)).approved, false);
+toolAudits[0]!('mcp_tool_execute_result', { serverId: 'mail', toolName: 'send', toolCallId: 'late', durationMs: 5 });
+assert.equal(audit.length, auditBefore, 'a replaced command\'s late tool or approval rows cannot land in its reply\'s turn');
 const decision = current.callbacks.requestToolApproval(request);
 await until(() => events.some(event => event.type === 'approval:requested'));
 const approval = events.find(event => event.type === 'approval:requested');

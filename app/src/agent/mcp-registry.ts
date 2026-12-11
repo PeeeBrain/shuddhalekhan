@@ -373,7 +373,8 @@ function wrapToolWithPolicy(
 
       const startedAt = Date.now();
       onToolStarted?.({ serverId, toolName, modelToolName });
-      onAudit?.('mcp_tool_execute_started', { serverId, toolName, modelToolName, arguments: args });
+      const { toolCallId } = options;
+      onAudit?.('mcp_tool_execute_started', { serverId, toolName, modelToolName, toolCallId, arguments: args });
 
       try {
         const result = await toolDef.execute(args, options);
@@ -381,6 +382,7 @@ function wrapToolWithPolicy(
           serverId,
           toolName,
           modelToolName,
+          toolCallId,
           durationMs: Date.now() - startedAt,
           result,
         });
@@ -390,6 +392,7 @@ function wrapToolWithPolicy(
           serverId,
           toolName,
           modelToolName,
+          toolCallId,
           durationMs: Date.now() - startedAt,
           error: formatToolError(err),
         });

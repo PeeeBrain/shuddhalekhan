@@ -116,7 +116,7 @@ function withoutLifecycle(text: string) {
   }
 }
 
-type BrowserUseAudit = { toolName: BrowserUseToolName; durationMs: number; resultBytes: number; site?: string }
+type BrowserUseAudit = { toolName: BrowserUseToolName; toolCallId: string; durationMs: number; resultBytes: number; site?: string; approved?: boolean }
   & ({ ok: true } | { ok: false; errorCode: string });
 
 /** System prompt section for runs that offer the browser tools. */
@@ -145,10 +145,10 @@ export function createBrowserUseRun(options: {
   chromeExecutable: string;
   signal: AbortSignal;
   /** Asks the user to allow a site; resolves once they answer, or as declined once `signal` aborts (the call timed out). */
-  approveSite: (site: string, name: BrowserUseToolName, input: Record<string, unknown>, signal: AbortSignal) => Promise<ToolApprovalDecision>;
+  approveSite: (site: string, name: BrowserUseToolName, input: Record<string, unknown>, signal: AbortSignal, toolCallId: string) => Promise<ToolApprovalDecision>;
   /** Once per hidden Chrome: the localhost port its page streams on. */
   onLive: (port: number) => void;
-  onToolStarted: (name: BrowserUseToolName) => void;
+  onToolStarted: (name: BrowserUseToolName, toolCallId: string) => void;
   onToolFinished: (event: BrowserUseAudit) => void;
 }) {
   const { executable, profileDirectory, chromeExecutable, signal, approveSite, onLive, onToolStarted, onToolFinished } = options;
@@ -386,18 +386,21 @@ export function createBrowserUseRun(options: {
     onLive(port);
   }
 
-  async function execute(name: BrowserUseToolName, input: unknown, callSignal?: AbortSignal): Promise<string> {
+  async function execute(name: BrowserUseToolName, input: unknown, toolCallId: string, callSignal?: AbortSignal): Promise<string> {
     const startedAt = Date.now();
     let resultBytes = 0;
     let errorCode: string | undefined;
     let site: string | null = null;
+    let approved = false;
     const fail = (code: string, message: string) => {
       errorCode = code;
       return `${code}: ${message}`;
     };
     const unavailable = () => fail('BROWSER_USE_DISABLED', 'Browser Use is unavailable for this run.');
-    onToolStarted(name);
     const runSignal = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
+    // A call queued behind one that outlived its command never starts, nor is it reported under the next command.
+    if (runSignal.aborted) return unavailable();
+    onToolStarted(name, toolCallId);
     // Waiting for the user to allow a site is not the browser's time.
     const deadline = () => AbortSignal.any([runSignal, AbortSignal.timeout(45_000)]);
     const settle = <T>(work: Promise<T>, callSignal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) => {
@@ -425,9 +428,10 @@ export function createBrowserUseRun(options: {
       site = typeof args.url === 'string' ? siteOf(args.url)
         : opened && !siteFree.has(name) ? siteOf(await settle(pageUrl(client, startup), startup)) : null;
       if (site && ![...allowedSites].some(allowed => covers(allowed, site!))) {
-        const decision = await approveSite(site, name, args, runSignal);
+        const decision = await approveSite(site, name, args, runSignal, toolCallId);
         if (!decision.approved) return fail('SITE_NOT_ALLOWED', decision.message);
         allowedSites.add(site);
+        approved = true;
         startup = deadline();
         // The page can move on while the card waits (a late redirect); the approval covers only the site asked about.
         const now = typeof args.url === 'string' ? null : siteOf(await settle(pageUrl(client, startup), startup));
@@ -478,7 +482,7 @@ export function createBrowserUseRun(options: {
       clearTimeout(hideTimer);
       hideTimer = globalThis.setTimeout(() => void setMinimized(true), HIDE_AFTER_MS).unref();
       // The audit log keeps which site, never the address: paths and queries can hold tokens.
-      const metadata = { toolName: name, durationMs: Date.now() - startedAt, resultBytes, ...(site ? { site } : {}) };
+      const metadata = { toolName: name, toolCallId, durationMs: Date.now() - startedAt, resultBytes, ...(site ? { site } : {}), ...(approved ? { approved } : {}) };
       onToolFinished(errorCode ? { ...metadata, ok: false, errorCode } : { ...metadata, ok: true });
     }
   }
@@ -488,8 +492,8 @@ export function createBrowserUseRun(options: {
     tools[modelToolName(BROWSER_USE_SOURCE_ID, name)] = {
       description: `${label}.`,
       inputSchema: inputs[name],
-      execute: (input, { abortSignal }) => {
-        const result = queue.then(() => execute(name, input, abortSignal));
+      execute: (input, { abortSignal, toolCallId }) => {
+        const result = queue.then(() => execute(name, input, toolCallId, abortSignal));
         queue = result.then(() => undefined, () => undefined);
         return result;
       },

@@ -18,7 +18,9 @@ const toolListEventKeys = {
   tool_approval_responses_sent: 'approvalResponses',
 };
 const listItem = z.object({
-  toolName: z.string().optional(), toolCallId: z.string().optional(), approvalId: z.string().optional(),
+  toolName: z.string().optional(), toolCallId: z.string().optional(), approvalId: z.string().optional(), approved: z.boolean().optional(),
+  // The SDK rejected the model's input; the tool never ran.
+  invalid: z.boolean().optional(),
   toolCall: z.object({ toolName: z.string(), toolCallId: z.string().optional() }).optional(),
 });
 
@@ -68,13 +70,26 @@ export class AgentAuditStore {
             const key = toolListEventKeys[eventType];
             const items = payload[key];
             if (!Array.isArray(items)) return;
-            payload = { [key]: items.map((item: unknown) => {
+            // Narration after Browser Use or Computer Use can quote the page or window, so it stays out like their content.
+            payload = { ...typeof payload.text === 'string' && !privateContent ? { text: payload.text } : {}, [key]: items.map((item: unknown) => {
               const { data } = listItem.safeParse(item);
               if (!data) return {};
-              const native = isNative(data.toolCall?.toolName ?? data.toolName);
+              const name = data.toolCall?.toolName ?? data.toolName;
+              const native = isNative(name);
               const { approvalId } = data;
               if (native && approvalId) nativeApprovals.add(approvalId);
-              return privateContent || native || (approvalId !== undefined && nativeApprovals.has(approvalId)) ? data : item;
+              if (privateContent || native || (approvalId !== undefined && nativeApprovals.has(approvalId))) {
+                // What a call returned stays out, but not that it failed.
+                const output = eventType === 'tool_results' && typeof item === 'object' && item !== null ? (item as { output?: unknown }).output : undefined;
+                const failed = typeof output === 'object' && output !== null && ('isError' in output ? output.isError === true : typeof (output as { error?: unknown }).error === 'string');
+                return eventType === 'tool_results' ? { ...data, isError: failed } : data;
+              }
+              if (eventType !== 'tool_results' || typeof item !== 'object' || item === null) return item;
+              // The input is in tool_requests; an MCP tool's output is in mcp_tool_execute_result.
+              const kept: Record<string, unknown> = { ...item };
+              delete kept.input;
+              if (name && parseModelToolName(name).serverId) delete kept.output;
+              return kept;
             }) };
             break;
           }
@@ -82,8 +97,10 @@ export class AgentAuditStore {
           case 'mcp_tool_execute_result':
           case 'mcp_tool_execute_error':
             if (privateContent) {
-              const { serverId, toolName, modelToolName, durationMs } = payload;
-              payload = { serverId, toolName, modelToolName, durationMs };
+              // How the call ended stays, so History can show it; what it read or was given does not.
+              const { serverId, toolName, modelToolName, toolCallId, durationMs, result } = payload;
+              const failed = eventType === 'mcp_tool_execute_error' || (typeof result === 'object' && result !== null && 'isError' in result && result.isError === true);
+              payload = { serverId, toolName, modelToolName, toolCallId, durationMs, ...failed ? { isError: true } : {} };
             }
             break;
           case 'provider_warnings':
@@ -91,7 +108,7 @@ export class AgentAuditStore {
             break;
           case 'skill_resource_read':
             // The model may pick the path from window text.
-            if (privateContent) payload = { name: payload.name };
+            if (privateContent) payload = { name: payload.name, modelToolName: payload.modelToolName, toolCallId: payload.toolCallId, ...payload.isError ? { isError: true } : {} };
             break;
           case 'run_failed':
             if (privateContent) payload = { error: 'The Agent run failed after Computer Use or Browser Use.' };

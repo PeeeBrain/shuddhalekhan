@@ -219,12 +219,14 @@ describe('runAgent', () => {
       toolName: 'send',
       modelToolName: 'srv1__send',
       arguments: { to: 'a@example.com' },
+      toolCallId: 'call-1',
     });
     expect(callbacks.requestToolApproval).toHaveBeenNthCalledWith(2, {
       serverId: 'srv1',
       toolName: 'delete',
       modelToolName: 'srv1__delete',
       arguments: { id: 'msg-1' },
+      toolCallId: 'call-2',
     });
     expect(streamTextMock).toHaveBeenCalledTimes(2);
     expect(streamTextMock.mock.calls[1]?.[0].messages.at(-1)).toEqual({

@@ -1,5 +1,6 @@
 import type { AuditRunDetail, AuditRunSummary } from '../types/ipc';
-import { summarizeAuditEvents, summarizeRun, type AuditSummaryEventRow } from './audit-summary';
+import { summarizeAuditEvents, type AuditSummaryEventRow } from './audit-summary';
+import { traceRun } from './audit-trace';
 
 type AuditReader = {
   prepare(sql: string): { all(...args: string[]): unknown[] };
@@ -28,5 +29,5 @@ export function queryAuditRunDetail(db: AuditReader, agentRunId: string): AuditR
     try { payload = JSON.parse(row.payload_json); } catch { /* Preserve malformed historical rows. */ }
     return { id: row.id, agentRunId: row.agent_run_id, eventType: row.event_type, payload, createdAt: row.created_at };
   });
-  return { turns: summarizeRun(rows).turns, events };
+  return { turns: traceRun(rows), events };
 }
