@@ -439,6 +439,12 @@ export function createBrowserUseRun(options: {
       const result = resultSchema.safeParse(await settle(client.callTool({ ...helperCall(name, args), options: { signal: startup } }), startup));
       if (closing || startup.aborted) return unavailable();
       if (!result.success) return fail('INVALID_RESULT', 'The browser returned an unexpected result.');
+      // The page can move on during the call (a redirect as it is shown again, or on a timer): what it returned may come
+      // from a site never allowed, so it is dropped.
+      const after = site && typeof args.url !== 'string' ? siteOf(await settle(pageUrl(client, startup), startup)) : null;
+      if (after && ![...allowedSites].some(allowed => covers(allowed, after))) {
+        return fail('SITE_CHANGED', `The page moved to ${after} during this step. Try again to ask about it.`);
+      }
       await reportLive();
       const texts = result.data.content.flatMap(part => 'text' in part && typeof part.text === 'string' ? [part.text] : []);
       // A page whose last request never finishes (an ad, a tracker) is open and readable; it just never fires load.
