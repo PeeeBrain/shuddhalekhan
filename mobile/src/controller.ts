@@ -44,7 +44,7 @@ export type Recorder = {
 export class MobileController {
   private state: State = { settings: defaultSettings, phase: 'loading', intent: 'dictation', draft: '', draftBeforeTake: null, transcript: '', response: '', status: 'Loading settings…', error: null, approval: null, recordingStartedAt: null, runId: null, activityNotice: null, activityOpenCount: 0, approvalNotified: false, approvalReviewId: null, canReply: false, turns: [], steps: [] };
   private listeners = new Set<() => void>();
-  private operation: { kind: 'working' | 'finishing'; controller: AbortController; captureFailure?: Error; captureClosed?: boolean; localOnly?: boolean; dictation?: { preferences: DictationPreferences; language: string } } | null = null;
+  private operation: { kind: 'working' | 'finishing'; controller: AbortController; captureFailure?: Error; captureClosed?: boolean; takeKept?: boolean; localOnly?: boolean; dictation?: { preferences: DictationPreferences; language: string } } | null = null;
   private approvalDecision: ((approved: boolean) => void) | null = null;
   private initialization: Promise<void> | null = null;
   private activityStarted = false;
@@ -202,6 +202,8 @@ export class MobileController {
       if (stopCue) await stopCue;
       active.signal.throwIfAborted();
       this.update(this.state.intent === 'dictation' ? { transcript, ...this.appendTake(transcript) } : { transcript });
+      // Once the take is in the draft, a late Cancel or a failed cache cleanup must not report it as discarded.
+      operation.takeKept = this.state.intent === 'dictation';
       if (this.state.intent === 'agent') {
         // Agent work can outlive the foreground app; release its audio before requesting background time.
         try { await this.ports.recorder.discard(); }
@@ -463,7 +465,7 @@ export class MobileController {
     this.keyboardRun = false;
     this.approvalDecision = null;
     this.update({ phase: 'idle', approval: null, approvalNotified: false,
-      status: this.state.intent === 'dictation' ? (active.signal.aborted ? 'Take discarded.' : error ? 'Dictation failed.' : 'Done.')
+      status: this.state.intent === 'dictation' ? (operation.takeKept ? 'Done.' : active.signal.aborted ? 'Take discarded.' : error ? 'Dictation failed.' : 'Done.')
         : this.interrupted ? 'Interrupted. Tools already started may still finish. Start a new command when ready.' : active.signal.aborted ? 'Cancelled. Tools already started may still finish.' : error ? 'Could not complete the command.' : 'Done.',
       error: active.signal.aborted ? null : error ? settingsError(error) : null,
     });

@@ -159,7 +159,7 @@ final class VoiceKeyControl: UIControl {
         let markRect = CGRect(x: cap.midX - markSize / 2, y: markMidY - markSize / 2, width: markSize, height: markSize)
         let agent = mode == .agent
         let mark = agent ? VoiceMarks.bot : VoiceMarks.mic
-        mark.withTintColor(VoiceMarks.ink(agent: agent, dark: palette.isDark), renderingMode: .alwaysOriginal).draw(in: markRect)
+        mark.withTintColor(VoiceMarks.ink(agent: agent, dark: inStrip ? palette.isDark : palette.keysAreDark), renderingMode: .alwaysOriginal).draw(in: markRect)
     }
 }
 

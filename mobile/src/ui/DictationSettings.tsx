@@ -220,7 +220,7 @@ export function ModelDownload({ retry, preparing, onPress }: { retry: boolean; p
 }
 
 export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; dictation: Dictation; onInstallModel: () => void }) {
-  const { preferences, readiness, update, requestMicrophone } = dictation;
+  const { preferences, readiness, update, refresh, requestMicrophone } = dictation;
   const practice = useNativeState('');
   const session = app.keyboardSession;
   const model = modelCheck(app);
@@ -267,8 +267,9 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
           )}
         </Section>
       ) : null}
-      <Section title="Practice" footer={<Text>Hold the globe key to switch to Shuddhalekhan. This field clears when you leave setup.</Text>}>
-        <TextField text={practice} placeholder="Try the keyboard here" />
+      <Section title="Practice" footer={<Text>Hold the globe key to switch to Shuddhalekhan.</Text>}>
+        {/* The app stays in front while practising, so re-read the keyboard checks when the field loses focus. */}
+        <TextField text={practice} placeholder="Try the keyboard here" onFocusChange={focused => { if (!focused) refresh(); }} />
       </Section>
       <Section
         title="Setup"

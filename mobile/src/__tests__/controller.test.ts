@@ -288,3 +288,23 @@ test('Stop during interruption cleanup never sends the retained audio', async ()
   expect(native.calls.stops).toBe(0);
   cleanup.resolve();
 });
+
+test('a Cancel during recording cleanup keeps the finished take and does not call it discarded', async () => {
+  const cleanup = Promise.withResolvers<void>();
+  const controller = new MobileController({
+    recorder: { ...recorder().port, discard: () => cleanup.promise }, fetch,
+    loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'on-device' }),
+    saveSettings: async value => value,
+    transcribeOnDevice: async () => 'Kept line.',
+  });
+  await controller.initialize();
+  controller.editDraft('Edited.');
+  await controller.startRecording('dictation');
+  const stopped = controller.stopRecording();
+  await when(controller, () => controller.getSnapshot().draft === 'Edited.\nKept line.');
+  controller.cancel();
+  cleanup.resolve();
+  await stopped;
+  await when(controller, () => controller.getSnapshot().phase === 'idle');
+  expect(controller.getSnapshot()).toMatchObject({ draft: 'Edited.\nKept line.', status: 'Done.', error: null });
+});
