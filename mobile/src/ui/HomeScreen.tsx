@@ -1,15 +1,13 @@
 import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
-import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Keyboard, KeyboardAvoidingView, Linking, TextInput, Easing, Pressable, ScrollView, type ScrollViewInstance, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { humanizeName } from '@shuddhalekhan/shared/mcp';
-import { Host, Picker, Text as SwiftText } from '@expo/ui/swift-ui';
-import { disabled, pickerStyle, tag } from '@expo/ui/swift-ui/modifiers';
 import { isParakeetLanguage, languageLabel } from '../languages';
-import { recordingLimitSeconds, transcriptionReady } from '../providers';
+import { transcriptionProviders, transcriptionReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
 import type { AgentStep } from '@shuddhalekhan/shared/agent-loop';
-import { Button, Card, ReducedMotionContext, color, styles as kit, type } from './kit';
+import { ActionRow, Button, Card, ReducedMotionContext, color, styles as kit, type } from './kit';
 import { Markdown } from './Markdown';
 import { useDictation } from './useDictation';
 import type { SettingsPage } from './SettingsScreen';
@@ -29,14 +27,31 @@ const restStatus = new Set(['Ready to record.', 'Done.']);
 
 export function HomeScreen({ app, onOpenSettings, onReviewApproval }: { app: App; onOpenSettings: (page?: SettingsPage) => void; onReviewApproval: () => void }) {
   const { settings, phase, transcript, response, status, error } = app;
-  const [picked, setPicked] = useState<Intent>('dictation');
+  const [picked, setPicked] = useState<Intent>(app.intent);
+  const { preferences, readiness } = useDictation();
+  const [editing, setEditing] = useState(false);
+  const scroll = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    if (phase !== 'idle' || app.activityOpenCount || status === 'Dictation ready to copy.' || app.runId) {
+      setPicked(app.intent);
+    }
+  }, [app.intent, app.activityOpenCount, app.runId, phase, status]);
+  useEffect(() => {
+    if (phase !== 'idle') { Keyboard.dismiss(); setEditing(false); }
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [phase, picked]);
   const idle = phase === 'idle';
   // While a run is in flight the hook's intent is the truth; the picker only matters at rest.
   const intent: Intent = idle ? (settings.agentEnabled ? picked : 'dictation') : app.intent;
   const onDevice = settings.transcriptionSource === 'on-device';
   const configured = onDevice ? app.localModel.kind === 'ready' : transcriptionReady(settings);
   const canRetry = idle && settings.agentEnabled && transcript.trim() !== '';
-  const setupCard = idle && !configured && !app.keyboardSession.active;
+  const setupCard = idle && !configured && !app.draft;
+  const denied = readiness?.microphone === 'denied';
+  const source = onDevice ? 'On this iPhone' : transcriptionProviders.find(p => p.value === settings.transcriptionProvider)?.label;
+  const writing = intent === 'dictation';
+  const style = preferences?.style === 'legacy' ? 'Original' : preferences?.style;
+  const hasAnswer = app.intent === 'agent' && !!(transcript || response || app.turns.length);
   const line = (status && !restStatus.has(status) ? status : '') || busyLabel[phase] || '';
   // iOS ignores accessibilityLiveRegion, so VoiceOver hears changes only when announced. One announcement per
   // change (an error wins), and none for what was already on screen when Home mounted.
@@ -53,89 +68,139 @@ export function HomeScreen({ app, onOpenSettings, onReviewApproval }: { app: App
   return (
     <SafeAreaView style={home.screen}>
       <View style={home.header}>
-        <Text style={[type.largeTitle, { flexShrink: 1 }]} accessibilityRole="header">Shuddhalekhan</Text>
-        <Button label="Settings" systemImage="gearshape" iconOnly kind="ghost" onPress={() => onOpenSettings()} disabled={!idle} />
+        <Text style={[type.headline, { flexShrink: 1 }]}>Shuddhalekhan</Text>
+        {editing && app.keyboardSession.active ? <Button label="Stop session" kind="destructive" small onPress={() => { void app.stopKeyboardSession(); }} /> : null}
+        <Button label={editing ? 'Done' : 'Settings'} kind={editing ? 'primary' : 'ghost'}
+          onPress={editing ? Keyboard.dismiss : () => onOpenSettings()} disabled={!idle} />
       </View>
-
-      <ScrollView contentContainerStyle={home.content} contentInsetAdjustmentBehavior="automatic">
-        {error ? (
-          <Card>
-            <Text style={[type.body, { color: color.red }]} selectable accessibilityRole="alert">{error}</Text>
-            {phase !== 'loading' ? <Button label="Dismiss" kind="ghost" small onPress={app.dismissError} /> : (
-              <Button label="Reset Saved Settings" kind="destructive" small onPress={() => Alert.alert(
-                'Reset saved settings?',
-                'This removes your saved provider settings, API keys, and MCP configuration. You will need to enter them again.',
-                [{ text: 'Cancel', style: 'cancel' }, { text: 'Reset Settings', style: 'destructive', onPress: () => { void app.resetSettings(); } }],
-              )} />
-            )}
-          </Card>
-        ) : null}
-
-        {app.activityNotice ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
-
-        {app.approval ? (
-          <Card agent>
-            <Text style={type.headline}>{humanizeName(app.approval.toolName)}</Text>
-            <Text style={type.footnote}>From {app.approval.serverName}</Text>
-            <Button label="Review Request" kind="agent" wide onPress={onReviewApproval} />
-          </Card>
-        ) : null}
-
-        {setupCard ? (
-          <Card>
-            <Text style={type.headline}>{onDevice ? 'Download a speech model' : 'Set up transcription'}</Text>
-            <Text style={type.footnote}>{onDevice ? localModelHint(app.localModel) : "Add your provider's key or endpoint. Use your computer's LAN address, not localhost."}</Text>
-            <Button label="Open Settings" kind="primary" wide onPress={() => onOpenSettings('transcription')} />
-          </Card>
-        ) : null}
-
-        <View style={home.hero}>
-          {settings.agentEnabled ? (
-            <Host matchContents={{ vertical: true }} colorScheme="dark" style={home.modes}>
-              <Picker selection={intent} onSelectionChange={v => setPicked(v === 'agent' ? 'agent' : 'dictation')} modifiers={[pickerStyle('segmented'), disabled(!idle)]}>
-                <SwiftText modifiers={[tag('dictation')]}>Dictation</SwiftText>
-                <SwiftText modifiers={[tag('agent')]}>Agent</SwiftText>
-              </Picker>
-            </Host>
-          ) : null}
-          <RecordControl app={app} intent={intent} configured={configured} />
-          <Text style={[type.footnote, home.status]} accessibilityLiveRegion="polite" selectable>{line}</Text>
+      {settings.agentEnabled ? (
+        <View style={home.modes}>
+          {(['dictation', 'agent'] as const).map(value => (
+            <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: intent === value, disabled: !idle || editing }}
+              disabled={!idle || editing} onPress={() => setPicked(value)}
+              style={[home.mode, intent === value && { backgroundColor: '#454548' }]}>
+              <Text style={[type.footnote, { fontWeight: '600', color: intent === value ? color.text : color.muted }]}>
+                {value === 'dictation' ? 'Dictation' : 'Agent'}
+              </Text>
+            </Pressable>
+          ))}
         </View>
+      ) : null}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        <ScrollView ref={scroll} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="never" contentContainerStyle={home.content}>
+          {error ? (
+            <Card>
+              <Text style={[type.body, { color: color.red }]} selectable accessibilityRole="alert">{error}</Text>
+              {phase !== 'loading' ? <Button label="Dismiss" kind="ghost" small onPress={app.dismissError} /> : (
+                <Button label="Reset Saved Settings" kind="destructive" small onPress={() => Alert.alert(
+                  'Reset saved settings?',
+                  'This removes your saved provider settings, API keys, and MCP configuration. You will need to enter them again.',
+                  [{ text: 'Cancel', style: 'cancel' }, { text: 'Reset Settings', style: 'destructive', onPress: () => { void app.resetSettings(); } }],
+                )} />
+              )}
+            </Card>
+          ) : null}
 
-        {/* One slot for both states, so starting a session doesn't remount the card mid-layout. */}
-        <KeyboardSession app={app} onSetUp={() => onOpenSettings('keyboard')} />
+          {app.activityNotice ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
 
-        {app.intent === 'agent' && (transcript || response || app.turns.length > 0) ? (
-          <Card agent>
-            <Text style={[type.caption, { color: color.vermilion }]} accessibilityRole="header">Agent</Text>
-            {app.turns.map((turn, index) => (
-              <View key={index} style={home.turn}>
-                <Bubble text={turn.command} />
-                <Markdown>{turn.response}</Markdown>
+          {app.approval ? (
+            <Card agent>
+              <Text style={type.headline}>{humanizeName(app.approval.toolName)}</Text>
+              <Text style={type.footnote}>From {app.approval.serverName}</Text>
+              <Button label="Review Request" kind="agent" wide onPress={onReviewApproval} />
+            </Card>
+          ) : null}
+
+          {setupCard && !editing ? (
+            <Card>
+              <Text style={type.headline}>{onDevice ? 'Download a speech model' : 'Set up transcription'}</Text>
+              <Text style={type.footnote}>{onDevice ? localModelHint(app.localModel) : "Add your provider's key or endpoint. Use your computer's LAN address, not localhost."}</Text>
+            </Card>
+          ) : null}
+
+          {idle && denied && !editing ? (
+            <Card>
+              <Text style={type.headline}>Microphone access is off</Text>
+            </Card>
+          ) : null}
+          {writing ? (
+            <>
+              <View style={home.row}>
+                <Text style={type.largeTitle} accessibilityRole="header">Draft</Text>
+                {idle && app.draft ? <Button label="Clear" kind="destructive" onPress={() =>
+                  Alert.alert('Clear this draft?', 'This removes all the text in your draft.', [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Clear', style: 'destructive', onPress: () => app.editDraft('') },
+                  ])} /> : null}
               </View>
-            ))}
-            {transcript ? <Bubble text={transcript} /> : null}
-            {response ? <Steps steps={app.steps} /> : null}
-            {response ? <Markdown>{response}</Markdown> : null}
-            <View style={kit.buttons}>
-              <CopyShare text={response || transcript} />
-              {canRetry && !response ? <Button label="Send Again" systemImage="paperplane" small kind="agent" onPress={app.retryAgent} /> : null}
+              <TextInput
+                accessibilityLabel="Dictation draft" multiline scrollEnabled={false}
+                placeholder={phase === 'recording' ? 'Listening…' : 'Speak or type here…'}
+                placeholderTextColor={color.muted} selectionColor={color.blue}
+                keyboardAppearance="dark" editable={idle} value={app.draft} onChangeText={app.editDraft}
+                onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} style={home.editor}
+              />
+              {app.draft.trim() ? (
+                <View style={kit.buttons}>
+                  <CopyShare text={app.draft} />
+                  {settings.agentEnabled && idle ? <Button label="Send to Agent" small kind="agent" onPress={app.sendDraft} /> : null}
+                  {idle && app.draftBeforeTake !== null ? (
+                    <Button label="Undo take" small onPress={() => {
+                      if (app.draftBeforeTake !== null) app.editDraft(app.draftBeforeTake);
+                    }} />
+                  ) : null}
+                </View>
+              ) : null}
+              {!app.draft && !editing ? <Text style={type.footnote}>Each take adds a new line. Copy or share your draft before closing the app.</Text> : null}
+              {idle ? (
+                <View style={kit.group}>
+                  <ActionRow title="Writing style" detail={style ? style.charAt(0).toUpperCase() + style.slice(1) : undefined} onPress={() => onOpenSettings('style')} />
+                  <ActionRow title="Vocabulary" onPress={() => onOpenSettings('vocabulary')} />
+                </View>
+              ) : null}
+            </>
+          ) : hasAnswer ? (
+            <Card agent>
+              <Text style={[type.caption, { color: color.vermilion }]} accessibilityRole="header">Agent</Text>
+              {app.turns.map((turn, index) => (
+                <View key={index} style={home.turn}>
+                  <Bubble text={turn.command} />
+                  <Markdown>{turn.response}</Markdown>
+                </View>
+              ))}
+              {transcript ? <Bubble text={transcript} /> : null}
+              {response ? <Steps steps={app.steps} /> : null}
+              {response ? <Markdown>{response}</Markdown> : null}
+              <View style={kit.buttons}>
+                <CopyShare text={response || transcript} />
+                {canRetry && !response ? <Button label="Send Again" small kind="agent" onPress={app.retryAgent} /> : null}
+              </View>
+              {app.canReply ? <Text style={type.caption}>Record an Agent command to reply, or Clear to start over.</Text> : null}
+            </Card>
+          ) : (
+            <View style={home.empty}>
+              <Text style={type.largeTitle}>Ask your agent</Text>
+              <Text style={type.body}>Speak a command, then record a reply while the answer is here. Clear the answer to start fresh.</Text>
             </View>
-            {app.canReply ? <Text style={type.caption}>Record an Agent command to reply, or Clear to start over.</Text> : null}
-          </Card>
-        ) : transcript ? (
-          <Card>
-            <Text style={type.caption} accessibilityRole="header">Transcript</Text>
-            <Text style={type.body} selectable>{transcript}</Text>
-            <View style={kit.buttons}>
-              <CopyShare text={transcript} />
-              {canRetry ? <Button label="Send to Agent" systemImage="paperplane" small kind="agent" onPress={app.retryAgent} /> : null}
-            </View>
-          </Card>
+          )}
+          {!writing && idle && hasAnswer ? <Button label="Clear conversation" kind="ghost" onPress={app.clearResults} /> : null}
+          {idle && !app.keyboardSession.active ? (
+            <KeyboardSession app={app} minutes={preferences?.sessionMinutes ?? 10} onSetUp={() => onOpenSettings('keyboard')} />
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
+      <View style={home.dock}>
+        {app.keyboardSession.active && idle ? <KeyboardSession app={app} minutes={preferences?.sessionMinutes ?? 10} onSetUp={() => onOpenSettings('keyboard')} /> : null}
+        {line && !error ? <Text style={[type.footnote, home.status]} accessibilityLiveRegion="polite">{line}</Text> : null}
+        {idle ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Change transcription settings" onPress={() => onOpenSettings('transcription')} style={home.source}>
+            <Text style={type.footnote}>{languageLabel(settings.language)}  ·  {source}  ›</Text>
+          </Pressable>
         ) : null}
-
-        {idle && (transcript || response || app.turns.length > 0) ? <View style={home.clear}><Button label="Clear" kind="ghost" onPress={app.clearResults} /></View> : null}
-      </ScrollView>
+        {idle && (!configured || denied) ? (
+          <Button label={denied ? 'Allow microphone in Settings' : 'Set up dictation'} wide kind="primary" onPress={() => denied ? void Linking.openSettings() : onOpenSettings('transcription')} />
+        ) : <RecordControl app={app} intent={intent} configured={configured} />}
+      </View>
     </SafeAreaView>
   );
 }
@@ -152,7 +217,7 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
   const { phase } = app;
   const agent = intent === 'agent';
   const tint = agent ? color.vermilion : color.blue;
-  const shape = { borderRadius: agent ? 16 : 56 };
+  const shape = { borderRadius: 17 };
   const recording = phase === 'recording';
   const busy = !recording && phase !== 'idle' && phase !== 'loading';
   const mode = recording ? 'recording' : busy ? 'busy' : 'idle';
@@ -164,7 +229,7 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
   const [scale] = useState(() => Animated.multiply(press, settle));
   const [halo] = useState(() => ({
     opacity: level.interpolate({ inputRange: [0, 1], outputRange: [0.14, 0.26] }),
-    transform: [{ scale: level.interpolate({ inputRange: [0, 1], outputRange: [1, 1.26] }) }],
+    transform: [{ scale: level.interpolate({ inputRange: [0, 1], outputRange: [1, 1.045] }) }],
   }));
   const pressedWhileRecording = useRef<boolean | null>(null);
   const pressTo = (toValue: number) => {
@@ -195,18 +260,19 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
 
   // A keyboard session gives up the microphone to a tap here, but not mid-utterance.
   const off = !recording && (phase !== 'idle' || !configured || app.keyboardSession.busy || app.keyboardSession.starting);
-  const limit = recordingLimitSeconds(app.settings);
+  const limit = app.recordingLimit;
   const m = Math.floor(app.elapsedSeconds / 60);
   const s = String(app.elapsedSeconds % 60).padStart(2, '0');
-  // Ochre marks the approaching time limit, as on the desktop pill; recording stops on its own at zero.
+  // Switch from elapsed time to a countdown before the provider stops the take.
   const left = limit - app.elapsedSeconds;
   const ending = left <= 10;
 
   return (
-    <>
+    <View style={home.transport}>
+      {recording || busy ? <Button label="Cancel" onPress={app.cancel} /> : null}
       <View style={home.record}>
         {recording ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, shape, { backgroundColor: tint }, halo]} /> : null}
-        <Animated.View style={{ transform: [{ scale }] }}>
+        <Animated.View style={{ width: '100%', transform: [{ scale }] }}>
           <Pressable
             // A press acts as what it was when the finger landed: holding Stop through an auto-stop must not start a recording.
             onPress={() => {
@@ -223,32 +289,38 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
             accessibilityRole="button"
             accessibilityLabel={recording ? (agent ? 'Stop and send to agent' : 'Stop and transcribe')
               : busy ? busyLabel[phase] : agent ? 'Record agent command' : 'Start dictation'}
+            accessibilityValue={recording ? { text: ending ? `Stops in ${Math.max(0, left)} seconds` : `${m} minutes ${s} seconds` } : undefined}
             accessibilityHint={recording || busy ? undefined
               : `Records up to ${limit % 60 === 0 ? `${limit / 60} minutes` : `${limit} seconds`}${app.keyboardSession.active ? ' and ends the keyboard session' : ''}`}
             accessibilityState={{ disabled: off, busy }}
-            style={({ pressed }) => [home.button, shape, recording ? { backgroundColor: tint } : [home.buttonIdle, { borderColor: tint }],
-              pressed && (recording ? { opacity: 0.8 } : { backgroundColor: color.raised }), off && !busy && { opacity: 0.4 }]}
+            style={({ pressed }) => [home.button, shape, { backgroundColor: busy ? color.raised : recording ? '#C62C31' : agent ? '#AD3F27' : color.primary, opacity: pressed || (off && !busy) ? 0.55 : 1 }]}
           >
             {recording ? <View style={home.stopGlyph} />
-              : busy ? <ActivityIndicator color={tint} size="large" />
-                : <View style={[home.micGlyph, { backgroundColor: tint, borderRadius: agent ? 4 : 17 }]} />}
+              : busy ? <ActivityIndicator color={tint} />
+                : <VoiceMark />}
+            <Text style={[type.headline, { color: busy ? tint : color.onSignal, flexShrink: 1 }]}>
+              {recording ? agent ? 'Stop and send' : 'Stop' : busy ? busyLabel[phase] : agent ? app.canReply ? 'Record reply' : 'Ask agent' : app.draft ? 'Add a take' : 'Dictate'}
+            </Text>
+            {recording ? <Text style={[type.headline, home.timer, { color: color.onSignal, flexShrink: 1 }]}>{ending ? `Stops in ${Math.max(0, left)} s` : `${m}:${s}`}</Text> : null}
           </Pressable>
         </Animated.View>
       </View>
-      {recording ? (
-        <Text style={[type.title, home.timer, { color: ending ? color.ochre : tint }]} accessibilityLabel={`Recording, ${m} minutes ${s} seconds`}>
-          {ending ? `Stops in ${Math.max(0, left)} s` : `${m}:${s}`}
-        </Text>
-      ) : null}
-      {recording || busy ? <Button label="Cancel" kind="ghost" onPress={app.cancel} /> : null}
-    </>
+    </View>
+  );
+}
+
+function VoiceMark() {
+  return (
+    <View style={home.mark} accessibilityElementsHidden>
+      {[8, 17, 26, 13, 21, 9].map(height => <View key={height} style={{ height, width: 3, borderRadius: 2, backgroundColor: color.onSignal }} />)}
+    </View>
   );
 }
 
 // Native owns the session; this only starts, shows, and stops it. The countdown keeps the open mic obvious.
-function KeyboardSession({ app, onSetUp }: { app: App; onSetUp: () => void }) {
+function KeyboardSession({ app, minutes, onSetUp }: { app: App; minutes: number; onSetUp: () => void }) {
   const session = app.keyboardSession;
-  const minutes = useDictation().preferences?.sessionMinutes ?? 10;
+
   if (!session.available) return null;
   if (session.active) {
     const m = Math.floor(session.remainingSeconds / 60);
@@ -256,10 +328,10 @@ function KeyboardSession({ app, onSetUp }: { app: App; onSetUp: () => void }) {
     return (
       <Card>
         <View style={home.sessionRow}>
-          <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flexGrow: 1, flexBasis: 135, gap: 2 }}>
             <Text style={type.headline} accessibilityRole="header">Keyboard session on</Text>
             <Text style={type.footnote}>
-              {session.remainingSeconds === 0 && session.busy ? 'Finishing this utterance…' : 'Switch back and use the keyboard. Only audio between Dictate and Stop is kept. Recording here ends the session.'}
+              {session.remainingSeconds === 0 && session.busy ? 'Finishing this utterance…' : 'Mic on. Switch apps to dictate. Recording here ends the session.'}
             </Text>
           </View>
           <Text style={[type.title, home.timer, { color: session.remainingSeconds <= 60 ? color.ochre : color.blue }]} accessibilityLabel={`${m} minutes ${s} seconds left`}>
@@ -274,18 +346,22 @@ function KeyboardSession({ app, onSetUp }: { app: App; onSetUp: () => void }) {
   const ready = supported && app.localModel.kind === 'ready';
   const detail = session.endedReason ? `Last session ended: ${session.endedReason}`
     : app.preparingModel ? 'Preparing speech recognition…'
-      : ready ? `Use the Shuddhalekhan keyboard in any app for ${minutes} minutes.`
+      : ready ? `Dictate in other apps for ${minutes} minutes.`
         : supported ? 'Needs the on-device Parakeet model.'
           : `Parakeet doesn't support ${languageLabel(app.settings.language)}.`;
+  if (!ready) return (
+    <View style={kit.group}>
+      <ActionRow title="Set up keyboard" detail={detail} onPress={onSetUp} disabled={app.phase !== 'idle'} />
+    </View>
+  );
   return (
     <Card>
       <View style={home.sessionRow}>
-        <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flexGrow: 1, flexBasis: 135, gap: 2 }}>
           <Text style={type.headline} accessibilityRole="header">Keyboard</Text>
           <Text style={[type.footnote, session.endedReason ? { color: color.red } : null]}>{detail}</Text>
         </View>
-        {ready ? (
-          <Button
+        <Button
             label={session.starting ? 'Starting…' : 'Start'}
             kind="primary"
             small
@@ -294,8 +370,7 @@ function KeyboardSession({ app, onSetUp }: { app: App; onSetUp: () => void }) {
               app.startKeyboardSession().catch((e: unknown) => Alert.alert('Keyboard session', e instanceof Error ? e.message : 'Could not start the session.'));
             }}
           />
-        ) : null}
-        <Button label="Set Up" kind={ready ? 'ghost' : 'secondary'} small onPress={onSetUp} disabled={app.phase !== 'idle'} />
+        <Button label="Options" kind="ghost" small onPress={onSetUp} disabled={app.phase !== 'idle'} />
       </View>
     </Card>
   );
@@ -346,20 +421,24 @@ function Steps({ steps }: { steps: AgentStep[] }) {
 
 function CopyShare({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
+  useEffect(() => { setCopied(false); }, [text]);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
   return (
     <>
       <Button
-        label={copied ? 'Copied' : 'Copy'}
-        systemImage={copied ? 'checkmark' : 'doc.on.doc'}
+        label={copied ? 'Copied' : 'Copy'} kind="ghost"
         small
         onPress={() => {
           Clipboard.setStringAsync(text).then(() => {
             setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
           }, () => Alert.alert('Could not copy', 'Try selecting the text and copying it.'));
         }}
       />
-      <Button label="Share" systemImage="square.and.arrow.up" small onPress={() => {
+      <Button label="Share" kind="ghost" small onPress={() => {
         void Share.share({ message: text }).catch(() => Alert.alert('Could not share', 'Try copying the text instead.'));
       }} />
     </>
@@ -369,18 +448,22 @@ function CopyShare({ text }: { text: string }) {
 const home = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.page },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 },
-  content: { padding: 20, gap: 16, paddingBottom: 48 },
-  hero: { alignItems: 'center', gap: 16, paddingVertical: 12 },
-  modes: { alignSelf: 'stretch' },
-  record: { width: 112, height: 112 },
-  button: { width: 112, height: 112, alignItems: 'center', justifyContent: 'center' },
-  buttonIdle: { borderWidth: 2, backgroundColor: color.card },
-  micGlyph: { width: 34, height: 34 },
-  stopGlyph: { width: 32, height: 32, borderRadius: 5, backgroundColor: color.onSignal },
+  content: { flexGrow: 1, padding: 20, gap: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  empty: { flex: 1, justifyContent: 'center', gap: 12 },
+  editor: { fontSize: 23, lineHeight: 33, minHeight: 112, color: color.text, padding: 0, textAlignVertical: 'top' },
+  dock: { paddingHorizontal: 20, paddingBottom: 10, paddingTop: 6, gap: 6, alignItems: 'stretch', borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.hairline },
+  source: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  mark: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  modes: { marginHorizontal: 20, marginVertical: 6, flexDirection: 'row', padding: 3, backgroundColor: color.card, borderRadius: 12 },
+  mode: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 34, borderRadius: 9 },
+  transport: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  record: { flex: 1 },
+  button: { minHeight: 58, padding: 14, flexDirection: 'row', gap: 12, alignItems: 'center', justifyContent: 'center' },
+  stopGlyph: { width: 18, height: 18, borderRadius: 4, backgroundColor: color.onSignal },
   timer: { fontVariant: ['tabular-nums'] },
   status: { textAlign: 'center', minHeight: 18 },
-  sessionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  clear: { alignItems: 'center' },
+  sessionRow: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', gap: 8 },
   turn: { gap: 8, opacity: 0.75 },
   steps: { gap: 6 },
   step: { gap: 2, backgroundColor: color.raised, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },

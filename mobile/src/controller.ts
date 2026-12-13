@@ -14,7 +14,7 @@ import type { DictationPreferences } from './dictation-preference-schema';
 export type RecordingIntent = 'dictation' | 'agent';
 type Phase = 'loading' | 'idle' | 'requestingPermission' | 'recording' | 'transcribing' | 'running' | 'awaitingApproval';
 type State = {
-  settings: MobileSettings; phase: Phase; intent: RecordingIntent; transcript: string; response: string;
+  settings: MobileSettings; phase: Phase; intent: RecordingIntent; draft: string; draftBeforeTake: string | null; transcript: string; response: string;
   status: string; error: string | null; approval: PendingApproval | null; recordingStartedAt: number | null;
   runId: string | null; activityNotice: string | null; activityOpenCount: number;
   approvalNotified: boolean;
@@ -42,7 +42,7 @@ export type Recorder = {
 
 /** Owns single-flight work independently of React renders and native permission dialogs. */
 export class MobileController {
-  private state: State = { settings: defaultSettings, phase: 'loading', intent: 'dictation', transcript: '', response: '', status: 'Loading settings…', error: null, approval: null, recordingStartedAt: null, runId: null, activityNotice: null, activityOpenCount: 0, approvalNotified: false, approvalReviewId: null, canReply: false, turns: [], steps: [] };
+  private state: State = { settings: defaultSettings, phase: 'loading', intent: 'dictation', draft: '', draftBeforeTake: null, transcript: '', response: '', status: 'Loading settings…', error: null, approval: null, recordingStartedAt: null, runId: null, activityNotice: null, activityOpenCount: 0, approvalNotified: false, approvalReviewId: null, canReply: false, turns: [], steps: [] };
   private listeners = new Set<() => void>();
   private operation: { kind: 'working' | 'finishing'; controller: AbortController; captureFailure?: Error; captureClosed?: boolean; localOnly?: boolean; dictation?: { preferences: DictationPreferences; language: string } } | null = null;
   private approvalDecision: ((approved: boolean) => void) | null = null;
@@ -101,6 +101,18 @@ export class MobileController {
       }
     } catch { this.update({ activityNotice: 'Could not restore the last agent result.' }); }
     if (settingsLoaded) this.update({ phase: 'idle', status });
+  }
+
+  editDraft = (draft: string) => {
+    if (this.state.phase === 'idle' && !this.operation) this.update({ draft, draftBeforeTake: null, ...(this.state.intent === 'dictation' ? { transcript: '' } : {}) });
+  };
+
+  private appendTake(transcript: string) {
+    const { draft } = this.state;
+    return {
+      draftBeforeTake: draft,
+      draft: draft && !draft.endsWith('\n') ? draft + '\n' + transcript : draft + transcript,
+    };
   }
 
   startControlDictation = () => this.startRecording('dictation', { localOnly: true });
@@ -189,7 +201,7 @@ export class MobileController {
       // Recognition can start immediately. Keep the recording route until the Stop cue finishes.
       if (stopCue) await stopCue;
       active.signal.throwIfAborted();
-      this.update({ transcript });
+      this.update(this.state.intent === 'dictation' ? { transcript, ...this.appendTake(transcript) } : { transcript });
       if (this.state.intent === 'agent') {
         // Agent work can outlive the foreground app; release its audio before requesting background time.
         try { await this.ports.recorder.discard(); }
@@ -209,7 +221,7 @@ export class MobileController {
     if (this.state.phase !== 'idle' || this.operation || this.backgrounded) return false;
     this.setConversation(null);
     this.update({
-      intent: 'dictation', transcript, response: '', turns: [], steps: [],
+      intent: 'dictation', ...this.appendTake(transcript), transcript, response: '', turns: [], steps: [],
       status: 'Dictation ready to copy.', error: null, runId: null,
     });
     return true;
@@ -303,6 +315,15 @@ export class MobileController {
     this.update({ response: result.text, steps: result.steps });
     this.setConversation(result.messages);
   }
+
+  sendDraft = () => {
+    const { draft, settings, phase } = this.state;
+    if (phase !== 'idle' || this.operation || this.backgrounded || !settings.agentEnabled || !draft.trim()) return;
+    this.setConversation(null);
+    this.history = [];
+    this.update({ transcript: draft, turns: [], response: '', steps: [] });
+    this.retryAgent();
+  };
 
   retryAgent = () => {
     if (this.state.phase !== 'idle' || this.operation || this.backgrounded || !this.state.transcript) return;
@@ -402,7 +423,7 @@ export class MobileController {
     const resolve = this.approvalDecision;
     this.approvalDecision = null;
     resolve?.(false);
-    this.update({ status: 'Cancelling… A tool already started may still finish.' });
+    this.update({ status: this.state.intent === 'dictation' ? 'Cancelling…' : 'Cancelling… A tool already started may still finish.' });
     // Permission/preparation and network operations release their own work before another run starts.
     if (this.state.phase === 'recording') void this.finish(this.operation.controller);
   };
@@ -442,7 +463,8 @@ export class MobileController {
     this.keyboardRun = false;
     this.approvalDecision = null;
     this.update({ phase: 'idle', approval: null, approvalNotified: false,
-      status: this.interrupted ? 'Interrupted. Tools already started may still finish. Start a new command when ready.' : active.signal.aborted ? 'Cancelled. Tools already started may still finish.' : error ? 'Could not complete the command.' : 'Done.',
+      status: this.state.intent === 'dictation' ? (active.signal.aborted ? 'Take discarded.' : error ? 'Dictation failed.' : 'Done.')
+        : this.interrupted ? 'Interrupted. Tools already started may still finish. Start a new command when ready.' : active.signal.aborted ? 'Cancelled. Tools already started may still finish.' : error ? 'Could not complete the command.' : 'Done.',
       error: active.signal.aborted ? null : error ? settingsError(error) : null,
     });
   }

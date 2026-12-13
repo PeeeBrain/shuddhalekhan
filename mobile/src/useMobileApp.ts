@@ -310,6 +310,7 @@ export function useMobileApp() {
       try { return Math.min(1, Math.max(0, ((recorder.getStatus().metering ?? -160) + 50) / 50)); }
       catch { return 0; }
     },
+    sendDraft: controller.sendDraft, editDraft: controller.editDraft, recordingLimit: controller.recordingLimitSeconds(),
     stopRecording: controller.stopRecording, cancel: controller.cancel,
     retryAgent: controller.retryAgent, resolveApproval: controller.resolveApproval,
     saveSettings: controller.saveSettings, resetSettings: controller.resetSettings,

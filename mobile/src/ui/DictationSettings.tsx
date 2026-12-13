@@ -4,8 +4,8 @@ import {
   Button, HStack, Image, Label, LabeledContent, Link, NavigationLink, Picker, Section, Spacer, Text, TextField, Toggle, VStack, useNativeState,
 } from '@expo/ui/swift-ui';
 import {
-  accessibilityAddTraits, accessibilityElement, accessibilityHidden, autocorrectionDisabled, disabled, font, foregroundStyle, layoutPriority,
-  multilineTextAlignment, pickerStyle, submitLabel, tag, textInputAutocapitalization,
+  accessibilityAddTraits, accessibilityElement, accessibilityHidden, autocorrectionDisabled, disabled, font, foregroundStyle,
+  pickerStyle, submitLabel, tag, textInputAutocapitalization,
 } from '@expo/ui/swift-ui/modifiers';
 import type { DictationPreferences, DictationStyle, SessionMinutes } from '../dictation-preferences';
 import { isParakeetLanguage, languageLabel } from '../languages';
@@ -62,7 +62,7 @@ export function DictationOutput({ dictation }: { dictation: Dictation }) {
           <LabeledContent label={<Label title="Style" systemImage="textformat" />}><Text>{styleLabel(preferences.style)}</Text></LabeledContent>
         </NavigationLink>
         <NavigationLink value="vocabulary">
-          <LabeledContent label={<Label title="Vocabulary" systemImage="character.book.closed" />}>
+          <LabeledContent label={<Label title="Vocabulary" systemImage="plus" />}>
             <Text>{preferences.vocabularyEnabled ? `${preferences.vocabulary.length} terms` : 'Off'}</Text>
           </LabeledContent>
         </NavigationLink>
@@ -85,7 +85,7 @@ export function StylePicker({ preferences, update }: { preferences: DictationPre
     ? 'You are using the original formatting from before styles. Choose one to change how new dictation looks; past results stay as they are.'
     : 'Applies to your next dictation. You can also change it from the keyboard.';
   return (
-    <Section footer={<Text>{footer}</Text>}>
+    <Section title={`Current style · ${styleLabel(preferences.style)}`} footer={<Text>{footer}</Text>}>
       <Picker
         label="Style"
         selection={preferences.style}
@@ -176,9 +176,11 @@ function CheckRow({ check }: { check: Check }) {
   return (
     <HStack spacing={12} modifiers={[accessibilityElement('combine')]}>
       <Image systemName={look.icon} color={look.tint} modifiers={[accessibilityHidden()]} />
-      <Text modifiers={[layoutPriority(1)]}>{check.title}</Text>
-      <Spacer minLength={8} />
-      <Text modifiers={[foregroundStyle(look.tint), multilineTextAlignment('trailing')]}>{check.status}</Text>
+      <VStack alignment="leading" spacing={2}>
+        <Text modifiers={[foregroundStyle(color.text)]}>{check.title}</Text>
+        <Text modifiers={[font({ textStyle: 'footnote' }), foregroundStyle(look.tint)]}>{check.status}</Text>
+      </VStack>
+      <Spacer minLength={0} />
     </HStack>
   );
 }
@@ -210,8 +212,16 @@ const verified = (value: 'verified' | 'unverified') => value === 'verified'
   ? { status: 'Verified', state: 'ok' } as const
   : { status: 'Not verified', state: 'unknown' } as const;
 
+export function ModelDownload({ retry, preparing, onPress }: { retry: boolean; preparing: boolean; onPress: () => void }) {
+  return (
+    <Button label={retry ? 'Retry download' : 'Download Parakeet · 500 MB'} systemImage="arrow.down.circle"
+      onPress={onPress} modifiers={[disabled(preparing)]} />
+  );
+}
+
 export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; dictation: Dictation; onInstallModel: () => void }) {
   const { preferences, readiness, update, requestMicrophone } = dictation;
+  const practice = useNativeState('');
   const session = app.keyboardSession;
   const model = modelCheck(app);
   const microphone = readiness?.microphone;
@@ -236,23 +246,43 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
   const trouble = session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')} Start a new one to keep dictating.`
     : model.state !== 'ok' ? 'The keyboard transcribes on this iPhone, so download the speech model first.'
       : microphone === 'denied' ? 'Allow the microphone in iOS Settings, then come back.'
-        : 'Keyboard says no session is running? Come back here and start one.';
+        : 'When the keyboard connects, the two access checks show Verified briefly.';
 
   return (
     <>
+      {session.active || model.state === 'ok' ? (
+        <Section title="Keyboard session">
+          {session.active ? (
+            <>
+              <LabeledContent label="Session on"><Text>{session.remainingSeconds === 0 && session.busy ? 'Finishing…' : `${m}:${s} left`}</Text></LabeledContent>
+              <Button label="Stop Session" role="destructive" onPress={() => { void app.stopKeyboardSession(); }} />
+            </>
+          ) : (
+            <Button
+              label={session.starting ? 'Starting…' : 'Start Keyboard Session'}
+              systemImage="keyboard"
+              onPress={() => { app.startKeyboardSession().catch((e: unknown) => Alert.alert('Keyboard session', e instanceof Error ? e.message : 'Could not start the session.')); }}
+              modifiers={[disabled(!canStart)]}
+            />
+          )}
+        </Section>
+      ) : null}
+      <Section title="Practice" footer={<Text>Hold the globe key to switch to Shuddhalekhan. This field clears when you leave setup.</Text>}>
+        <TextField text={practice} placeholder="Try the keyboard here" />
+      </Section>
       <Section
         title="Setup"
-        footer={<Text>Open iOS Settings, tap Keyboards, and turn on Shuddhalekhan and Allow Full Access. They show Verified once the keyboard checks in during a session.</Text>}
+        footer={<Text>In iOS Settings, open Keyboards and enable Shuddhalekhan and Allow Full Access. Start a session to verify both.</Text>}
       >
         {checks.map(check => <CheckRow key={check.title} check={check} />)}
         {microphone === 'undetermined' ? <Button label="Allow Microphone" systemImage="mic" onPress={() => { void requestMicrophone(); }} /> : null}
-        {canInstall ? <Button label={app.localModel.kind === 'error' ? 'Retry Model Download' : 'Download Speech Model'} systemImage="arrow.down.circle" onPress={onInstallModel} modifiers={[disabled(app.preparingModel)]} /> : null}
+        {canInstall ? <ModelDownload retry={app.localModel.kind === 'error'} preparing={app.preparingModel} onPress={onInstallModel} /> : null}
         {app.settings.agentEnabled && !agentReady ? <NavigationLink value="agent"><Text>Set Up Agent Mode</Text></NavigationLink> : null}
         <Link label="Open iOS Settings" destination="app-settings:" />
       </Section>
 
       {preferences ? (
-        <Section footer={<Text>Keyboards can't use the microphone, so this app records for them while a session is on.</Text>}>
+        <Section title="Microphone" footer={<Text>During a session, this app keeps the microphone open. Only the audio between Dictate and Stop is transcribed.</Text>}>
           <Picker
             label="Session Length"
             selection={preferences.sessionMinutes}
@@ -269,24 +299,15 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
 
       <Section title="Test dictation" footer={<Text>{trouble}</Text>}>
         <Steps steps={[
-          'Start a keyboard session below.',
-          'Open Notes and tap where you want text.',
+          session.active ? 'Your keyboard session is on.' : model.state === 'ok' ? 'Start a keyboard session above.' : 'Download the model, then start a keyboard session.',
+          'Tap the practice field at the top.',
           'Hold the globe key and choose Shuddhalekhan.',
-          'Tap Dictate, speak, then tap Stop. The text appears once at the cursor.',
+          'Tap the mic. When Listening appears, speak and tap ✓. Or hold the mic and release to finish.',
         ]} />
-        {session.active ? (
-          <>
-            <LabeledContent label="Session on"><Text>{session.remainingSeconds === 0 && session.busy ? 'Finishing…' : `${m}:${s} left`}</Text></LabeledContent>
-            <Button label="Stop Session" role="destructive" onPress={() => { void app.stopKeyboardSession(); }} />
-          </>
-        ) : (
-          <Button
-            label={session.starting ? 'Starting…' : 'Start Keyboard Session'}
-            systemImage="keyboard"
-            onPress={() => { app.startKeyboardSession().catch((e: unknown) => Alert.alert('Keyboard session', e instanceof Error ? e.message : 'Could not start the session.')); }}
-            modifiers={[disabled(!canStart)]}
-          />
-        )}
+      </Section>
+      <Section title="While you type">
+        <Text>Slide from Dictate to change writing style during a session. Tap ✕ to discard a recording.</Text>
+        <Text>On iOS 26 or later, try Dictate without a session. The first use may download a separate speech model over Wi-Fi or cellular. Keep the keyboard open until it is ready.</Text>
       </Section>
     </>
   );

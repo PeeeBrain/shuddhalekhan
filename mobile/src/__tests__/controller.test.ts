@@ -31,6 +31,31 @@ function when(controller: MobileController, predicate: () => boolean): Promise<v
 }
 
 describe('mobile command lifecycle', () => {
+  test('edited drafts survive cancelled and failed takes, and undo restores the exact prior text', async () => {
+    const controller = new MobileController({
+      recorder: recorder().port, fetch,
+      loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'on-device' }),
+      saveSettings: async value => value,
+      transcribeOnDevice: async () => { throw new Error('No speech'); },
+    });
+    await controller.initialize();
+    controller.editDraft('Edited line.\n');
+    await controller.startRecording('dictation');
+    controller.cancel();
+    await when(controller, () => controller.getSnapshot().phase === 'idle');
+    expect(controller.getSnapshot().draft).toBe('Edited line.\n');
+    await controller.startRecording('dictation');
+    await controller.stopRecording();
+    expect(controller.getSnapshot().error).toBeTruthy();
+    expect(controller.getSnapshot().draft).toBe('Edited line.\n');
+    controller.showSystemDictation('Second line.');
+    expect(controller.getSnapshot().draft).toBe('Edited line.\nSecond line.');
+    controller.showSystemDictation('Third line.');
+    expect(controller.getSnapshot().draft).toBe('Edited line.\nSecond line.\nThird line.');
+    controller.editDraft(controller.getSnapshot().draftBeforeTake!);
+    expect(controller.getSnapshot()).toMatchObject({ draft: 'Edited line.\nSecond line.', draftBeforeTake: null });
+  });
+
   test('Control Center dictation stays local even when ordinary Dictation uses a remote endpoint', async () => {
     const native = recorder();
     let uploads = 0;
@@ -47,7 +72,7 @@ describe('mobile command lifecycle', () => {
     expect(controller.getSnapshot().phase).toBe('recording');
     expect(controller.recordingLimitSeconds()).toBeGreaterThan(28);
     await controller.stopRecording();
-    expect(controller.getSnapshot().transcript).toBe('Local text');
+    expect(controller.getSnapshot()).toMatchObject({ transcript: 'Local text', draft: 'Local text' });
     expect(controller.getSnapshot().settings.transcriptionSource).toBe('endpoint');
     expect(uploads).toBe(0);
   });
@@ -224,6 +249,12 @@ describe('mobile command lifecycle', () => {
       await ask();
       expect(bodies[2]).not.toContain('Which city?');
       expect(bodies[2]).not.toContain('Pune.');
+      controller.editDraft('Summarize my revised note.');
+      controller.sendDraft();
+      await when(controller, () => controller.getSnapshot().phase === 'idle');
+      expect(bodies[3]).toContain('Summarize my revised note.');
+      expect(bodies[3]).not.toContain('Tell me a joke.');
+      expect(controller.getSnapshot().draft).toBe('Summarize my revised note.');
     } finally { await server.stop(true); }
   });
 

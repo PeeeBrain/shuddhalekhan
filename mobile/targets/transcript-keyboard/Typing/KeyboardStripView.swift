@@ -1030,8 +1030,11 @@ struct KeyboardStripNotice: Equatable {
 @MainActor
 final class FullAccessHintView: UIView {
     static let title = String(localized: "Allow Full Access for voice")
-    static let path = String(localized: "Settings › General › Keyboard › Keyboards › Shuddhalekhan")
-    static let spokenPath = String(localized: "Settings, General, Keyboard, Keyboards, Shuddhalekhan")
+    static let path: String = {
+        if #available(iOS 18, *) { return String(localized: "Settings › Apps › Shuddhalekhan › Keyboards") }
+        return String(localized: "Settings › Shuddhalekhan › Keyboards")
+    }()
+    static let spokenPath = path.replacingOccurrences(of: " › ", with: ", ")
 
     var palette = FullKeyboardPalette(isDark: false) { didSet { applyPalette() } }
     var chipHeight: CGFloat = 30 { didSet { setNeedsLayout() } }

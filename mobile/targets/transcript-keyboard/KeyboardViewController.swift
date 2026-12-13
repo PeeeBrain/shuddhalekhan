@@ -10,7 +10,7 @@ import UIKit
 final class KeyboardViewController: UIInputViewController {
   private static let ackTimeout: TimeInterval = 3
   private static let connecting = "Connecting to Shuddhalekhan…"
-  private static let noSession = "Open Shuddhalekhan and tap Start keyboard session."
+  private static let noSession = "Open Shuddhalekhan → Keyboard → Start Keyboard Session."
   private static let noticeDuration: TimeInterval = 8
   /// iOS shows an empty panel until a keyboard's first frame, and goes back to the previous keyboard when one is slow
   /// to draw (Hex's TestFlight build 56), so the text checker and lexicon wait this long after it appears.
@@ -265,7 +265,7 @@ final class KeyboardViewController: UIInputViewController {
       insertedIds.insert(pendingId)
       self.pendingId = nil
       guard pendingDocument == keyboard?.engine.target.documentIdentifier else {
-        return show("The text field changed. Dictate again to insert here.")
+        return show("Field changed. Dictate again to insert here.")
       }
       insertDictation(text)
       log.notice("SpeechPerf keyboard stage=inserted id=\(pendingId, privacy: .public)")
@@ -274,7 +274,7 @@ final class KeyboardViewController: UIInputViewController {
     switch state.phase {
     case .done where state.mode == .agent:
       self.pendingId = nil
-      show("Sent to the agent. Follow it in the Live Activity.")
+      show("Sent to Agent. Check the Live Activity.")
     case .failed:
       self.pendingId = nil
       show(state.error ?? (pendingMode == .agent ? "Couldn't reach the agent. Try again." : "Dictation failed. Try again."))
@@ -297,8 +297,8 @@ final class KeyboardViewController: UIInputViewController {
     guard let session, session.isLive(now: KeyboardSession.nowMs()) else {
       if channel != nil && !receivedState { return show(Self.connecting) }
       // An expired session finishing its last utterance still holds the microphone.
-      if self.session?.isBusy == true { return show("Shuddhalekhan is finishing the last dictation. Try again in a moment.") }
-      guard hasFullAccess else { return show(Self.noSession) }
+      if self.session?.isBusy == true { return show("Finishing the last take. Try again shortly.") }
+      guard hasFullAccess else { return show("Turn on Allow Full Access in Settings → Keyboards.") }
       if mode == .dictate, startLocally() { return }
       if model.notice != Self.downloadNotice { show(Self.noSession) }
       return
@@ -374,7 +374,7 @@ final class KeyboardViewController: UIInputViewController {
     local.onText = { [weak self] text in
       guard let self else { return }
       guard self.pendingDocument == self.keyboard?.engine.target.documentIdentifier else {
-        return self.show("The text field changed. Dictate again to insert here.")
+        return self.show("Field changed. Dictate again to insert here.")
       }
       self.insertDictation(text)
     }
@@ -497,7 +497,7 @@ final class KeyboardViewController: UIInputViewController {
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.noticeDuration, execute: work)
   }
 
-  private static let downloadNotice = "Downloading the speech model (several hundred MB). Keep the keyboard open…"
+  private static let downloadNotice = "Downloading speech model (several hundred MB). Keep keyboard open…"
 
   private func clearNotice() {
     noticeWork?.cancel()

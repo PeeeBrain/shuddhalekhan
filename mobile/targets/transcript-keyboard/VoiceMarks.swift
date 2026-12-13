@@ -3,9 +3,15 @@ import UIKit
 /// The desktop pill's lucide Mic and Bot glyphs, so both platforms share one mark per mode.
 @MainActor
 enum VoiceMarks {
-  /// Shared color tokens: Slate Blue is Dictation only, Vermilion is Agent only.
-  static let blue = UIColor(red: 0x71 / 255, green: 0x9E / 255, blue: 0xD6 / 255, alpha: 1)
-  static let vermilion = UIColor(red: 0xE0 / 255, green: 0x86 / 255, blue: 0x52 / 255, alpha: 1)
+  // The host keyboard can be light even when the containing app is dark.
+  static func ink(agent: Bool, dark: Bool) -> UIColor {
+    if agent {
+      return dark ? UIColor(red: 1, green: 0.55, blue: 0.43, alpha: 1)
+                  : UIColor(red: 0.68, green: 0.22, blue: 0.11, alpha: 1)
+    }
+    return dark ? UIColor(red: 0.4, green: 0.7, blue: 1, alpha: 1)
+                : UIColor(red: 0, green: 0.3, blue: 0.69, alpha: 1)
+  }
 
   static let mic = draw { path in
     path.append(UIBezierPath(roundedRect: CGRect(x: 9, y: 2, width: 6, height: 13), cornerRadius: 3))

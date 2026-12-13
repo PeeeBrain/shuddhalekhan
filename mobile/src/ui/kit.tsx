@@ -1,33 +1,33 @@
 /* oxlint-disable react/only-export-components -- Native screens share these controls and their style tokens. */
 import { createContext, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Button as SwiftButton, Host, Text as SwiftText } from '@expo/ui/swift-ui';
-import { buttonStyle, controlSize, disabled as off, frame, labelStyle, tint } from '@expo/ui/swift-ui/modifiers';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Host, Image } from '@expo/ui/swift-ui';
 
 export const ReducedMotionContext = createContext(true);
 
-// Shared with app/src/renderer/index.css. Blue = Dictation/interaction, Vermilion = Agent Mode only.
+// iOS dark surfaces. Blue = Dictation/interaction, Vermilion = Agent Mode only.
 export const color = {
-  blue: '#719ed6',
-  vermilion: '#e08652',
-  canvas: '#0e0d0b',
-  page: '#12100f',
-  card: '#191715',
-  raised: '#262422',
-  hairline: '#393632',
-  text: '#f1efe9',
-  muted: '#9c958b',
-  onSignal: '#141210',
-  red: '#d1616a',
-  green: '#5eba8f',
-  ochre: '#daa64e',
-  agentCard: '#211a15', // ~7% vermilion mixed into card
-  agentBorder: 'rgba(224,134,82,0.4)',
+  blue: '#64ACFF',
+  primary: '#0064D8',
+  vermilion: '#FF866C',
+  canvas: '#000000',
+  page: '#000000',
+  card: '#1C1C1E',
+  raised: '#2C2C2E',
+  hairline: '#414144',
+  text: '#FFFFFF',
+  muted: '#AAAAB0',
+  onSignal: '#FFFFFF',
+  red: '#FF6961',
+  green: '#30D158',
+  ochre: '#FFCC00',
+  agentCard: '#1C1C1E',
+  agentBorder: '#414144',
 };
 
 // iOS text styles; system font (SF) and Dynamic Type come from leaving fontFamily unset.
 export const type = StyleSheet.create({
-  largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '700', color: color.text },
+  largeTitle: { fontSize: 34, lineHeight: 41, letterSpacing: -0.7, fontWeight: '700', color: color.text },
   title: { fontSize: 20, fontWeight: '600', color: color.text },
   headline: { fontSize: 17, fontWeight: '600', color: color.text },
   body: { fontSize: 17, color: color.text, lineHeight: 24 },
@@ -36,36 +36,49 @@ export const type = StyleSheet.create({
 });
 
 type ButtonKind = 'primary' | 'agent' | 'secondary' | 'ghost' | 'destructive';
-const swiftStyle = { primary: 'borderedProminent', agent: 'borderedProminent', secondary: 'bordered', ghost: 'borderless', destructive: 'bordered' } as const;
 
-/** A native SwiftUI button. `wide` fills the row; otherwise it sizes to its label. */
-export function Button({ label, onPress, kind = 'secondary', small, wide, disabled, systemImage, iconOnly }: {
+export function Button({ label, onPress, kind = 'secondary', small, wide, disabled }: {
   label: string;
   onPress: () => void;
   kind?: ButtonKind;
   small?: boolean;
   wide?: boolean;
   disabled?: boolean;
-  systemImage?: Parameters<typeof SwiftButton>[0]['systemImage'];
-  iconOnly?: boolean;
 }) {
-  const modifiers = [
-    buttonStyle(swiftStyle[kind]),
-    controlSize(small ? 'small' : wide ? 'large' : 'regular'),
-    ...(kind === 'destructive' ? [] : [tint(kind === 'agent' ? color.vermilion : color.blue)]),
-    ...(iconOnly ? [labelStyle('iconOnly')] : []),
-    off(!!disabled),
-  ];
+  const filled = (kind === 'primary' || kind === 'agent') && wide;
+  const ink = filled ? color.onSignal : kind === 'destructive' ? color.red : kind === 'agent' ? color.vermilion : kind === 'secondary' ? color.text : color.blue;
+  const backgroundColor = filled ? color.primary
+    : (wide && kind !== 'ghost') || kind === 'secondary' ? color.raised : 'transparent';
   return (
-    <Host matchContents={wide ? { vertical: true } : true} colorScheme="dark">
-      {wide ? (
-        <SwiftButton onPress={onPress} role={kind === 'destructive' ? 'destructive' : 'default'} modifiers={modifiers}>
-          <SwiftText modifiers={[frame({ maxWidth: Infinity })]}>{label}</SwiftText>
-        </SwiftButton>
-      ) : (
-        <SwiftButton label={label} systemImage={systemImage} onPress={onPress} role={kind === 'destructive' ? 'destructive' : 'default'} modifiers={modifiers} />
-      )}
-    </Host>
+    <Pressable
+      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled} onPress={onPress}
+      style={({ pressed }) => [styles.button, {
+        backgroundColor, borderRadius: wide ? 15 : 11, opacity: disabled ? 0.4 : pressed ? 0.65 : 1,
+        minHeight: wide ? 52 : 44, paddingHorizontal: small ? 12 : 14,
+        alignSelf: wide ? 'stretch' : 'center',
+      }]}
+    >
+      <Text style={[small ? styles.compact : type.headline, { color: ink, flexShrink: 1, fontWeight: filled || kind === 'primary' ? '600' : '500', textAlign: 'center' }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function ActionRow({ title, detail, onPress, disabled, download }: {
+  title: string; detail?: string;
+  onPress: () => void; disabled?: boolean; download?: boolean;
+}) {
+  return (
+    <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled: !!disabled }}
+      onPress={onPress} style={({ pressed }) => [styles.row, { backgroundColor: pressed ? color.raised : color.card, opacity: disabled ? 0.5 : 1 }]}>
+      <View style={{ flex: 1, gap: 3 }}>
+        <Text style={type.body}>{title}</Text>
+        {detail ? <Text style={type.footnote}>{detail}</Text> : null}
+      </View>
+      {download ? <View pointerEvents="none" accessibilityElementsHidden>
+        <Host style={{ width: 24, height: 24 }} colorScheme="dark"><Image systemName="arrow.down.circle" size={21} color={color.blue} /></Host>
+      </View> : <View style={styles.chevron} /> }
+    </Pressable>
   );
 }
 
@@ -74,14 +87,17 @@ export function Card({ children, agent }: { children: ReactNode; agent?: boolean
 }
 
 export const styles = StyleSheet.create({
+  chevron: { width: 9, height: 9, borderTopWidth: 2, borderRightWidth: 2, borderColor: color.muted, transform: [{ rotate: '45deg' }] },
+  group: { borderRadius: 16, overflow: 'hidden', backgroundColor: color.hairline, gap: StyleSheet.hairlineWidth },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 16, paddingVertical: 12, gap: 12 },
   card: {
     backgroundColor: color.card,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.hairline,
+    borderRadius: 16,
     padding: 16,
     gap: 12,
   },
-  agentCard: { backgroundColor: color.agentCard, borderColor: color.agentBorder, borderRadius: 6 },
+  compact: { fontSize: 15, lineHeight: 20 },
+  agentCard: { backgroundColor: color.agentCard, borderColor: color.agentBorder, borderRadius: 18 },
+  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minWidth: 44, maxWidth: '100%', gap: 6, paddingVertical: 8 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

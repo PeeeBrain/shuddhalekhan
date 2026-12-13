@@ -159,7 +159,7 @@ final class VoiceKeyControl: UIControl {
         let markRect = CGRect(x: cap.midX - markSize / 2, y: markMidY - markSize / 2, width: markSize, height: markSize)
         let agent = mode == .agent
         let mark = agent ? VoiceMarks.bot : VoiceMarks.mic
-        mark.withTintColor(agent ? VoiceMarks.vermilion : VoiceMarks.blue, renderingMode: .alwaysOriginal).draw(in: markRect)
+        mark.withTintColor(VoiceMarks.ink(agent: agent, dark: palette.isDark), renderingMode: .alwaysOriginal).draw(in: markRect)
     }
 }
 
@@ -224,6 +224,10 @@ final class VoiceRecordingPanel: UIView {
     var onCancel: (() -> Void)?
 
     private let levels = LevelDots()
+    private let status = UILabel()
+    private var recordingStart: CFTimeInterval?
+    private var elapsed = 0
+    private var isCommand = false
     private let well = UIView()
     private let cancelButton = PanelKeyButton()
     private let doneButton = PanelKeyButton()
@@ -243,6 +247,11 @@ final class VoiceRecordingPanel: UIView {
         well.layer.cornerCurve = .continuous
         well.clipsToBounds = true
         well.addSubview(levels)
+        status.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
+        status.adjustsFontSizeToFitWidth = true
+        status.minimumScaleFactor = 0.8
+        status.isAccessibilityElement = false
+        well.addSubview(status)
 
         cancelButton.symbol = "xmark"
         cancelButton.accessibilityLabel = "Cancel"
@@ -269,7 +278,24 @@ final class VoiceRecordingPanel: UIView {
 
     /// One reading from the session while recording, 0–1, about 15 a second.
     func push(level: CGFloat) {
+        guard let recordingStart else { return }
         levels.push(level)
+        // Both capture paths already deliver levels. Never wake the keyboard for a clock.
+        let seconds = Int(CACurrentMediaTime() - recordingStart)
+        guard seconds != elapsed else { return }
+        elapsed = seconds
+        updateStatus()
+    }
+
+    private func updateStatus() {
+        let mode = isCommand ? "Agent" : "Listening"
+        status.text = switch currentPhase {
+        case .starting: "Starting microphone…"
+        case .transcribing: isCommand ? "Transcribing command…" : "Transcribing…"
+        case .recording: String(format: "%@  %d:%02d", mode, elapsed / 60, elapsed % 60)
+        default: nil
+        }
+        setNeedsLayout()
     }
 
     func update(phase: KeyboardViewModel.StagePhase, mode: KeyboardSession.Mode) {
@@ -280,9 +306,16 @@ final class VoiceRecordingPanel: UIView {
             UIAccessibility.post(notification: .announcement,
                                  argument: mode == .agent ? "Listening for a command" : "Listening")
         }
-        currentPhase = phase
+        if phase != currentPhase || isCommand != (mode == .agent) {
+            currentPhase = phase
+            isCommand = mode == .agent
+            recordingStart = phase == .recording ? CACurrentMediaTime() : nil
+            elapsed = 0
+            updateStatus()
+        }
+        cancelButton.accessibilityLabel = mode == .agent ? "Discard command" : "Discard dictation"
         showsSpinner = phase == .starting || phase == .transcribing
-        levels.color = mode == .agent ? VoiceMarks.vermilion : VoiceMarks.blue
+        levels.color = VoiceMarks.ink(agent: isCommand, dark: palette.isDark)
         levels.square = mode == .agent
         if phase != .recording { levels.settle() }
         // While starting and while transcribing, ✓'s spot shows the spinner so there's one place
@@ -378,6 +411,9 @@ final class VoiceRecordingPanel: UIView {
         doneButton.palette = palette
         // On the Done key, in a key's label colour.
         doneSpinner.color = palette.keyText
+        levels.color = VoiceMarks.ink(agent: isCommand, dark: palette.isDark)
+        status.textColor = palette.textBase
+        well.backgroundColor = palette.functionFill
     }
 
     override func layoutSubviews() {
@@ -409,7 +445,25 @@ final class VoiceRecordingPanel: UIView {
         let wellLeft = voiceKeyOnLeading ? cancelRect.maxX + 6 : innerLeft
         let wellRight = voiceKeyOnLeading ? innerRight : cancelRect.minX - 6
         well.frame = CGRect(x: wellLeft, y: rowY, width: max(24, wellRight - wellLeft), height: rowH)
-        levels.frame = well.bounds
+        // Split the gap between neighboring targets so a miss never triggers both actions.
+        let vertical = max(0, (44 - rowH) / 2)
+        let extra = max(0, (44 - rowH) / 2)
+        let left = UIEdgeInsets(top: vertical, left: extra, bottom: vertical, right: min(3, extra))
+        let right = UIEdgeInsets(top: vertical, left: min(3, extra), bottom: vertical, right: extra)
+        doneButton.hitOutsets = voiceKeyOnLeading ? left : right
+        cancelButton.hitOutsets = voiceKeyOnLeading ? right : left
+
+        let content = well.bounds.insetBy(dx: min(12, well.bounds.width / 4), dy: 0)
+        let width = min(content.width, ceil(status.intrinsicContentSize.width))
+        let showLevels = currentPhase == .recording && content.width - width >= 48
+        status.textAlignment = showLevels ? .left : .center
+        status.frame = CGRect(x: content.minX, y: 0, width: showLevels ? width : content.width, height: rowH)
+        levels.isHidden = !showLevels
+        if showLevels {
+            let start = status.frame.maxX + 10
+            levels.clipsToBounds = true
+            levels.frame = CGRect(x: start, y: 0, width: content.maxX - start, height: rowH)
+        }
     }
 
     @objc private func done() { onDone?() }

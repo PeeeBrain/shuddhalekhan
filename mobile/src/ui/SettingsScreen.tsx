@@ -1,9 +1,10 @@
 import { TRANSCRIPT_SCRIPTS, type TranscriptScript } from '@shuddhalekhan/shared/romanize';
 import { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, KeyboardAvoidingView, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Button, Form, Host, LabeledContent, Label, Link, NavigationDestination, NavigationLink, NavigationStack, Picker, ProgressView,
-  Section, SecureField, Text, TextField, Toggle, Toolbar, ToolbarItem, useNativeState,
+  Section, SecureField, Text, TextField, Toggle, useNativeState,
 } from '@expo/ui/swift-ui';
 import {
   autocorrectionDisabled, disabled, foregroundStyle, keyboardType, lineLimit, multilineTextAlignment, navigationTitle, pickerStyle,
@@ -18,8 +19,8 @@ import { localModelKey, type LocalModelState } from '../on-device';
 import { agentProviders, selectAgentApiMode, selectAgentProvider, selectTranscriptionProvider, transcriptionProviders } from '../providers';
 import { settingsError, type MCPServerSettings, type MobileSettings } from '../settings';
 import type { useMobileApp } from '../useMobileApp';
-import { DictationOutput, KeyboardSetup, ShortcutsHelp, StylePicker, VocabularyEditor } from './DictationSettings';
-import { color } from './kit';
+import { DictationOutput, KeyboardSetup, ModelDownload, ShortcutsHelp, StylePicker, VocabularyEditor } from './DictationSettings';
+import { Button as Action, color } from './kit';
 import { MCPToolPolicies } from './MCPToolPolicies';
 import { useDictation } from './useDictation';
 
@@ -27,7 +28,7 @@ type App = ReturnType<typeof useMobileApp>;
 type Set = <K extends keyof MobileSettings>(key: K, value: MobileSettings[K]) => void;
 type Update = (update: (d: MobileSettings) => MobileSettings) => void;
 type Option = { value: string; label: string };
-export type SettingsPage = 'transcription' | 'keyboard' | 'agent' | 'shortcuts';
+export type SettingsPage = 'style' | 'vocabulary' | 'transcription' | 'keyboard' | 'agent' | 'shortcuts';
 
 const LAN = "On this iPhone, localhost is the phone itself. Use your computer's LAN IP.";
 const USAGE_URL = 'https://chatgpt.com/settings/usage';
@@ -56,8 +57,9 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
   };
 
   // Cancel never drops typed credentials or endpoints without asking.
+  const changed = JSON.stringify(draft) !== JSON.stringify(app.settings);
   const cancel = () => {
-    if (JSON.stringify(draft) === JSON.stringify(app.settings)) return onClose();
+    if (!changed) return onClose();
     Alert.alert('Discard changes?', 'Your unsaved settings changes will be lost.', [
       { text: 'Keep Editing', style: 'cancel' },
       { text: 'Discard Changes', style: 'destructive', onPress: onClose },
@@ -92,20 +94,26 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
 
   const transcriptionSummary = draft.transcriptionSource === 'on-device'
     ? 'On this iPhone'
-    : transcriptionProviders.find(p => p.value === draft.transcriptionProvider)?.label ?? '';
+    : 'Endpoint';
 
   return (
-    <Host style={{ flex: 1, backgroundColor: color.page }} colorScheme="dark" useViewportSizeMeasurement>
-      <NavigationStack path={path} onPathChange={setPath} modifiers={[tint(color.blue)]}>
-        <Toolbar>
+    <SafeAreaView edges={['bottom']} style={{ flex: 1, backgroundColor: color.page }}>
+      <Host style={{ flex: 1, backgroundColor: color.page }} colorScheme="dark" useViewportSizeMeasurement>
+        <NavigationStack path={path} onPathChange={setPath} modifiers={[tint(color.blue)]}>
           <Form modifiers={[navigationTitle('Settings')]}>
             <Section>
               <Nav value="transcription" title="Transcription" icon="waveform" detail={transcriptionSummary} />
+            </Section>
+            <Section title="Writing">
+              <Nav value="style" title="Style" icon="textformat" />
+              <Nav value="vocabulary" title="Vocabulary" icon="plus" />
+            </Section>
+            <Section title="Outside the app">
               <Nav value="keyboard" title="Keyboard" icon="keyboard" />
               <Nav value="shortcuts" title="Shortcuts & Controls" icon="bolt" />
             </Section>
             <RecordingSounds unavailable={app.keyboardSession.active || app.keyboardSession.starting || app.phase !== 'idle'} />
-            <Section footer={<Text>Speak a command to an agent. To reply, record in the app while its answer is on screen.</Text>}>
+            <Section title="Agent" footer={<Text>Speak a command to an agent. To reply, record in the app while its answer is on screen.</Text>}>
               <Nav value="agent" title="Agent Mode" icon="text.bubble" detail={draft.agentEnabled ? 'On' : 'Off'} />
             </Section>
             {draft.agentEnabled ? (
@@ -123,114 +131,111 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
               <Toggle label="Allow Unencrypted HTTP" isOn={draft.allowInsecureHTTP} onIsOnChange={toggleInsecure} />
             </Section>
           </Form>
-          <Toolbar.Content>
-            <ToolbarItem placement="cancellationAction">
-              <Button label="Cancel" onPress={cancel} modifiers={[disabled(saving)]} />
-            </ToolbarItem>
-            <ToolbarItem placement="confirmationAction">
-              <Button label={saving ? 'Saving…' : 'Save'} onPress={() => { void save(); }} modifiers={[disabled(!canSave)]} />
-            </ToolbarItem>
-          </Toolbar.Content>
-        </Toolbar>
-
-        <NavigationDestination value="transcription">
-          <Page title="Transcription">
-            <Section footer={<Text>Used by Dictation and Agent Mode.</Text>}>
-              <Picker
-                label="Source"
-                selection={draft.transcriptionSource}
-                onSelectionChange={v => set('transcriptionSource', v as MobileSettings['transcriptionSource'])}
-                modifiers={[pickerStyle('segmented')]}
-              >
-                <Text modifiers={[tag('endpoint')]}>Endpoint</Text>
-                <Text modifiers={[tag('on-device')]}>On this iPhone</Text>
-              </Picker>
-            </Section>
-            {draft.transcriptionSource === 'on-device'
-              ? <OnDevice draft={draft} set={set} app={app} />
-              : <RemoteTranscription draft={draft} set={set} setDraft={setDraft} />}
-            <DictationOutput dictation={dictation} />
-          </Page>
-        </NavigationDestination>
-
-        <NavigationDestination value="style">
-          <Page title="Style">
-            {dictation.preferences ? <StylePicker preferences={dictation.preferences} update={dictation.update} /> : null}
-          </Page>
-        </NavigationDestination>
-
-        <NavigationDestination value="vocabulary">
-          <Page title="Vocabulary">
-            {dictation.preferences ? <VocabularyEditor preferences={dictation.preferences} update={dictation.update} /> : null}
-          </Page>
-        </NavigationDestination>
-
-        <NavigationDestination value="keyboard">
-          <Page title="Keyboard">
-            <KeyboardSetup app={app} dictation={dictation} onInstallModel={() => confirmModelInstall(app, app.settings.language)} />
-          </Page>
-        </NavigationDestination>
-
-        <NavigationDestination value="shortcuts">
-          <Page title="Shortcuts & Controls">
-            <ShortcutsHelp />
-          </Page>
-        </NavigationDestination>
-
-        <NavigationDestination value="agent">
-          <Page title="Agent Mode">
-            <Section footer={<Text>Speak a command with the red Agent mode. Tools can ask for approval before they run.</Text>}>
-              <Toggle label="Agent Mode" isOn={draft.agentEnabled} onIsOnChange={v => set('agentEnabled', v)} />
-            </Section>
-            {draft.agentEnabled ? <AgentProvider draft={draft} set={set} setDraft={setDraft} app={app} /> : null}
-            {draft.agentEnabled ? (
-              <Section
-                title="Custom instructions"
-                footer={<Text>{`Added to Shuddhalekhan's built-in instructions. ${draft.customInstructions.length}/${AGENT_CUSTOM_INSTRUCTIONS_LIMIT}`}</Text>}
-              >
-                <Field
-                  label="Custom instructions"
-                  placeholder="e.g. Answer in one short paragraph."
-                  value={draft.customInstructions}
-                  onChange={v => set('customInstructions', v)}
-                  multiline
-                  prose
-                  maxLength={AGENT_CUSTOM_INSTRUCTIONS_LIMIT}
-                />
+          <NavigationDestination value="transcription">
+            <Page title="Transcription">
+              <Section title="Speech recognition" footer={<Text>Used by Dictation and Agent Mode.</Text>}>
+                <Picker
+                  label="Source"
+                  selection={draft.transcriptionSource}
+                  onSelectionChange={v => set('transcriptionSource', v as MobileSettings['transcriptionSource'])}
+                  modifiers={[pickerStyle('segmented')]}
+                >
+                  <Text modifiers={[tag('endpoint')]}>Endpoint</Text>
+                  <Text modifiers={[tag('on-device')]}>On this iPhone</Text>
+                </Picker>
               </Section>
-            ) : null}
-          </Page>
-        </NavigationDestination>
-
-        {draft.mcpServers.map(server => (
-          <NavigationDestination key={server.id} value={`mcp:${server.id}`}>
-            <Page title={server.name || 'MCP server'}>
-              <Section>
-                <Toggle label="Enabled" isOn={server.enabled} onIsOnChange={enabled => setServer(server.id, { enabled })} />
-                <Field label="Name" value={server.name} onChange={name => setServer(server.id, { name })} prose />
-              </Section>
-              <Section footer={<Text>Changing the endpoint or token resets this server's tool policies.</Text>}>
-                <Field label="Endpoint" placeholder="http://192.168.1.20:3000/mcp" url value={server.endpoint}
-                  onChange={endpoint => setServer(server.id, { endpoint, toolPolicies: {} })} />
-                <Field label="Bearer token" placeholder="Optional" secret value={server.token}
-                  onChange={token => setServer(server.id, { token, toolPolicies: {} })} />
-              </Section>
-              <Section footer={<Text>New tools ask every time.</Text>}>
-                <Nav value={`tools:${server.id}`} title="Tool Approval" detail={policySummary(server)} />
-              </Section>
-              <Section>
-                <Button label="Remove Server" role="destructive" onPress={() => removeServer(server)} />
-              </Section>
+              {draft.transcriptionSource === 'on-device'
+                ? <OnDevice draft={draft} set={set} app={app} />
+                : <RemoteTranscription draft={draft} set={set} setDraft={setDraft} />}
+              <DictationOutput dictation={dictation} />
             </Page>
           </NavigationDestination>
-        ))}
-        {draft.mcpServers.map(server => (
-          <NavigationDestination key={`tools:${server.id}`} value={`tools:${server.id}`}>
-            <MCPToolPolicies server={server} allowHTTP={draft.allowInsecureHTTP} onChange={toolPolicies => setServer(server.id, { toolPolicies })} />
+
+          <NavigationDestination value="style">
+            <Page title="Style">
+              {dictation.preferences ? <StylePicker preferences={dictation.preferences} update={dictation.update} /> : null}
+            </Page>
           </NavigationDestination>
-        ))}
-      </NavigationStack>
-    </Host>
+
+          <NavigationDestination value="vocabulary">
+            <Page title="Vocabulary">
+              {dictation.preferences ? <VocabularyEditor preferences={dictation.preferences} update={dictation.update} /> : null}
+            </Page>
+          </NavigationDestination>
+
+          <NavigationDestination value="keyboard">
+            <Page title="Keyboard">
+              <KeyboardSetup app={app} dictation={dictation} onInstallModel={() => confirmModelInstall(app, app.settings.language)} />
+            </Page>
+          </NavigationDestination>
+
+          <NavigationDestination value="shortcuts">
+            <Page title="Shortcuts & Controls">
+              <ShortcutsHelp />
+            </Page>
+          </NavigationDestination>
+
+          <NavigationDestination value="agent">
+            <Page title="Agent Mode">
+              <Section footer={<Text>Record a command or send a draft from Home. Tools can ask for approval before they run.</Text>}>
+                <Toggle label="Agent Mode" isOn={draft.agentEnabled} onIsOnChange={v => set('agentEnabled', v)} />
+              </Section>
+              {draft.agentEnabled ? <AgentProvider draft={draft} set={set} setDraft={setDraft} app={app} /> : null}
+              {draft.agentEnabled ? (
+                <Section
+                  title="Custom instructions"
+                  footer={<Text>{`Added to Shuddhalekhan's built-in instructions. ${draft.customInstructions.length}/${AGENT_CUSTOM_INSTRUCTIONS_LIMIT}`}</Text>}
+                >
+                  <Field
+                    label="Custom instructions"
+                    placeholder="e.g. Answer in one short paragraph."
+                    value={draft.customInstructions}
+                    onChange={v => set('customInstructions', v)}
+                    multiline
+                    prose
+                    maxLength={AGENT_CUSTOM_INSTRUCTIONS_LIMIT}
+                  />
+                </Section>
+              ) : null}
+            </Page>
+          </NavigationDestination>
+
+          {draft.mcpServers.map(server => (
+            <NavigationDestination key={server.id} value={`mcp:${server.id}`}>
+              <Page title={server.name || 'MCP server'}>
+                <Section>
+                  <Toggle label="Enabled" isOn={server.enabled} onIsOnChange={enabled => setServer(server.id, { enabled })} />
+                  <Field label="Name" value={server.name} onChange={name => setServer(server.id, { name })} prose />
+                </Section>
+                <Section footer={<Text>Changing the endpoint or token resets this server's tool policies.</Text>}>
+                  <Field label="Endpoint" placeholder="http://192.168.1.20:3000/mcp" url value={server.endpoint}
+                    onChange={endpoint => setServer(server.id, { endpoint, toolPolicies: {} })} />
+                  <Field label="Bearer token" placeholder="Optional" secret value={server.token}
+                    onChange={token => setServer(server.id, { token, toolPolicies: {} })} />
+                </Section>
+                <Section footer={<Text>New tools ask every time.</Text>}>
+                  <Nav value={`tools:${server.id}`} title="Tool Approval" detail={policySummary(server)} />
+                </Section>
+                <Section>
+                  <Button label="Remove Server" role="destructive" onPress={() => removeServer(server)} />
+                </Section>
+              </Page>
+            </NavigationDestination>
+          ))}
+          {draft.mcpServers.map(server => (
+            <NavigationDestination key={`tools:${server.id}`} value={`tools:${server.id}`}>
+              <MCPToolPolicies server={server} allowHTTP={draft.allowInsecureHTTP} onChange={toolPolicies => setServer(server.id, { toolPolicies })} />
+            </NavigationDestination>
+          ))}
+        </NavigationStack>
+      </Host>
+      <KeyboardAvoidingView behavior="padding">
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 8 }}>
+          <Action label={changed ? 'Cancel' : 'Done'} kind="ghost" disabled={saving} onPress={cancel} />
+          {changed ? <Action label={saving ? 'Saving…' : 'Save'} kind="primary" disabled={!canSave} onPress={() => { void save(); }} /> : null}
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -334,7 +339,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
   const usesDictionary = provider !== 'whisper-live-kit' && (provider !== 'nvidia-speech-nim' || draft.nimDictionary);
   return (
     <>
-      <Section footer={<Text>{preset?.placeholder && provider !== 'azure-speech' ? `Full URL including the path. ${LAN}` : 'Switching provider clears its saved credentials.'}</Text>}>
+      <Section title="Connection" footer={<Text>{preset?.placeholder && provider !== 'azure-speech' ? `Full URL including the path. ${LAN}` : 'Switching provider clears its saved credentials.'}</Text>}>
         <Choice label="Provider" value={provider} options={transcriptionProviders}
           onChange={v => setDraft(d => selectTranscriptionProvider(d, v as MobileSettings['transcriptionProvider']))} />
         {preset?.placeholder ? (
@@ -368,7 +373,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
           <Field label="Service account JSON" value={draft.googleServiceAccount} onChange={v => set('googleServiceAccount', v)} multiline />
         </Section>
       ) : null}
-      <Section footer={<Text>Regional variants help Azure, Google, and NVIDIA. Others receive the base language. Roman writes Hindi and Marathi in Latin letters, such as “tu kasa aahes”, for Dictation and Agent Mode.</Text>}>
+      <Section title="Language and script" footer={<Text>Regional variants help Azure, Google, and NVIDIA. Others receive the base language. Roman writes Hindi and Marathi in Latin letters, such as “tu kasa aahes”, for Dictation and Agent Mode.</Text>}>
         <Choice label="Language" long value={draft.language} options={provider === 'google-cloud-speech-v2' ? speechLanguages : remoteLanguages} onChange={v => set('language', v)} />
         <Choice label="Output Script" value={draft.transcriptionScript} options={TRANSCRIPT_SCRIPTS.filter(value => provider === 'sarvam' || value !== 'codemix').map(value => ({ value, label: scriptLabels[value] }))}
           onChange={v => set('transcriptionScript', v as MobileSettings['transcriptionScript'])} />
@@ -507,7 +512,7 @@ function OnDevice({ draft, set, app }: { draft: MobileSettings; set: Set; app: A
               : `One-time download of about 0.5 GB. ${languages}`;
 
   return (
-    <Section footer={<Text modifiers={model.kind === 'error' ? [foregroundStyle(color.red)] : undefined}>{footer}</Text>}>
+    <Section title="Offline speech" footer={<Text modifiers={model.kind === 'error' ? [foregroundStyle(color.red)] : undefined}>{footer}</Text>}>
       <Choice label="Language" long value={draft.language} options={localLanguages} onChange={v => set('language', v)} />
       <LabeledContent label="Model">
         <Text>{model.kind === 'ready' ? 'Installed' : model.kind === 'checking' ? 'Checking…' : model.kind === 'unavailable' ? 'Unavailable' : name}</Text>
@@ -518,7 +523,7 @@ function OnDevice({ draft, set, app }: { draft: MobileSettings; set: Set; app: A
         </ProgressView>
       ) : null}
       {model.kind === 'missing' || model.kind === 'error' ? (
-        <Button label={model.kind === 'error' ? 'Retry Download' : 'Download Model'} systemImage="arrow.down.circle" onPress={confirmInstall} modifiers={[disabled(preparing)]} />
+        <ModelDownload retry={model.kind === 'error'} preparing={preparing} onPress={confirmInstall} />
       ) : null}
     </Section>
   );
