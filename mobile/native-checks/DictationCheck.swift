@@ -65,5 +65,11 @@ struct DictationCheck {
     let foreground = try microphone.claim(.foreground)
     microphone.release(foreground)
     precondition(microphone.owner == nil)
+
+    // Preferences saved before the keyboard's Autocorrect switch keep their style instead of
+    // falling back to defaults, and leave autocorrect on.
+    let saved = Data(#"{"style":"notes","vocabularyEnabled":true,"vocabulary":["PyTorch"],"sessionMinutes":15,"cleanupEnabled":true}"#.utf8)
+    let old = try JSONDecoder().decode(DictationPreferences.self, from: saved).validated()
+    precondition(old.style == .notes && old.sessionMinutes == 15 && (old.autocorrect ?? true))
   }
 }

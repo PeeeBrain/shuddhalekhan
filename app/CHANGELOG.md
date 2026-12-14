@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- On iOS, you can turn off the keyboard's autocorrect in Settings › Keyboard.
 - On iOS, Home now opens to an editable draft. Add another take, undo the last one, copy or share the result, or send the edited draft to Agent Mode. The recorder stays within reach as you scroll. Try keyboard dictation directly in Settings. The keyboard shows when the mic is ready, elapsed time, and when it’s transcribing, with larger touch targets for cancel and finish.
 - Release notes now open with a short summary of what changed for you. On GitHub the full list of changes is folded below it; on Windows and Linux, What's New and the update dialog show just the summary.
 - On Windows and Linux, Agent History shows how every command ended. Each reply appears in the run with its own answer, status or error, in order, and the run list counts the replies. A reply cancelled before the agent started on it still shows what you asked, and taking over the agent browser shows as that turn's answer, as it does on the card. Answers are now kept after the agent used Browser Use or Computer Use, which used to leave the run blank; runs from before this version still say their answer was not saved.

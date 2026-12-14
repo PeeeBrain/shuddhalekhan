@@ -282,6 +282,12 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
         <Link label="Open iOS Settings" destination="app-settings:" />
       </Section>
 
+      {preferences?.autocorrect !== undefined ? (
+        <Section title="Typing" footer={<Text>Applies at the next keyboard session.</Text>}>
+          <Toggle label="Autocorrect" isOn={preferences.autocorrect} onIsOnChange={autocorrect => { void update({ autocorrect }); }} />
+        </Section>
+      ) : null}
+
       {preferences ? (
         <Section title="Microphone" footer={<Text>During a session, this app keeps the microphone open. Only the audio between Dictate and Stop is transcribed.</Text>}>
           <Picker

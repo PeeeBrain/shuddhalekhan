@@ -43,8 +43,11 @@ final class KeyboardSessionHost {
   private var startingCancelled = false
   var ownsAudio: Bool { lease != nil }
 
-  func refreshStyle() {
-    if state.sessionEndsAt != 0 && state.style != DictationSettings.preferences.style { publish(state) }
+  func refreshPreferences() {
+    let preferences = DictationSettings.preferences
+    if state.sessionEndsAt != 0 && (state.style != preferences.style || state.autocorrect != preferences.autocorrect ?? true) {
+      publish(state)
+    }
   }
   private var preparingUtterance: Task<Void, Never>?
   private var failureCue: Task<Void, Never>?
@@ -410,7 +413,9 @@ final class KeyboardSessionHost {
 
   private func publish(_ update: KeyboardSession.State) {
     var next = update
-    next.style = DictationSettings.preferences.style
+    let preferences = DictationSettings.preferences
+    next.style = preferences.style
+    next.autocorrect = preferences.autocorrect ?? true
     next.language = configuration?.language
     state = next
     log.notice("KeyboardBridge phase \(next.phase.rawValue, privacy: .public)")

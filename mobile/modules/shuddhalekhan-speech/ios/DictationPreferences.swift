@@ -6,6 +6,9 @@ struct DictationPreferences: Codable, Sendable {
   var vocabulary: [String] = []
   var sessionMinutes = 10
   var cleanupEnabled = false
+  /// The keyboard's autocorrect, sent with the keyboard session (`KeyboardSession.State.autocorrect`).
+  /// Optional so preferences saved before it existed still decode; nil is on.
+  var autocorrect: Bool?
 
   func validated() throws -> Self {
     guard [5, 10, 15, 30].contains(sessionMinutes),

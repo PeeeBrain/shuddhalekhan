@@ -63,6 +63,9 @@ enum KeyboardSession {
     /// The session's Parakeet language (`ParakeetConfiguration.language`), which the keyboard keeps for dictating
     /// without a session (`KeyboardLocalDictation`).
     var language: String? = nil
+    /// Settings › Keyboard › Autocorrect. The keyboard has no App Group to read the app's
+    /// settings, so it saves this in its own `FullKeyboardSettings` whenever a session sends it.
+    var autocorrect: Bool? = nil
 
     static let ended = State(sessionEndsAt: 0, requestId: nil, mode: nil, agentReady: false,
       phase: .idle, text: nil, error: nil, level: nil)
@@ -73,7 +76,7 @@ enum KeyboardSession {
               error: String? = nil, level: Float? = nil) -> State {
       State(sessionEndsAt: sessionEndsAt, requestId: requestId, mode: requestId == nil ? nil : mode ?? self.mode,
         agentReady: agentReady, phase: phase, text: text, error: error, level: phase == .recording ? level : nil, style: style,
-        language: language)
+        language: language, autocorrect: autocorrect)
     }
   }
 
