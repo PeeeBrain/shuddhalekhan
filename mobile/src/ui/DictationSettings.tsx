@@ -283,7 +283,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
       </Section>
 
       {preferences?.autocorrect !== undefined ? (
-        <Section title="Typing" footer={<Text>Turn off to keep words exactly as you type them, such as Hinglish. The keyboard picks up a change when it opens during a keyboard session (needs Full Access) and keeps it after the session ends.</Text>}>
+        <Section title="Typing" footer={<Text>Applies at the next keyboard session.</Text>}>
           <Toggle label="Autocorrect" isOn={preferences.autocorrect} onIsOnChange={autocorrect => { void update({ autocorrect }); }} />
         </Section>
       ) : null}
