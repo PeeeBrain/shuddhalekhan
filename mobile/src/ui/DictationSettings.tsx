@@ -282,6 +282,12 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
         <Link label="Open iOS Settings" destination="app-settings:" />
       </Section>
 
+      {preferences?.autocorrect !== undefined ? (
+        <Section title="Typing" footer={<Text>Turn off to keep words exactly as you type them, such as Hinglish. The keyboard picks up a change when it opens during a keyboard session (needs Full Access) and keeps it after the session ends.</Text>}>
+          <Toggle label="Autocorrect" isOn={preferences.autocorrect} onIsOnChange={autocorrect => { void update({ autocorrect }); }} />
+        </Section>
+      ) : null}
+
       {preferences ? (
         <Section title="Microphone" footer={<Text>During a session, this app keeps the microphone open. Only the audio between Dictate and Stop is transcribed.</Text>}>
           <Picker

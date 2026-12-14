@@ -353,6 +353,7 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
       let vocabulary: [String]?
       let sessionMinutes: Int?
       let cleanupEnabled: Bool?
+      let autocorrect: Bool?
     }
     guard json.utf8.count <= 32_768 else { throw DictationPreferenceError.invalid }
     let patch = try JSONDecoder().decode(Patch.self, from: Data(json.utf8))
@@ -362,15 +363,16 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
     if let vocabulary = patch.vocabulary { preferences.vocabulary = vocabulary }
     if let minutes = patch.sessionMinutes { preferences.sessionMinutes = minutes }
     if let enabled = patch.cleanupEnabled { preferences.cleanupEnabled = enabled }
+    if let enabled = patch.autocorrect { preferences.autocorrect = enabled }
     try DictationSettings.save(preferences)
-    KeyboardSessionHost.shared.refreshStyle()
+    KeyboardSessionHost.shared.refreshPreferences()
     return DictationSettings.preferences
   }
 
   private static func preferencesPayload(_ preferences: DictationPreferences) -> [String: Any] {
     ["style": preferences.style.rawValue, "vocabularyEnabled": preferences.vocabularyEnabled,
      "vocabulary": preferences.vocabulary, "sessionMinutes": preferences.sessionMinutes,
-     "cleanupEnabled": preferences.cleanupEnabled]
+     "cleanupEnabled": preferences.cleanupEnabled, "autocorrect": preferences.autocorrect ?? true]
   }
 
   private static func payload(_ state: KeyboardSession.State) -> [String: Any] {

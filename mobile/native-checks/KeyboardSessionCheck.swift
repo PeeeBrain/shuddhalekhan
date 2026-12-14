@@ -55,6 +55,9 @@ struct KeyboardSessionCheck {
     var spoken = done
     spoken.language = "de"
     precondition(S.decodeState(S.encode(spoken)!)?.language == "de", "the keyboard learns the session's language")
+    spoken.autocorrect = false
+    precondition(S.decodeState(S.encode(spoken)!)?.autocorrect == false, "the keyboard learns the app's Autocorrect switch")
+    precondition(spoken.with(.recording, requestId: "a", level: 0.5).autocorrect == false, "level updates keep it")
     spoken.language = String(repeating: "x", count: 17)
     precondition(S.decodeState(S.encode(spoken)!) == nil, "oversized language")
     let huge = done.with(.done, requestId: "a", text: String(repeating: "x", count: S.maxTextBytes + 1))

@@ -245,6 +245,12 @@ final class KeyboardViewController: UIInputViewController {
       UserDefaults.standard.set(language, forKey: Self.languageKey)
       UserDefaults.standard.set(session.style?.rawValue, forKey: Self.styleKey)
     }
+    // Kept after the session ends, like the language and style above.
+    if let autocorrect = state.autocorrect, autocorrect != previous?.autocorrect,
+       FullKeyboardSettings().autocorrect != autocorrect {
+      FullKeyboardSettings().autocorrect = autocorrect
+      keyboard?.syncSettings()
+    }
     // Levels arrive up to 15 times a second while recording. They only repaint the dots, never the keyboard.
     if let previous, let session, session.phase == .recording, previous.phase == .recording,
        previous.requestId == session.requestId, previous.sessionEndsAt == session.sessionEndsAt,
