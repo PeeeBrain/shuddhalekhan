@@ -271,6 +271,8 @@ final class KeyboardViewController: UIInputViewController {
     if let resetAt = state.adaptiveTouchResetAt, AdaptiveTouch.reset(at: resetAt) { tapLearningChanged = true }
     if tapLearningChanged {
       keyboard?.syncSettings()
+      // The field's session began before this setting arrived; count it.
+      AdaptiveTouch.current?.beginSession()
       if let channel, let bridge { channel.send(tapLearningRequest(bridge)) }
     }
     // Levels arrive up to 15 times a second while recording. They only repaint the dots, never the keyboard.

@@ -169,7 +169,8 @@ enum KeyboardSession {
           state.level.map({ state.phase == .recording && $0.isFinite && (0...1).contains($0) }) ?? true,
           (state.text?.utf8.count ?? 0) <= maxTextBytes,
           (state.error?.utf8.count ?? 0) <= maxErrorBytes,
-          (state.language?.utf8.count ?? 0) <= 16 else { return nil }
+          (state.language?.utf8.count ?? 0) <= 16,
+          state.adaptiveTouchResetAt.map({ $0.isFinite && $0 > 0 }) ?? true else { return nil }
     return state
   }
 

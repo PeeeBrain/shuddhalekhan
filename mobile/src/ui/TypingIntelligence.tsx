@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, AppState, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button, Circle, DisclosureGroup, HStack, LabeledContent, ProgressView, RoundedRectangle, Section, Text, Toggle, VStack, ZStack,
 } from '@expo/ui/swift-ui';
@@ -60,7 +61,10 @@ const status: Record<TapLearningState['kind'], { title: string; detail: string }
 
 function footer(state: TapLearningState, autocorrectOff: boolean) {
   if (state.kind === 'off') {
-    if (state.resetPending) return `${status.off.detail} ${status.resetPending.detail}`;
+    // Whether the keyboard still learns is unknown here: the app dropped its report on reset.
+    if (state.resetPending) {
+      return 'The keyboard forgets where you tap the next time it connects to a keyboard session, which needs Allow Full Access, and turns learning off if it hasn’t yet. Until then, it keeps what it learned.';
+    }
     if (state.pending) return 'Turns off the next time the keyboard connects to a keyboard session. What it learned stays on the keyboard, unused, until you reset it.';
   }
   // The keyboard reports its profile whether or not Autocorrect, which reads it, is on.
@@ -137,8 +141,10 @@ function Progress({ taps, neededTaps, sessions, neededSessions }: { taps: number
 
 function WhereTapsLand({ keys }: { keys: TapLearningKeys }) {
   const { width: screen } = useWindowDimensions();
-  // An inset grouped row: 20 pt page margins and 16 pt row padding on each side.
-  const diagram = keyDiagram(keys, Math.max(200, screen - 72));
+  const insets = useSafeAreaInsets();
+  // An inset grouped row: 20 pt page margins and 16 pt row padding on each side, inside the safe area; iPad
+  // and landscape rows are wider than a keyboard needs to be.
+  const diagram = keyDiagram(keys, Math.min(480, Math.max(200, screen - insets.left - insets.right - 72)));
   const learned = diagram.keys.filter(k => k.taps > 0);
   const moved = learned.filter(k => keys.centreX[diagram.keys.indexOf(k)] || keys.centreY[diagram.keys.indexOf(k)]).length;
   const dot = Math.max(6, Math.min(10, diagram.keys[0].frame.width / 4));

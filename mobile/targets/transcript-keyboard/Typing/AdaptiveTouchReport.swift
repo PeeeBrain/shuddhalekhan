@@ -65,7 +65,8 @@ extension AdaptiveTouch {
             // The effective number of taps behind a weighted average.
             keys.landTaps.append(landed ? Int((w * w / w2).rounded()) : 0)
             var centre: (x: Float, y: Float) = (0, 0)
-            if let profile, model.contexts[profile].hasSnapshot { centre = model.offset(context: profile, slot: s) }
+            // A split layout's second G and V are never moved (`offsets(for:)`).
+            if let profile, model.contexts[profile].hasSnapshot, !geometry.duplicated[s] { centre = model.offset(context: profile, slot: s) }
             keys.centreX.append(hundredths(centre.x, 30))
             keys.centreY.append(hundredths(centre.y, 30))
         }

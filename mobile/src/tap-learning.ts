@@ -80,6 +80,7 @@ export function keyDiagram(keys: TapLearningKeys, width: number) {
   const scale = width / 1000;
   const rows = Math.max(...keys.rows) + 1;
   const height = ((rows - 1) * keys.pitch + keys.height) * scale;
+  const inside = (x: number, y: number) => ({ x: Math.min(width, Math.max(0, x)), y: Math.min(height, Math.max(0, y)) });
   const shapes = keys.letters.map((letter, i) => {
     const w = keys.width[i] * scale;
     const h = keys.height * scale;
@@ -87,8 +88,8 @@ export function keyDiagram(keys: TapLearningKeys, width: number) {
     const cy = (keys.rows[i] * keys.pitch + keys.height / 2) * scale;
     return {
       letter, frame: { x: cx - w / 2, y: cy - h / 2, width: w, height: h },
-      landing: { x: cx + keys.landX[i] / 100 * w, y: cy + keys.landY[i] / 100 * h },
-      centre: { x: cx + keys.centreX[i] / 100 * w, y: cy + keys.centreY[i] / 100 * h },
+      landing: inside(cx + keys.landX[i] / 100 * w, cy + keys.landY[i] / 100 * h),
+      centre: inside(cx + keys.centreX[i] / 100 * w, cy + keys.centreY[i] / 100 * h),
       taps: keys.landTaps[i],
       strength: Math.min(1, keys.landTaps[i] / fullEvidenceTaps),
     };
