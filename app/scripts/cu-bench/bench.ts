@@ -15,7 +15,7 @@
 // The runs use your real desktop session (Linux/KDE for now): keep hands off while it runs, and run one bench at a
 // time (a per-user abstract-socket lock enforces it), with KWrite, Dolphin and LibreOffice closed: a trial will not start
 // while one has a window. After each trial, teardown kills the apps that trial started: the ones the bench opened and the
-// ones the agent launched through agent-desktop. Anything else, running before or not, is never touched.
+// ones the agent launched through cua-driver. Anything else, running before or not, is never touched.
 // Each run keeps under <run>/<task>.<trial>/:
 // tools.jsonl (every desktop call and the exact result the model saw, for reading only), steps.json (assistant text per step),
 // events.jsonl, sidecar.log and agent-audit.sqlite (token usage, desktop calls and error codes: the report counts from it).
@@ -26,14 +26,15 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
+import { createComputerUseInstaller } from '../../src/main/computer-use';
 import { ChatGptAuth } from '../../src/main/chatgpt-auth';
-import { COMPUTER_USE_TOOLS, COMPUTER_USE_VERSION } from '../../src/shared/computer-use';
+import { COMPUTER_USE_TOOLS } from '../../src/shared/computer-use';
 import { createContext, TASK_APPS, tasks, windows, WORK, type Task } from './tasks';
 
 const APP = resolve(import.meta.dir, '../..');
 const STATE = join(homedir(), '.config', 'shuddhalekhan-cu-bench');
 const PROFILE = process.env.CU_BENCH_APP_PROFILE || join(homedir(), '.config', 'Shuddhalekhan');
-const HELPER = join(PROFILE, 'computer-use', `agent-desktop-v${COMPUTER_USE_VERSION}`, 'agent-desktop');
+const HELPER = createComputerUseInstaller(PROFILE, () => undefined).executable() ?? '';
 const CREDENTIALS = join(STATE, 'credentials.json');
 
 function chatGpt() {
@@ -113,7 +114,7 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
   const agentRunId = crypto.randomUUID();
   const child = spawn('bun', [join(APP, 'src', 'agent', 'index.ts')], {
     cwd: APP, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
-    // The sidecar makes agent-desktop's home in TMPDIR, and every app the agent launches inherits that path.
+    // The sidecar makes cua-driver's home in TMPDIR, and every app the agent launches inherits that path.
     env: { ...process.env, TMPDIR: owner, SHUDDHALEKHAN_AUDIT_DIR: runDir, SHUDDHALEKHAN_CU_TRACE: join(runDir, 'tools.jsonl') },
   });
   if (active) active.sidecar = child.pid;
@@ -175,12 +176,12 @@ function drive(options: { runDir: string; owner: string; config: unknown; apiKey
 
 const allPids = () => new Set(spawnSync('ps', ['-eo', 'pid='], { encoding: 'utf8' }).stdout.split('\n').filter(line => line.trim()).map(Number));
 
-// Only this trial's apps carry its owner directory: as CU_BENCH_OWNER when the bench opened them, as agent-desktop's
+// Only this trial's apps carry its owner directory: as CU_BENCH_OWNER when the bench opened them, as cua-driver's
 // home when the agent launched them. Their children inherit it.
 const owned = (pid: number, owner: string) => {
   try {
     return readFileSync(`/proc/${pid}/environ`, 'latin1').split('\0')
-      .some(entry => entry === `CU_BENCH_OWNER=${owner}` || entry.startsWith(`AGENT_DESKTOP_HOME=${owner}/`));
+      .some(entry => entry === `CU_BENCH_OWNER=${owner}` || entry.startsWith(`CUA_DRIVER_RS_HOME=${owner}/`));
   } catch { return false; } // exited, or another user's
 };
 
@@ -231,7 +232,7 @@ async function run(values: Record<string, string | undefined>) {
   const trials = whole('trials', 3, 100);
   const timeoutMs = whole('timeout-min', 20, 35_000) * 60_000;
   lock();
-  if (!existsSync(HELPER)) fail(`agent-desktop ${COMPUTER_USE_VERSION} is not installed at ${HELPER}. Install Computer Use in the app's Settings first.`);
+  if (!existsSync(HELPER)) fail(`cua-driver is not installed. Install Computer Use in the app's Settings first.`);
   const config = appConfig({ model: values.model, reasoning: values.reasoning });
   const provider = config.agent.provider;
   const status = provider.kind === 'chatgpt' ? chatGpt().getStatus() : null;
@@ -267,7 +268,7 @@ async function runOne(task: Task, trial: number, out: string, config: ReturnType
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   // Checked before the work folder is reset, so a refused trial leaves the previous trial's files alone.
   let open: string[] = [];
-  try { open = windows(HELPER).filter(window => TASK_APPS.has(window.app_name)).map(window => window.app_name); }
+  try { open = (await windows(HELPER)).filter(window => TASK_APPS.has(window.app_name)).map(window => window.app_name); }
   catch (error) { fail(`Cannot check for open task apps: ${error instanceof Error ? error.message : String(error)}`); }
   if (open.length) fail(`Close ${[...new Set(open)].join(', ')} first: a task could edit or save the wrong document.`);
   // Only ever delete a work folder this bench created: it carries the marker.

@@ -1,6 +1,7 @@
 // cu-bench tasks (Linux, KDE). Each task sets up real files and apps, gives the agent one spoken-style command,
-// and grades the end state: files on disk, or the final answer for reading tasks. Never grade with agent-desktop.
+// and grades the end state: files on disk, or the final answer for reading tasks. Never grade with cua-driver.
 // check() returns true on success, or a short reason for the failure.
+import { createComputerUseRun } from '../../src/agent/computer-use';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -10,12 +11,20 @@ export const WORK = join(homedir(), 'cu-bench-work');
 /** The apps tasks open. A trial refuses to start while one has a window, so the agent cannot edit the user's document. */
 export const TASK_APPS = new Set(['kwrite', 'dolphin', 'soffice.bin']);
 
-export function windows(helper: string): Array<{ pid: number; app_name: string }> {
+export async function windows(helper: string): Promise<Array<{ pid: number | null; app_name: string }>> {
   // Fails loudly: an empty list on a helper error would let a trial start over the user's open document.
-  const result = spawnSync(helper, ['list-windows'], { encoding: 'utf8', timeout: 15_000 });
-  const data = result.status === 0 ? (() => { try { return JSON.parse(result.stdout).data; } catch { return undefined; } })() : undefined;
-  if (!Array.isArray(data)) throw new Error(`agent-desktop list-windows failed (exit ${result.status}): ${result.error?.message ?? (result.stderr || result.stdout).slice(0, 300)}`);
-  return data;
+  const run = createComputerUseRun({
+    executable: helper, signal: AbortSignal.timeout(15_000),
+    getConfig: () => ({ enabled: true, toolPolicies: {} }),
+    onToolStarted() {}, onToolFinished() {},
+  });
+  try {
+    const output = await run.tools['native-computer__desktop_list_windows'].execute!({}, { messages: [], toolCallId: 'bench', context: {} });
+    if (typeof output !== 'string' || !output.startsWith('[')) throw new Error('Cannot inspect open windows.');
+    return JSON.parse(output);
+  } finally {
+    await run.close();
+  }
 }
 
 export type Ctx = ReturnType<typeof createContext>;
@@ -27,8 +36,7 @@ export type Task = {
   /** Why this desktop cannot do the task whatever the harness does. `run` skips it unless named with --task. */
   blocked?: string;
 };
-// Measured on Plasma 6 Wayland with agent-desktop 1.3.1.
-const DOLPHIN_ACTIONS = "KDE Wayland: Dolphin's file actions sit in hidden menus, and agent-desktop can neither press keys nor right-click here.";
+const DOLPHIN_ACTIONS = "KDE Wayland: Native Dolphin windows may be missing from XWayland.";
 const LIBREOFFICE = 'KDE: LibreOffice stops answering accessibility requests after its first deep snapshot.';
 
 /** `owner` marks every app the context opens (CU_BENCH_OWNER in its environment), so teardown can tell it from the user's. */
@@ -60,14 +68,14 @@ export function createContext(options: { helper: string; stateDir: string; owner
 
     /** Starts an app the way the user already had it open, then waits until its window is in the accessibility tree. */
     async open(command: string[], appName: string) {
-      const before = new Set(windows(helper).filter(window => window.app_name === appName).map(window => window.pid));
+      const before = new Set((await windows(helper)).filter(window => window.app_name === appName).map(window => window.pid));
       // Qt apps started outside the Plasma session only register with AT-SPI when this is set.
       let failed: Error | undefined;
       spawn(command[0], command.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON: '1', CU_BENCH_OWNER: owner } })
         .on('error', error => { failed = error; }).unref();
       for (const deadline = Date.now() + 60_000; Date.now() < deadline; await Bun.sleep(1000)) {
         if (failed) throw failed;
-        if (windows(helper).some(window => window.app_name === appName && !before.has(window.pid))) {
+        if ((await windows(helper)).some(window => window.app_name === appName && !before.has(window.pid))) {
           await Bun.sleep(1500); // let the window finish loading its document
           return;
         }

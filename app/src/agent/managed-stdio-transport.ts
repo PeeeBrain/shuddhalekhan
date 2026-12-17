@@ -6,6 +6,7 @@ import { MCP_STDIO_CLOSE_TIMEOUT_MS } from '../shared/agent-timeouts';
 
 export type ManagedStdioLaunch = {
   command: string;
+  cwd?: string;
   args: string[];
   env: Record<string, string>;
 };
@@ -53,6 +54,7 @@ export class ManagedStdioMcpTransport {
       windowsHide: true,
       shell: false,
       env: this.launch.env,
+      cwd: this.launch.cwd,
     });
     this.child = child;
 
@@ -156,8 +158,6 @@ export class ManagedStdioMcpTransport {
 
     if (!await waitForExit(this.gracefulCloseTimeoutMs)) {
       try {
-        // agent-desktop receives the MCP cancellation above and has its own
-        // grace period to reap the command child before this fallback.
         child.kill(this.pendingToolCalls ? 'SIGKILL' : 'SIGTERM');
       } catch (err) {
         logSidecar('failed to terminate managed stdio server', err);
@@ -168,7 +168,6 @@ export class ManagedStdioMcpTransport {
         throw new Error('The Computer Use process did not stop.');
       }
     } else if (this.pendingToolCalls?.size && !exitedCleanly) {
-      // agent-desktop exits 0 once it has reaped a cancelled command; a crash may not have.
       throw new Error('The Computer Use process did not stop.');
     }
 

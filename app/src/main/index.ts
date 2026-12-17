@@ -616,6 +616,12 @@ async function startAgentRun(text: string, config: AppConfig): Promise<void> {
   const agentRunId = execution.id;
   activeAgentRun = execution;
   runtimeShell.startAgentTurn(agentRunId, text);
+  // A startup update yields to the first command. Never replace its executable mid-run.
+  const helper = computerUse.status();
+  if (helper.state === 'installing' && helper.version) {
+    await computerUse.cancelInstall();
+    if (activeAgentRun !== execution) return;
+  }
   let apiKey: string | undefined;
   try {
     apiKey = config.agent.provider.kind === 'chatgpt'
@@ -852,6 +858,9 @@ async function applyConfig<K extends keyof AppConfig>(key: K, value: AppConfig[K
   setConfig(key, value);
   const config = getConfig();
   if (key === 'agent') {
+    if (previousConfig.agent.computerUse?.enabled && (!config.agent.enabled || !config.agent.computerUse?.enabled)) {
+      void computerUse.cancelInstall();
+    }
     if (previousConfig.agent.memoryEnabled !== config.agent.memoryEnabled || previousConfig.agent.enabled !== config.agent.enabled) agentContext.invalidateMemory();
     invalidateProviderTest();
     publishMcpStatusSnapshot(mcpStatusStore.configure(config.agent.mcpServers));
@@ -1083,6 +1092,7 @@ if (!gotSingleInstanceLock) {
     const startupConfig = getConfig();
     cachedAgentEnabled = startupConfig.agent.enabled;
     if (startupConfig.agent.enabled) {
+      if (startupConfig.agent.computerUse?.enabled) void computerUse.update();
       resetMcpStatusSnapshot();
       agentSidecar.start(
         startupConfig,

@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import type { HelperStatus } from '../shared/computer-use';
 import { replaceDirectory } from './managed-local-model';
 
-/** A pinned GitHub release asset; agent-desktop and agent-browser publish no checksums, so these were measured. */
+/** A GitHub release asset with an expected length and digest. */
 export type HelperRelease = { url: string; bytes: number; sha256: string };
 
 const windows = process.platform === 'win32';
@@ -15,7 +15,7 @@ const origins = new Set([
   'https://github.com', 'https://objects.githubusercontent.com', 'https://release-assets.githubusercontent.com',
 ]);
 
-async function download(url: URL, signal: AbortSignal, label: string): Promise<ReadableStream<Uint8Array>> {
+export async function download(url: URL, signal: AbortSignal, label: string): Promise<ReadableStream<Uint8Array>> {
   for (let redirects = 0; redirects < 5; redirects++) {
     if (url.username || url.password || !origins.has(url.origin)) {
       throw new Error(`The ${label} download redirected to an untrusted address.`);
@@ -86,21 +86,23 @@ export async function installHelperRelease(
 export function createHelperInstaller(options: {
   label: string;
   root: string;
-  destination: string;
+  destination: string | (() => string);
   /** Exactly the executables the release holds; the first is the helper. */
   files: string[];
-  release: HelperRelease | null;
+  release: Pick<HelperRelease, 'bytes'> | null;
+  installedVersion?: () => string | undefined;
   unsupported: string;
   install: (signal: AbortSignal, onProgress: (bytes: number) => void) => Promise<void>;
 }, onChange: (status: HelperStatus) => void) {
-  const { label, root, destination, files, release, unsupported } = options;
+  const { label, root, files, release, unsupported } = options;
   let current: HelperStatus | undefined;
   let pending: { controller: AbortController; result: Promise<HelperStatus> } | undefined;
   let removal: Promise<HelperStatus> | undefined;
 
   function executable() {
-    if (!release || removal) return undefined;
+    if (!release || removal || (options.installedVersion && !options.installedVersion())) return undefined;
     try {
+      const destination = typeof options.destination === 'string' ? options.destination : options.destination();
       if (!lstatSync(destination).isDirectory() || !files.every(name => {
         const file = lstatSync(join(destination, name));
         // Windows has no execute bit.
@@ -115,32 +117,37 @@ export function createHelperInstaller(options: {
   function status(): HelperStatus {
     if (!release) return { state: 'unsupported', reason: unsupported };
     if (current?.state === 'installing') return current;
-    if (executable()) return { state: 'installed' };
+    if (executable()) {
+      if (!options.installedVersion) return { state: 'installed' };
+      return { state: 'installed', version: options.installedVersion(), updateError: current?.state === 'failed' ? current.reason : undefined };
+    }
     return current?.state === 'failed' ? current : { state: 'absent' };
   }
 
   function publish(next: HelperStatus) {
     current = next;
-    onChange(next);
-    return next;
+    const visible = status();
+    onChange(visible);
+    return visible;
   }
 
-  async function install(): Promise<HelperStatus> {
+  async function install(update = false): Promise<HelperStatus> {
     if (removal) await removal;
     if (pending) return pending.result;
     const initial = status();
-    if (!release || initial.state === 'installed') return initial;
-    const totalBytes = release.bytes;
+    if (!release || (initial.state === 'installed' && !update)) return initial;
+    const version = initial.state === 'installed' ? initial.version : undefined;
+    const totalBytes = options.installedVersion ? 0 : release.bytes;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
     let lastProgress = Date.now();
-    publish({ state: 'installing', receivedBytes: 0, totalBytes });
+    publish({ state: 'installing', version, receivedBytes: 0, totalBytes });
     const result = (async () => {
       try {
         await mkdir(root, { recursive: true, mode: 0o700 });
         await options.install(signal, receivedBytes => {
           const now = Date.now();
-          current = { state: 'installing', receivedBytes, totalBytes };
+          current = { state: 'installing', version, receivedBytes, totalBytes: release.bytes };
           if (now - lastProgress >= 200) {
             lastProgress = now;
             onChange(current);
@@ -183,5 +190,5 @@ export function createHelperInstaller(options: {
     return removal;
   }
 
-  return { executable, status, install, cancelInstall, uninstall };
+  return { executable, status, install: () => install(), update: () => install(true), cancelInstall, uninstall };
 }

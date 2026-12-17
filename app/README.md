@@ -229,3 +229,11 @@ Agent Mode writes a local SQLite audit database named `agent-audit.sqlite` under
 - Agent responses and approvals appear as cards inside the persistent runtime shell at the bottom-center of the primary display.
 - Active configuration is stored with `electron-store` under the `shuddhalekhan-config` store name.
 - Updates are packaged with Electron Builder and checked with `electron-updater`.
+
+## Computer Use
+
+Settings → Agent → Computer Use installs the newest stable Rust cua-driver release for Windows or Linux on x64 or ARM64. Upstream treats plain X.Y.Z tags as stable even when GitHub labels them prereleases. Drafts, nightlies, suffixed versions and withdrawn releases are excluded. If no stable build exists, Settings reports the failed install. With Agent Mode and Computer Use enabled, startup checks for updates. Downloads must match the release’s SHA256SUMS. A failed update keeps the installed version. Remove stops access and deletes the helper.
+
+The sidecar starts a private stdio MCP process on demand with telemetry and driver update checks disabled. It can list apps and windows, read accessible elements, click, scroll, edit fields and start apps by name. Actions may move the pointer or change focus. Text clipboard access starts disabled. Browser Use has its own Chrome profile. Screenshots, scripts, recording and global keyboard shortcuts are unavailable.
+
+Linux uses X11 and AT-SPI. On KDE, GNOME and other Wayland desktops, only XWayland windows are supported. No compositor plugins, extensions or privileged helpers are installed.

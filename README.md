@@ -75,3 +75,7 @@ Verify the installed build number, capture filtered device logs, and reproduce t
 ## Third-party data
 
 The Roman output script's word list, [`packages/shared/src/romanize-words.ts`](packages/shared/src/romanize-words.ts), is derived from Google's [Dakshina dataset](https://github.com/google-research-datasets/dakshina) and is licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), not MIT. The rest of the project stays under the MIT License.
+
+## Computer Use
+
+Desktop Agent Mode can operate accessible apps through [cua-driver](https://github.com/trycua/cua). Enable it in Settings → Agent → Computer Use. Windows and Linux use a private helper. Linux requires X11 or XWayland. iOS has no desktop sidecar. See [desktop setup](app/README.md#computer-use).
