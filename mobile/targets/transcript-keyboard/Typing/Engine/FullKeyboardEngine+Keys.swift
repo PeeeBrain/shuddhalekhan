@@ -15,7 +15,14 @@ extension FullKeyboardEngine {
     /// letters page's stay: a closing mark from the 123 page still reads the word's taps
     /// ("ofthe." -> "of the.").
     func syncDecoderKeys() {
-        guard let keys = TypingDecoder.Keys(layout: layout, offsets: tapOffsets) else { return }
+        guard let keys = TypingDecoder.Keys(layout: layout, offsets: tapOffsets) else {
+            // Turned off, reset or dropped with the 123 page open: the stock centres from now on.
+            if adaptiveTouch?.isActive != true, let baseline = autocorrect.decoderBaselineKeys {
+                autocorrect.decoderKeys = baseline
+                autocorrect.decoderBaselineKeys = nil
+            }
+            return
+        }
         guard let adaptive = adaptiveTouch?.offsets(for: layout),
               let personal = TypingDecoder.Keys(layout: layout, offsets: adaptive) else {
             autocorrect.decoderKeys = keys

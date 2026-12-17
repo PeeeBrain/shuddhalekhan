@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { speech } from './native-speech';
 import { preferencesSchema, type DictationPreferences } from './dictation-preference-schema';
+import { tapLearningSchema, type TapLearningReport } from './tap-learning';
 
 export type { DictationPreferences, DictationStyle, SessionMinutes } from './dictation-preference-schema';
 
@@ -38,4 +39,19 @@ export async function getDictationReadiness(): Promise<DictationReadiness> {
 
 export async function requestDictationMicrophone(): Promise<boolean> {
   return await speech?.requestDictationMicrophone?.() ?? false;
+}
+
+/** Null before the keyboard reported, or on app builds without the report. */
+export async function getTapLearning(): Promise<TapLearningReport | null> {
+  const json = await speech?.getTapLearning?.();
+  if (!json) return null;
+  const parsed = tapLearningSchema.safeParse(JSON.parse(json));
+  return parsed.success ? parsed.data : null;
+}
+
+/** Calls `listener` whenever the keyboard sends a report; no-op on builds without it. */
+export function onTapLearning(listener: () => void): () => void {
+  if (!speech?.getTapLearning) return () => {};
+  const subscription = speech.addListener('onTapLearning', listener);
+  return () => subscription.remove();
 }

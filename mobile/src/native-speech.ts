@@ -9,6 +9,7 @@ type NativeSpeech = {
   getDictationPreferences?(): Promise<unknown>;
   updateDictationPreferences?(patch: string): Promise<unknown>;
   getDictationReadiness?(): Promise<unknown>;
+  getTapLearning?(): Promise<string | null>;
   requestDictationMicrophone?(): Promise<boolean>;
   setDictationModelLanguage?(language: string): Promise<void>;
   formatDictation?(text: string, snapshot: string, language: string): Promise<string>;
@@ -31,7 +32,7 @@ type NativeSpeech = {
   startKeyboardSession(minutes: number, language: string, agentReady: boolean): Promise<KeyboardSessionEvent>;
   resolveKeyboardAgentRequest(id: string, error: string | null): Promise<void>;
   stopKeyboardSession(): Promise<void>;
-  addListener(event: 'onForegroundRecordingInterrupted' | 'onControlDictation', listener: () => void): { remove(): void };
+  addListener(event: 'onForegroundRecordingInterrupted' | 'onControlDictation' | 'onTapLearning', listener: () => void): { remove(): void };
   addListener(event: 'onModelProgress', listener: (progress: Progress) => void): { remove(): void };
   addListener(event: 'onKeyboardSession', listener: (session: KeyboardSessionEvent) => void): { remove(): void };
 };

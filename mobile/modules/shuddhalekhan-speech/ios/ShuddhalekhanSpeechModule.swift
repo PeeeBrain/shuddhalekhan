@@ -117,7 +117,7 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
 
   public func definition() -> ModuleDefinition {
     Name("ShuddhalekhanSpeech")
-    Events("onModelProgress", "onKeyboardSession", "onForegroundRecordingInterrupted", "onControlDictation")
+    Events("onModelProgress", "onKeyboardSession", "onForegroundRecordingInterrupted", "onControlDictation", "onTapLearning")
 
     OnStartObserving("onControlDictation") {
       Task { @MainActor [weak self] in
@@ -135,6 +135,21 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
           self?.sendEvent("onKeyboardSession", Self.payload(state))
         }
       }
+    }
+
+    OnStartObserving("onTapLearning") {
+      Task { @MainActor [weak self] in
+        self?.keyboardSession.onTapLearning = { [weak self] in self?.sendEvent("onTapLearning", [:]) }
+      }
+    }
+
+    OnStopObserving("onTapLearning") {
+      Task { @MainActor [weak self] in self?.keyboardSession.onTapLearning = {} }
+    }
+
+    // JSON of `TapLearningReports.Stored`, or nil before the keyboard sent one.
+    AsyncFunction("getTapLearning") { () async -> String? in
+      await MainActor.run { TapLearningReports.json }
     }
 
     AsyncFunction("initializeDictationPreferences") { (existingInstall: Bool) async throws in
@@ -354,6 +369,8 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
       let sessionMinutes: Int?
       let cleanupEnabled: Bool?
       let autocorrect: Bool?
+      let adaptiveTouch: Bool?
+      let adaptiveTouchResetAt: Double?
     }
     guard json.utf8.count <= 32_768 else { throw DictationPreferenceError.invalid }
     let patch = try JSONDecoder().decode(Patch.self, from: Data(json.utf8))
@@ -364,15 +381,27 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
     if let minutes = patch.sessionMinutes { preferences.sessionMinutes = minutes }
     if let enabled = patch.cleanupEnabled { preferences.cleanupEnabled = enabled }
     if let enabled = patch.autocorrect { preferences.autocorrect = enabled }
+    if let enabled = patch.adaptiveTouch { preferences.adaptiveTouch = enabled }
+    // Each reset is later than the last, so the keyboard applies it even if the clock moved back.
+    if let resetAt = patch.adaptiveTouchResetAt {
+      preferences.adaptiveTouchResetAt = max(resetAt, (preferences.adaptiveTouchResetAt ?? 0) + 0.001)
+    }
     try DictationSettings.save(preferences)
+    // What the app was told about the learning goes with it; the keyboard reports again after its reset.
+    if patch.adaptiveTouchResetAt != nil { TapLearningReports.clear() }
     KeyboardSessionHost.shared.refreshPreferences()
     return DictationSettings.preferences
   }
 
   private static func preferencesPayload(_ preferences: DictationPreferences) -> [String: Any] {
-    ["style": preferences.style.rawValue, "vocabularyEnabled": preferences.vocabularyEnabled,
-     "vocabulary": preferences.vocabulary, "sessionMinutes": preferences.sessionMinutes,
-     "cleanupEnabled": preferences.cleanupEnabled, "autocorrect": preferences.autocorrect ?? true]
+    var payload: [String: Any] = [
+      "style": preferences.style.rawValue, "vocabularyEnabled": preferences.vocabularyEnabled,
+      "vocabulary": preferences.vocabulary, "sessionMinutes": preferences.sessionMinutes,
+      "cleanupEnabled": preferences.cleanupEnabled, "autocorrect": preferences.autocorrect ?? true,
+      "adaptiveTouch": preferences.adaptiveTouch ?? false,
+    ]
+    if let resetAt = preferences.adaptiveTouchResetAt { payload["adaptiveTouchResetAt"] = resetAt }
+    return payload
   }
 
   private static func payload(_ state: KeyboardSession.State) -> [String: Any] {

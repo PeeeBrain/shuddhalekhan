@@ -224,6 +224,16 @@ final class AutocorrectEngine {
     /// Spatial autocorrect is on): English chooses between words the same letters spell with
     /// and without an apostrophe by the words around them (`contextChoice`). Nil without one.
     var contextModel: TypingDecoderModel?
+    /// Whether autocorrect reads where you tap, and so Adaptive touch's personal centres: on, with
+    /// a typing model for this language or its bilingual partner's. Typing Intelligence says
+    /// "In use" only then.
+    var readsTapPositions: Bool {
+        func reads(_ engine: AutocorrectEngine?) -> Bool {
+            guard let engine, let decoder = engine.decoder else { return false }
+            return decoder.model.language == engine.language.rawValue
+        }
+        return isEnabled && (reads(self) || reads(partner))
+    }
     /// The letter keys for `decoder`, from the current layout.
     var decoderKeys: TypingDecoder.Keys? {
         didSet {
@@ -884,7 +894,36 @@ final class AutocorrectEngine {
     /// can, the fix in the language of the words before it, else the cheaper slip on these
     /// keys, else the keyboard's own language's. Held-out English benchmark, French beside it:
     /// 7.56% WER before, 5.79% now, against 5.75% alone.
+    /// Personal centres (Adaptive touch) may change which fix wins, never whether a word gets
+    /// one: the same rules on the stock centres must fix it too.
     private func cautiousReplacement(for token: String) -> String? {
+        let fix = cautiousReplacementOnKeys(for: token)
+        guard fix != nil, let stock = onStockKeys({ cautiousReplacementOnKeys(for: token) }) else { return fix }
+        if stock == nil { lastFixLanguage = nil }
+        return stock == nil ? nil : fix
+    }
+
+    /// `body` read with the stock centres in place of Adaptive touch's personal ones, or nil
+    /// while none are in use: what the keyboard would do without them. Keeps the personal
+    /// readings' cache and the last fix's and revision's languages.
+    func onStockKeys<T>(_ body: () -> T) -> T? {
+        guard let personal = decoderKeys, let baseline = decoderBaselineKeys else { return nil }
+        let fixLanguage = lastFixLanguage, revisionLanguage = lastRevisionLanguage
+        let cache = decoderCache, partnerCache = partner?.decoderCache
+        decoderBaselineKeys = nil
+        decoderKeys = baseline
+        let result = body()
+        decoderKeys = personal
+        decoderBaselineKeys = baseline
+        decoderCache = cache
+        partner?.decoderCache = partnerCache
+        lastFixLanguage = fixLanguage
+        lastRevisionLanguage = revisionLanguage
+        return result
+    }
+
+    /// `cautiousReplacement` read with the centres in `decoderKeys`.
+    private func cautiousReplacementOnKeys(for token: String) -> String? {
         if let shortcut = shortcut(for: token) {
             lastFixLanguage = nil
             return shortcut

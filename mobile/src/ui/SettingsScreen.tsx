@@ -22,13 +22,14 @@ import type { useMobileApp } from '../useMobileApp';
 import { DictationOutput, KeyboardSetup, ModelDownload, ShortcutsHelp, StylePicker, VocabularyEditor } from './DictationSettings';
 import { Button as Action, color } from './kit';
 import { MCPToolPolicies } from './MCPToolPolicies';
+import { TypingIntelligence } from './TypingIntelligence';
 import { useDictation } from './useDictation';
 
 type App = ReturnType<typeof useMobileApp>;
 type Set = <K extends keyof MobileSettings>(key: K, value: MobileSettings[K]) => void;
 type Update = (update: (d: MobileSettings) => MobileSettings) => void;
 type Option = { value: string; label: string };
-export type SettingsPage = 'style' | 'vocabulary' | 'transcription' | 'keyboard' | 'agent' | 'shortcuts';
+export type SettingsPage = 'style' | 'vocabulary' | 'transcription' | 'keyboard' | 'typing' | 'agent' | 'shortcuts';
 
 const LAN = "On this iPhone, localhost is the phone itself. Use your computer's LAN IP.";
 const USAGE_URL = 'https://chatgpt.com/settings/usage';
@@ -166,6 +167,12 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
           <NavigationDestination value="keyboard">
             <Page title="Keyboard">
               <KeyboardSetup app={app} dictation={dictation} onInstallModel={() => confirmModelInstall(app, app.settings.language)} />
+            </Page>
+          </NavigationDestination>
+
+          <NavigationDestination value="typing">
+            <Page title="Typing Intelligence">
+              {dictation.preferences ? <TypingIntelligence preferences={dictation.preferences} update={dictation.update} /> : null}
             </Page>
           </NavigationDestination>
 
