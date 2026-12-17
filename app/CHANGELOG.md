@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- On iOS, swipe typing reads hurried, loose swipes better. When even the best match lies well off your path, the keyboard leans more on which word fits the sentence, and a swipe that starts between keys can now start on any of the five nearest. Neat swipes are read about as accurately as before.
 - On iOS, the keyboard can learn where you tap, so autocorrect reads your near-misses better. Turn on Learn Where I Tap in Settings › Keyboard › Typing Intelligence; it starts after a few hundred taps over three typing sessions (each time the keyboard opens or you move to another field), never corrects a word autocorrect would leave alone with the standard key centres, and keeps only per-key averages on your iPhone. The page shows its progress and, per key, the average spot your taps land and how far its target moved, and Reset Tap Learning erases it. Settings reach the keyboard, and the keyboard reports back, when it connects to a keyboard session with Full Access.
 - On iOS, you can turn off the keyboard's autocorrect in Settings › Keyboard.
 - On iOS, Home now opens to an editable draft. Add another take, undo the last one, copy or share the result, or send the edited draft to Agent Mode. The recorder stays within reach as you scroll. Try keyboard dictation directly in Settings. The keyboard shows when the mic is ready, elapsed time, and when it’s transcribing, with larger touch targets for cancel and finish.
