@@ -54,6 +54,7 @@ function statusOf(state: Exclude<TapLearningState, { kind: 'off' }>, autocorrect
 const autocorrectPendingNote = ' The Autocorrect change applies at the next keyboard session.';
 
 function footer(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
+  if (autocorrectIsOff && autocorrectPending && state.kind === 'learning') return 'Autocorrect turns on at the next keyboard session.';
   const note = autocorrectPending ? autocorrectPendingNote : '';
   return `${footerText(state, autocorrectIsOff, autocorrectPending)}${note}`;
 }

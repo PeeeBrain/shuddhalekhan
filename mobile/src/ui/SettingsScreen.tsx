@@ -14,7 +14,7 @@ import { SARVAM_MODELS, SARVAM_MODES } from '@shuddhalekhan/shared/sarvam';
 import { AGENT_CUSTOM_INSTRUCTIONS_LIMIT } from '@shuddhalekhan/shared/agent-prompt';
 import type { ChatGptModel } from '../chatgpt';
 import { styleLabel, vocabularySummary } from '../dictation-preferences';
-import { normalizeLanguage, parakeetLanguages, speechLanguages } from '../languages';
+import { languageBase, languageLabel, normalizeLanguage, parakeetLanguages, speechLanguages } from '../languages';
 import { speech } from '../native-speech';
 import { localModelKey, type LocalModelState } from '../on-device';
 import { agentProviders, selectAgentApiMode, selectAgentProvider, selectTranscriptionProvider, transcriptionProviders } from '../providers';
@@ -280,10 +280,12 @@ function Nav({ value, title, icon, detail }: { value: string; title: string; ico
 
 function Choice({ label, value, options, onChange, long }: { label: string; value: string; options: Option[]; onChange: (v: string) => void; long?: boolean }) {
   // A saved value missing from the list (e.g. a typed language code) stays visible and selected.
-  const list = options.some(o => o.value === value) ? options : [{ value, label: value || 'Choose…' }, ...options];
+  // An empty one is a prompt, not a choice.
+  const prompt = !value && !options.some(o => o.value === value);
+  const list = options.some(o => o.value === value) ? options : [{ value, label: value || `Choose ${label}` }, ...options];
   return (
     <Picker label={label} selection={value} onSelectionChange={v => onChange(String(v))} modifiers={[pickerStyle(long ? 'navigationLink' : 'menu')]}>
-      {list.map(o => <Text key={o.value} modifiers={[tag(o.value)]}>{o.label}</Text>)}
+      {list.map(o => <Text key={o.value} modifiers={[tag(o.value), ...(prompt && !o.value ? [disabled(true)] : [])]}>{o.label}</Text>)}
     </Picker>
   );
 }
@@ -350,6 +352,17 @@ const localLanguages = [{ value: '', label: 'Auto-Detect' }, ...parakeetLanguage
 const remoteLanguages = [{ value: '', label: 'Auto-Detect' }, ...speechLanguages];
 const sarvamModes: Record<(typeof SARVAM_MODES)[number], string> = { transcribe: 'Transcribe', verbatim: 'Verbatim' };
 const scriptLabels: Record<TranscriptScript, string> = { native: 'Native Script', roman: 'Roman', codemix: 'Code-Mixed' };
+
+/** Says when a regional choice is sent as its base language, and what Roman output looks like. */
+function languageFooter(provider: string, language: string, script: TranscriptScript) {
+  const base = languageBase(language);
+  const regional = base !== normalizeLanguage(language) && !['azure-speech', 'google-cloud-speech-v2', 'nvidia-speech-nim'].includes(provider);
+  const notes = [
+    regional ? `This provider uses ${languageLabel(base)} for every ${languageLabel(base)} region.` : '',
+    script === 'roman' ? 'Hindi and Marathi in Latin letters, like “tu kasa aahes”.' : '',
+  ];
+  return notes.filter(Boolean).join(' ');
+}
 const transcriptionAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer Token' }, { value: 'header', label: 'Custom Header' }];
 const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer Token' }, { value: 'api-key', label: 'API Key Header' }];
 const reasoning = Object.entries({ default: 'Default', none: 'None', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max' })
@@ -399,7 +412,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
           <Field label="Service Account JSON" placeholder="Paste the JSON key" value={draft.googleServiceAccount} onChange={v => set('googleServiceAccount', v)} multiline />
         </Section>
       ) : null}
-      <Section title="Language" footer={draft.transcriptionScript === 'roman' ? <Text>Hindi and Marathi in Latin letters, like “tu kasa aahes”.</Text> : undefined}>
+      <Section title="Language" footer={languageFooter(provider, draft.language, draft.transcriptionScript) ? <Text>{languageFooter(provider, draft.language, draft.transcriptionScript)}</Text> : undefined}>
         <Choice label="Language" long value={draft.language} options={provider === 'google-cloud-speech-v2' ? speechLanguages : remoteLanguages} onChange={v => set('language', v)} />
         <Choice label="Output Script" value={draft.transcriptionScript} options={TRANSCRIPT_SCRIPTS.filter(value => provider === 'sarvam' || value !== 'codemix').map(value => ({ value, label: scriptLabels[value] }))}
           onChange={v => set('transcriptionScript', v as MobileSettings['transcriptionScript'])} />

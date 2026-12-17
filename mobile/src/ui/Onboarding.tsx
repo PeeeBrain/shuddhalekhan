@@ -47,7 +47,7 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
           <Page
             symbol="waveform"
             title="Shuddhalekhan"
-            body="Dictate a draft here, or in any app with the Shuddhalekhan keyboard."
+            body="Dictate a draft here or use the Shuddhalekhan keyboard in other apps."
           >
             <Button label="Continue" kind="primary" wide onPress={() => setStep('microphone')} />
           </Page>

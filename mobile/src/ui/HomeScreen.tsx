@@ -97,7 +97,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView ref={scroll} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={home.content}>
           <View style={home.row}>
-            <Text style={type.largeTitle} accessibilityRole="header">{writing ? 'Draft' : 'Agent'}</Text>
+            <Text style={[type.largeTitle, { maxWidth: '100%' }]} accessibilityRole="header">{writing ? 'Draft' : 'Agent'}</Text>
             {writing && idle && !editing && app.draft ? <Button label="Clear" kind="destructive" onPress={() =>
               Alert.alert('Clear This Draft?', undefined, [
                 { text: 'Cancel', style: 'cancel' },
@@ -188,8 +188,8 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             <Text style={[type.footnote, home.status]}>{localModelHint(app.localModel)}</Text>
           ) : null}
           {app.keyboardSession.active && idle && !editing ? <KeyboardSession app={app} denied={denied} minutes={preferences?.sessionMinutes ?? 10} onSetUp={() => onOpenSettings('keyboard')} /> : null}
-          {phase === 'recording' ? <Text style={[type.footnote, home.status]}>Recording…</Text>
-            : line && !error && !buttonStatus.has(line) && line !== busyLabel[phase] ? <Text style={[type.footnote, home.status]} accessibilityLiveRegion="polite">{line}</Text> : null}
+          {line && !error && !buttonStatus.has(line) && line !== busyLabel[phase] ? <Text style={[type.footnote, home.status]} accessibilityLiveRegion="polite">{line}</Text>
+            : phase === 'recording' ? <Text style={[type.footnote, home.status]}>Recording…</Text> : null}
           {idle && configured && !denied && !editing ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Transcription, ${languageLabel(settings.language)}, ${source}`} onPress={() => onOpenSettings('transcription')} style={({ pressed }) => [home.source, pressed && { opacity: 0.55 }]}>
               <Text style={type.footnote}>{languageLabel(settings.language)} · {source}</Text>
@@ -445,7 +445,7 @@ const home = StyleSheet.create({
   content: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 20, gap: 12 },
   tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   stepsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
-  row: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  row: { minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' },
   editor: { flexGrow: 1, fontSize: 20, lineHeight: 28, minHeight: 140, maxHeight: 280, color: color.text, padding: 16, backgroundColor: color.card, borderRadius: 16, textAlignVertical: 'top' },
   dock: { paddingHorizontal: 20, paddingBottom: 10, paddingTop: 6, gap: 6, alignItems: 'stretch', borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.hairline },
   source: { minHeight: 44, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', gap: 8, alignItems: 'center', justifyContent: 'space-between' },
