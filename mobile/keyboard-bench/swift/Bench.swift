@@ -206,6 +206,24 @@ struct Bench {
         var extra = SwipeDecoder.ExtraWords()
         extra.add(AutocorrectEngine.englishContractions, cost: { SwipeDecoder.costOfContraction($0) }, model: model, contractions: true)
         swiper.extraWords = extra
+        // The LM cost the swiper gives a contraction, as SwipeDecoder.lmCost (private) works it
+        // out, so the rerankers start from it rather than the model's own cost for the word.
+        let missingPair = swiper.parameters.contractionMissingPair
+        let extraIndex = Dictionary(extra.texts.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        func extraLMCost(_ text: String, after previous: Int?) -> Double? {
+            guard let i = extraIndex[text] else { return nil }
+            func ownModel(_ word: Int) -> Double {
+                let backoff = 0.92 + model.unigramCost(word)
+                guard let previous, let bigram = model.bigramCost(previous, word) else { return backoff }
+                return min(bigram, backoff)
+            }
+            var own = 0.92 + extra.costs[i]
+            if let head = extra.heads[i], let previous {
+                let alone = 0.92 + model.unigramCost(head)
+                own += (model.bigramCost(previous, head) ?? alone + missingPair) - alone
+            }
+            return extra.modelIndex[i].map { min(own, ownModel($0)) } ?? own
+        }
         let pw = Double(keys.pitch.width), ph = Double(keys.pitch.height)
         let letters = keys.centres.map { (letter: $0.key, x: Double($0.value.x), y: Double($0.value.y)) }
         func nearest(_ x: Double, _ y: Double) -> (Character, Double) {
@@ -273,7 +291,10 @@ struct Bench {
                     let micros = Double(now() - start) / 1000
                     calls.append(micros)
                     record["us"] = micros
-                    record["candidates"] = candidates.map { [$0.text, $0.cost] as [Any] }
+                    let previousWord = previous.flatMap { model.index(of: $0.lowercased()) }
+                    record["candidates"] = candidates.map { c in
+                        extraLMCost(c.text, after: previousWord).map { [c.text, c.cost, $0] as [Any] } ?? [c.text, c.cost] as [Any]
+                    }
                 }
                 lines.append(json(record))
             }

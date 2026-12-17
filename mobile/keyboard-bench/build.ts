@@ -182,6 +182,7 @@ async function main() {
   // What the bench checks: the split these were built from, and the files themselves.
   report.splits = { oasst: splitFingerprint(oasst), dakshina: splitFingerprint(dakshina) };
   report.artifacts = Object.fromEntries(artifacts.map((a) => [a, sha256File(join(out, a))]));
+  report.stock = sha256File(stockModel);
   writeFileSync(join(out, 'build.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 }

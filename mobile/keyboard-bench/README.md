@@ -41,12 +41,13 @@ Linux and takes about 15 minutes. `bun test mobile/keyboard-bench` checks the mo
   and its romanization variants. Mixture weights are chosen on dev sentences only, by mean
   decoder LM cost: -ln P(word | word before) as the decoder reads it, quantised and backed off.
   That is not a normalised cross-entropy, so it compares models only on the decoder's terms.
-  Train and dev drop any sentence that repeats a test sentence or shares a clause of six words
-  or more with one, and train does the same for dev.
+  Train and dev drop any sentence that repeats a test sentence or shares any run of six words
+  with one, across punctuation too, and train does the same for dev.
 - **Rerankers, outside the format.** A pruned trigram (triples seen twice in train) and a
   97-parameter MLP rescore the decoder's own candidates. The trigram's interpolation weight and
-  the MLP's weights and thresholds are fitted on dev sentences. They run only here, in Bun,
-  where the report times their inference per decision.
+  the MLP's weights and thresholds are fitted on dev sentences. A swiped contraction starts
+  from the LM cost the swiper gave it, which weighs its first word after the word before. They
+  run only here, in Bun, where the report times their inference per decision.
 - **Deterministic.** The decoder breaks cost ties in dictionary order, which Swift randomises
   per process; the bench fixes the hash seed and fails if its two passes decide differently.
 
@@ -60,7 +61,8 @@ Linux and takes about 15 minutes. `bun test mobile/keyboard-bench` checks the mo
 | `fixtures/` | This repository's licence | Authored eval messages |
 
 `data.ts` pins each download, and each file taken from Dakshina's tar, by SHA-256 and refuses a
-file that differs. `build.json` lists each built artifact's sources and licences. A model built
+file that differs. `build.json` lists each built artifact's sources and licences, and the bench
+refuses to score unless the bundled model is still Hex's and the one the experiments were built on. A model built
 from Dakshina is ShareAlike: shipping one needs that licence on the model and a `NOTICE.md` entry.
 
 ## Limits

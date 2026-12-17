@@ -83,16 +83,16 @@ export const splitFingerprint = (sentences: Sentence[]) =>
 
 /**
  * `sentences` without a train or dev sentence that repeats a held-out message's words or shares
- * any run of six words with held-out text, so no held-out clause of six words or more sits in
- * training, even inside a longer clause; train is checked against dev the same way.
+ * any run of six words with held-out text, across punctuation too, so no held-out clause of six
+ * words or more sits in training; train is checked against dev the same way.
  * OpenAssistant users paste one prompt ("i want you to act as a linux terminal") into several
  * conversations, and Dakshina repeats Wikipedia sentences across its files.
  */
 function withoutLeaks(sentences: Sentence[]) {
   const runs = (s: Sentence) => {
-    const clauses = tokenize(s.text);
-    const out = [clauses.flat().join(' ')];
-    for (const c of clauses) for (let i = 0; i + 6 <= c.length; i++) out.push(c.slice(i, i + 6).join(' '));
+    const words = tokenize(s.text).flat();
+    const out = [words.join(' ')];
+    for (let i = 0; i + 6 <= words.length; i++) out.push(words.slice(i, i + 6).join(' '));
     return out;
   };
   const held = (split: Split) => new Set(sentences.filter((s) => s.split === split).flatMap(runs));

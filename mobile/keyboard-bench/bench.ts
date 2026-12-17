@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifacts, by, meanCost, out, sha256File } from './build';
-import { curated, dakshinaSentences, here, oasstTurns, splitFingerprint, stockModel, tokenize, type Sentence } from './data';
+import { curated, dakshinaSentences, here, oasstTurns, splitFingerprint, stockModel, tokenize, verifyStockProvenance, type Sentence } from './data';
 import { lmCost, read, wordIndex, type Model } from './hxtm';
 import { fit, mulberry32, score, type Instance } from './rerank';
 
@@ -40,11 +40,13 @@ const sample = (xs: Sentence[], n: number) => [...xs].sort((a, b) => (order(a) <
 async function sentences() {
   const oasst = await oasstTurns();
   const dakshina = await dakshinaSentences();
+  // The baseline is Hex's model, and the one the experiments were built on.
+  await verifyStockProvenance();
   // Models built from another split would be scored on sentences they trained on.
   const built = JSON.parse(readFileSync(join(out, 'build.json'), 'utf8'));
   const stale = built.splits?.oasst !== splitFingerprint(oasst) || built.splits?.dakshina !== splitFingerprint(dakshina)
-    || artifacts.some((a) => built.artifacts?.[a] !== sha256File(join(out, a)));
-  if (stale) throw new Error('the built models are not from these splits or were changed: run build.ts again');
+    || artifacts.some((a) => built.artifacts?.[a] !== sha256File(join(out, a))) || built.stock !== sha256File(stockModel);
+  if (stale) throw new Error('the built models are not from these splits, this stock model, or were changed: run build.ts again');
   return {
     english: sample(by(oasst, 'test'), 500),
     'hinglish-dakshina': sample(by(dakshina, 'test'), 500),
@@ -65,7 +67,9 @@ function tsv(all: Record<string, Sentence[]>) {
 }
 
 type Tap = { set: string; id: string; pos: number; target: string; skip?: boolean; typed?: string; valid?: boolean; us?: number; literal?: number; replacement?: string; readings?: [string, number][] };
-type Swipe = { set: string; id: string; pos: number; target: string; skip?: boolean; us?: number; candidates?: [string, number][] };
+/** A swipe candidate: its text and cost, and for a contraction the LM cost the swiper gave it. */
+type Candidate = [text: string, cost: number, lm?: number];
+type Swipe = { set: string; id: string; pos: number; target: string; skip?: boolean; us?: number; candidates?: Candidate[] };
 type Summary = { calls: number; p50us: number; p95us: number; p99us: number; loadus: number; modelBytes: number; words: number; pairs: number; rssBeforeKB: number; maxRSSKB: number };
 
 function load<T>(path: string) {
@@ -76,7 +80,7 @@ function load<T>(path: string) {
     const r = JSON.parse(line);
     if (r.summary) { summary = r.summary; continue; }
     // Targets are lowercase; the decoders spell some words as typed ("I'm" for "i'm").
-    const lower = (xs?: [string, number][]) => xs?.map(([t, c]) => [t.toLowerCase(), c] as [string, number]);
+    const lower = <T extends [string, ...number[]]>(xs?: T[]) => xs?.map(([t, ...rest]) => [t.toLowerCase(), ...rest] as T);
     if (r.replacement) r.replacement = r.replacement.toLowerCase();
     r.readings = lower(r.readings);
     r.candidates = lower(r.candidates);
@@ -110,10 +114,11 @@ function contexts(tsvText: string) {
 
 /** Features of one candidate for the rerankers (see rerank.ts). */
 type Features = { lm: number; delta: number; hasTri: number; unigram: number };
-/** `unknown`: the LM cost the decoder gave a word the model lacks (a valid literal's is 15). */
-function lmFeatures(m: Model, index: Map<string, number>, tri: Map<string, number>, mu: number, text: string, prev?: string, prev2?: string, unknown = 22): Features {
+/** `unknown`: the LM cost the decoder gave a word the model lacks (a valid literal's is 15);
+ * `decoderLM`: the LM cost the decoder gave this very candidate, when it isn't the model's. */
+function lmFeatures(m: Model, index: Map<string, number>, tri: Map<string, number>, mu: number, text: string, prev?: string, prev2?: string, unknown = 22, decoderLM?: number): Features {
   if (text.includes(' ')) return { lm: 22, delta: 0, hasTri: 0, unigram: 22 };
-  const lm = lmCost(m, index, text, prev) ?? unknown;
+  const lm = decoderLM ?? lmCost(m, index, text, prev) ?? unknown;
   const unigram = lmCost(m, index, text) ?? unknown;
   const p3 = prev && prev2 ? tri.get(`${prev2} ${prev} ${text}`) : undefined;
   if (p3 === undefined) return { lm, delta: 0, hasTri: 0, unigram };
@@ -273,24 +278,21 @@ async function main() {
       const instances = (r: Tap | Swipe, mu: number): Instance | undefined => {
         const { prev, prev2 } = context(r);
         const lmWeight = mode === 'tap' ? 1.5 : 1;
-        const raw: [string, number, boolean][] = mode === 'tap'
+        const raw: [string, number, boolean, number?][] = mode === 'tap'
           ? (() => { const t = r as Tap; return t.literal === undefined ? [] : [[t.typed!, t.literal, true] as [string, number, boolean], ...(t.readings ?? []).map(([x, c]) => [x, c, false] as [string, number, boolean])]; })()
-          : ((r as Swipe).candidates ?? []).map(([x, c]) => [x, c, false] as [string, number, boolean]);
+          : ((r as Swipe).candidates ?? []).map(([x, c, lm]) => [x, c, false, lm] as [string, number, boolean, number?]);
         if (!raw.length) return undefined;
         const min = Math.min(...raw.map(([, c]) => c));
         return {
           target: raw.findIndex(([x]) => x === r.target),
           valid: mode === 'tap' ? Boolean((r as Tap).valid) : false,
-          candidates: raw.map(([x, c, literal], rank) => {
-            const f = lmFeatures(m, index, tri, mu, x, prev, prev2, literal && (r as Tap).valid ? 15 : 22);
+          candidates: raw.map(([x, c, literal, decoderLM], rank) => {
+            const f = lmFeatures(m, index, tri, mu, x, prev, prev2, literal && (r as Tap).valid ? 15 : 22, decoderLM);
             return { text: x, cost: c, literal, trigramCost: c + lmWeight * f.delta, features: [(c - min) / 10, literal ? 1 : 0, literal && (r as Tap).valid ? 1 : 0, f.lm / 10, f.delta, f.hasTri, f.unigram / 10, x.length / 10, x.includes(' ') ? 1 : 0, rank / 4] };
           }),
         };
       };
       const dev = records.filter((r) => devSets.includes(r.set));
-      // What the decoder puts in when a reranker keeps the literal: a missed-space reading
-      // ("ofthe" -> "of the") is not among the readings a reranker sees, so it stays.
-      const keep = (r: Tap) => (r.replacement?.includes(' ') ? r.replacement : r.typed!);
       // Trigram: the interpolation weight with the best dev accuracy (or top-1).
       const devScore = (p: TapPolicy | SwipeOrder) => mode === 'tap' ? tapScores(dev as Tap[], p as TapPolicy).accuracy : swipeScores(dev as Swipe[], p as SwipeOrder).top1;
       const trigramPolicy = (mu: number): TapPolicy | SwipeOrder => mode === 'tap'
@@ -300,7 +302,7 @@ async function main() {
           const literal = inst.candidates[0];
           const best = inst.candidates.slice(1).sort((a, b) => a.trigramCost - b.trigramCost)[0];
           if (best && literal.trigramCost - best.trigramCost >= tapMargin(inst.valid)) return best.text;
-          return keep(r);
+          return r.typed!;
         }
         : (r: Swipe) => instances(r, mu)?.candidates.sort((a, b) => a.trigramCost - b.trigramCost).map((c) => c.text) ?? [];
       const mus = [0.3, 0.5, 0.7, 0.9];
@@ -324,7 +326,7 @@ async function main() {
       const mlpTap = (lookup: (r: Tap) => ReturnType<typeof lead>, valid: number, invalid: number): TapPolicy => (r) => {
         const l = lookup(r);
         if (!l) return baselineTap(r);
-        return l.by > (l.valid ? valid : invalid) ? l.text : keep(r);
+        return l.by > (l.valid ? valid : invalid) ? l.text : r.typed!;
       };
       const mlpSwipe: SwipeOrder = (r: Swipe) => { const inst = instances(r, mu); if (!inst) return []; const s = score(net, inst); return inst.candidates.map((c, i) => [c.text, s[i]] as const).sort((a, b) => b[1] - a[1]).map(([t]) => t); };
       let thresholds = [0, 0];
