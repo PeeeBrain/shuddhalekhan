@@ -184,11 +184,15 @@ func json(_ value: Any) -> String {
 struct Bench {
     static func main() throws {
         let args = CommandLine.arguments
-        guard args.count == 6, ["tap", "swipe"].contains(args[3]), tapNoise[args[4]] != nil else {
-            FileHandle.standardError.write("usage: bench <model> <sentences.tsv> <tap|swipe> <typical|sloppy> <out.jsonl>\n".data(using: .utf8)!)
+        guard [6, 7].contains(args.count), ["tap", "swipe"].contains(args[3]), tapNoise[args[4]] != nil, swipeNoise[args[4]] != nil else {
+            FileHandle.standardError.write("usage: bench <model> <sentences.tsv> <tap|swipe> <typical|sloppy> <out.jsonl> [dictionary.txt]\n".data(using: .utf8)!)
             exit(2)
         }
         let mode = args[3], noise = args[4]
+        // What UITextChecker would call a word, one per line. Without it a literal is valid only
+        // when the model has it, as if the system dictionary knew nothing the model doesn't.
+        let dictionary: Set<String>? = args.count == 7
+            ? Set(try String(contentsOfFile: args[6], encoding: .utf8).split(separator: "\n").map(String.init)) : nil
         let rssBefore = maxRSSKilobytes()
         let loadStart = now()
         guard let model = TypingDecoderModel(url: URL(fileURLWithPath: args[1])) else { fatalError("cannot load \(args[1])") }
@@ -197,7 +201,11 @@ struct Bench {
         let layout = KeyboardLayout(width: 402)
         guard let keys = TypingDecoder.Keys(layout: layout) else { fatalError("no letter keys") }
         let decoder = TypingDecoder(model: model)
-        let swiper = SwipeDecoder(model: model)
+        var swiper = SwipeDecoder(model: model)
+        // As `SwipeTyping.syncWords` does for an English model, with none of your own words.
+        var extra = SwipeDecoder.ExtraWords()
+        extra.add(AutocorrectEngine.englishContractions, cost: { SwipeDecoder.costOfContraction($0) }, model: model, contractions: true)
+        swiper.extraWords = extra
         let pw = Double(keys.pitch.width), ph = Double(keys.pitch.height)
         let letters = keys.centres.map { (letter: $0.key, x: Double($0.value.x), y: Double($0.value.y)) }
         func nearest(_ x: Double, _ y: Double) -> (Character, Double) {
@@ -235,7 +243,7 @@ struct Bench {
                     // The decoder reads letters only; a word with an apostrophe or a letter
                     // without a key is typed but never decided (the keyboard does the same).
                     guard letterKeys == word, typed.count == word.count else { record["skip"] = true; lines.append(json(record)); continue }
-                    let valid = model.index(of: typed) != nil
+                    let valid = dictionary?.contains(typed) ?? (model.index(of: typed) != nil)
                     let start = now()
                     let decision = decoder.decide(taps: taps, typed: typed, previous: previous, literalIsValid: valid, keys: keys)
                     let micros = Double(now() - start) / 1000

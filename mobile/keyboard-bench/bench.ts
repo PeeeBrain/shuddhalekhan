@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { by, crossEntropy, out } from './build';
+import { by, meanCost, out } from './build';
 import { curated, dakshinaSentences, here, oasstTurns, stockModel, tokenize, type Sentence } from './data';
 import { lmCost, read, wordIndex, type Model } from './hxtm';
 import { fit, score, type Instance } from './rerank';
@@ -17,7 +17,13 @@ const models = {
   'conversational-hinglish': join(out, 'conversational-hinglish.typingmodel'),
 };
 type ModelName = keyof typeof models;
-const runs = [['tap', 'typical'], ['tap', 'sloppy'], ['swipe', 'typical']] as const;
+/**
+ * Mode, noise, and what says a typed literal is a word. `model`: only the model's own words, as if
+ * the system dictionary knew nothing else, so a model that adds a word also stops it being
+ * corrected. `shared`: every model reads the same dictionary (every word any model has), which
+ * isolates the language model; on a phone UITextChecker sits between the two.
+ */
+const runs = [['tap', 'typical', 'model'], ['tap', 'typical', 'shared'], ['tap', 'sloppy', 'model'], ['swipe', 'typical', 'model']] as const;
 /** Evaluated sets, what their text is, and where it comes from. Touches are always synthetic. */
 const sets = {
   english: 'real: OpenAssistant user turns, held-out conversations',
@@ -108,7 +114,8 @@ type TapPolicy = (r: Tap) => string;
 const baselineTap: TapPolicy = (r) => r.replacement ?? r.typed!;
 
 /** Tap scores over decided words: overall accuracy, preservation of correctly typed words,
- * recovery of mistyped ones, recall of the target among what the strip offers. */
+ * recovery of mistyped ones, and the decoder's recall of a mistyped target among its literal,
+ * replacement and three readings (what the strip can offer, whatever the policy puts in). */
 function tapScores(records: Tap[], policy: TapPolicy) {
   let n = 0, correct = 0, clean = 0, kept = 0, mistyped = 0, recovered = 0, recalled = 0;
   for (const r of records) {
@@ -119,7 +126,7 @@ function tapScores(records: Tap[], policy: TapPolicy) {
     if (r.typed === r.target) { clean++; if (final === r.target) kept++; } else {
       mistyped++;
       if (final === r.target) recovered++;
-      if (final === r.target || (r.readings ?? []).some(([t]) => t === r.target)) recalled++;
+      if (baselineTap(r) === r.target || (r.readings ?? []).some(([t]) => t === r.target)) recalled++;
     }
   }
   const pct = (a: number, b: number) => (b ? (100 * a) / b : NaN);
@@ -145,8 +152,15 @@ function swipeScores(records: Swipe[], order: SwipeOrder) {
  * resampling sentences (1,000 draws, fixed seed). */
 function pairedInterval(a: Map<string, [number, number]>, b: Map<string, [number, number]>) {
   const ids = [...a.keys()];
+  if (ids.length !== b.size || ids.some((id) => b.get(id)?.[1] !== a.get(id)![1])) throw new Error('bootstrap: the two runs decided different words');
+  // mulberry32: 32-bit integer state, so it never loses precision as a float LCG would.
   let state = 12345;
-  const rand = () => ((state = (state * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const rand = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
   const deltas: number[] = [];
   for (let k = 0; k < 1000; k++) {
     let sa = 0, sb = 0, n = 0;
@@ -183,12 +197,17 @@ async function main() {
   const build = Bun.spawnSync(['bash', join(here, 'swift', 'build.sh'), join(out, 'swift')], { stderr: 'inherit' });
   if (!build.success) throw new Error('swift build failed');
   const binary = build.stdout.toString().trim();
+  Bun.gc(true);
+  const heapBefore = process.memoryUsage().heapUsed;
   const tri = loadTrigram();
+  Bun.gc(true);
+  const trigramHeapMB = (process.memoryUsage().heapUsed - heapBefore) / 1e6;
   const report: string[] = [];
   const json: Record<string, unknown> = {};
 
   // Real text, no touches: how well each model predicts held-out words.
-  report.push('## Real text: next-word cross-entropy and out-of-vocabulary rate (no touches)\n');
+  report.push('## Held-out text, no touches: mean decoder LM cost and out-of-vocabulary rate\n');
+  report.push('Mean -ln P(word | word before) as the decoder reads it (quantised, backed off, not normalised; a word the model lacks costs 22). Lower predicts better.\n');
   report.push('| Set | Text | ' + Object.keys(models).map((m) => `${m} nats/word (OOV %)`).join(' | ') + ' |');
   report.push('| --- | --- |' + Object.keys(models).map(() => ' --- |').join(''));
   const parsed = Object.fromEntries(Object.entries(models).map(([name, path]) => [name, read(new Uint8Array(readFileSync(path)))])) as Record<ModelName, Model>;
@@ -197,29 +216,38 @@ async function main() {
       const m = parsed[name], index = wordIndex(m);
       const words = all[set].flatMap((s) => tokenize(s.text).flat());
       const oov = words.filter((w) => !index.has(w)).length / words.length;
-      return `${crossEntropy(m, all[set], index).toFixed(2)} (${(100 * oov).toFixed(1)})`;
+      return `${meanCost(m, all[set], index).toFixed(2)} (${(100 * oov).toFixed(1)})`;
     });
     report.push(`| ${set} | ${sets[set]} | ${cells.join(' | ')} |`);
   }
 
-  for (const [mode, noise] of runs) {
-    report.push(`\n## Synthetic ${mode}s, ${noise} noise (real or authored text, generated touches)\n`);
-    const results: Record<string, { records: (Tap | Swipe)[]; summary: Summary }> = {};
-    // Each model runs twice, the second pass in reverse order, and keeps the pass with the lower
-    // p95: a background process slows one pass, never both the same way. Decisions are identical.
+  // The shared dictionary: every word any model has.
+  const dictionaryPath = join(out, 'dictionary.txt');
+  writeFileSync(dictionaryPath, [...new Set(Object.values(parsed).flatMap((m) => m.words))].join('\n') + '\n');
+  // Rerankers' inference cost in this process (Bun, not the keyboard): ns per decision and the
+  // trigram's heap once loaded.
+  const rerankCost: string[] = [];
+  const nanos = (xs: number[]) => { xs.sort((a, b) => a - b); const q = (p: number) => xs[Math.min(xs.length - 1, Math.floor(p * xs.length))] / 1000; return `${q(0.5).toFixed(1)} / ${q(0.95).toFixed(1)}`; };
+
+  for (const [mode, noise, validity] of runs) {
+    report.push(`\n## Synthetic ${mode}s, ${noise} noise${mode === 'tap' ? `, ${validity === 'shared' ? 'shared dictionary' : "model's own words valid"}` : ''} (held-out text, generated touches)\n`);
+    report.push('The word before is always the intended one (oracle context), even after the decoder got it wrong.\n');
+    const results: Record<string, { records: (Tap | Swipe)[]; summary: Summary; passes: Summary[] }> = {};
+    // Each model runs twice, the second pass in reverse order; decisions are identical, and the
+    // table reports both passes' timings, since a background process slows one pass.
     const names = Object.keys(models) as ModelName[];
     for (const [pass, list] of [[1, names], [2, [...names].reverse()]] as const) {
       for (const name of list) {
-        const jsonl = join(out, `${name}.${mode}.${noise}.${pass}.jsonl`);
-        const run = Bun.spawnSync([binary, models[name], tsvPath, mode, noise, jsonl], { stderr: 'inherit' });
-        if (!run.success) throw new Error(`bench failed for ${name} ${mode} ${noise}`);
+        const jsonl = join(out, `${name}.${mode}.${noise}.${validity}.${pass}.jsonl`);
+        const run = Bun.spawnSync([binary, models[name], tsvPath, mode, noise, jsonl, ...(validity === 'shared' ? [dictionaryPath] : [])], { stderr: 'inherit' });
+        if (!run.success) throw new Error(`bench failed for ${name} ${mode} ${noise} ${validity}`);
         const result = load<Tap | Swipe>(jsonl);
-        if (!results[name] || result.summary.p95us < results[name].summary.p95us) results[name] = result;
+        if (!results[name]) results[name] = { ...result, passes: [result.summary] }; else results[name].passes.push(result.summary);
       }
     }
     const rows: string[] = [];
     const stockRecords = results.stock.records;
-    for (const [name, { records, summary }] of Object.entries(results)) {
+    for (const [name, { records, passes }] of Object.entries(results)) {
       const m = parsed[name as ModelName], index = wordIndex(m);
       const policies: [string, TapPolicy | SwipeOrder][] = [['decoder', mode === 'tap' ? baselineTap : baselineSwipe]];
       // Reference: what you typed, never corrected (Settings' autocorrect off).
@@ -243,6 +271,9 @@ async function main() {
         };
       };
       const dev = records.filter((r) => devSets.includes(r.set));
+      // What the decoder puts in when a reranker keeps the literal: a missed-space reading
+      // ("ofthe" -> "of the") is not among the readings a reranker sees, so it stays.
+      const keep = (r: Tap) => (r.replacement?.includes(' ') ? r.replacement : r.typed!);
       // Trigram: the interpolation weight with the best dev accuracy (or top-1).
       const devScore = (p: TapPolicy | SwipeOrder) => mode === 'tap' ? tapScores(dev as Tap[], p as TapPolicy).accuracy : swipeScores(dev as Swipe[], p as SwipeOrder).top1;
       const trigramPolicy = (mu: number): TapPolicy | SwipeOrder => mode === 'tap'
@@ -252,40 +283,58 @@ async function main() {
           const literal = inst.candidates[0];
           const best = inst.candidates.slice(1).sort((a, b) => a.trigramCost - b.trigramCost)[0];
           if (best && literal.trigramCost - best.trigramCost >= tapMargin(inst.valid)) return best.text;
-          return r.replacement?.includes(' ') ? r.replacement : r.typed!;
+          return keep(r);
         }
         : (r: Swipe) => instances(r, mu)?.candidates.sort((a, b) => a.trigramCost - b.trigramCost).map((c) => c.text) ?? [];
       const mus = [0.3, 0.5, 0.7, 0.9];
       const mu = mus.reduce((a, b) => (devScore(trigramPolicy(b)) > devScore(trigramPolicy(a)) ? b : a));
       policies.push([`trigram (μ ${mu})`, trigramPolicy(mu)]);
-      // The small MLP over the same candidates, with a replacement threshold chosen on dev: the
-      // best mean accuracy of the two dev sets whose false corrections each stay at or below
-      // the decoder's on that set.
+      // The small MLP over the same candidates. Taps replace the literal when the best reading
+      // beats it by a threshold, one for a valid literal and one for any other (as the decoder's
+      // two margins), chosen on dev: the best mean accuracy of the two dev sets whose false
+      // corrections each stay at or below the decoder's on that set.
       const devInstances = dev.map((r) => instances(r, mu)).filter((i): i is Instance => !!i && i.target >= 0);
       const net = fit(devInstances, 1);
-      const mlpPolicy = (threshold: number): TapPolicy | SwipeOrder => mode === 'tap'
-        ? (r: Tap) => {
-          const inst = instances(r, mu);
-          if (!inst) return baselineTap(r);
-          const s = score(net, inst);
-          let best = 1;
-          for (let i = 2; i < s.length; i++) if (s[i] > s[best]) best = i;
-          return best < s.length && s[best] - s[0] > threshold ? inst.candidates[best].text : r.typed!;
-        }
-        : (r: Swipe) => { const inst = instances(r, mu); if (!inst) return []; const s = score(net, inst); return inst.candidates.map((c, i) => [c.text, s[i]] as const).sort((a, b) => b[1] - a[1]).map(([t]) => t); };
-      let threshold = 0;
+      /** The best reading and how far the MLP puts it above the literal. */
+      const lead = (r: Tap) => {
+        const inst = instances(r, mu);
+        if (!inst) return undefined;
+        const s = score(net, inst);
+        let best = 1;
+        for (let i = 2; i < s.length; i++) if (s[i] > s[best]) best = i;
+        return best < s.length ? { text: inst.candidates[best].text, by: s[best] - s[0], valid: inst.valid } : { text: '', by: -Infinity, valid: inst.valid };
+      };
+      const mlpTap = (lookup: (r: Tap) => ReturnType<typeof lead>, valid: number, invalid: number): TapPolicy => (r) => {
+        const l = lookup(r);
+        if (!l) return baselineTap(r);
+        return l.by > (l.valid ? valid : invalid) ? l.text : keep(r);
+      };
+      const mlpSwipe: SwipeOrder = (r: Swipe) => { const inst = instances(r, mu); if (!inst) return []; const s = score(net, inst); return inst.candidates.map((c, i) => [c.text, s[i]] as const).sort((a, b) => b[1] - a[1]).map(([t]) => t); };
+      let thresholds = [0, 0];
       if (mode === 'tap') {
+        const leads = new Map((dev as Tap[]).map((r) => [r, lead(r)]));
         const perSet = devSets.map((set) => dev.filter((r) => r.set === set) as Tap[]);
         const allowed = perSet.map((d) => tapScores(d, baselineTap).falseCorrections);
         let bestAccuracy = -1;
-        for (let t = -2; t <= 6; t += 0.25) {
-          const s = perSet.map((d) => tapScores(d, mlpPolicy(t) as TapPolicy));
+        for (let v = -2; v <= 8; v += 0.5) for (let u = -2; u <= 8; u += 0.5) {
+          const s = perSet.map((d) => tapScores(d, mlpTap((r) => leads.get(r), v, u)));
           const accuracy = s.reduce((n, x) => n + x.accuracy, 0) / s.length;
-          if (s.every((x, i) => x.falseCorrections <= allowed[i]) && accuracy > bestAccuracy) { bestAccuracy = accuracy; threshold = t; }
+          if (s.every((x, i) => x.falseCorrections <= allowed[i]) && accuracy > bestAccuracy) { bestAccuracy = accuracy; thresholds = [v, u]; }
         }
       }
-      policies.push([mode === 'tap' ? `MLP (${net.parameters} parameters, threshold ${threshold})` : `MLP (${net.parameters} parameters)`, mlpPolicy(threshold)]);
-      json[`${name}.${mode}.${noise}`] = { summary, trigramMu: mu, mlpThreshold: threshold };
+      const mlpPolicy = mode === 'tap' ? mlpTap(lead, thresholds[0], thresholds[1]) : mlpSwipe;
+      policies.push([mode === 'tap' ? `MLP (${net.parameters} parameters, thresholds ${thresholds[0]} valid / ${thresholds[1]} other)` : `MLP (${net.parameters} parameters)`, mlpPolicy]);
+      json[`${name}.${mode}.${noise}.${validity}`] = { passes, trigramMu: mu, mlpThresholds: thresholds };
+
+      // Inference cost of each reranker over the eval sets, features and scoring included.
+      if (name === 'stock' && validity === 'model' && noise === 'typical') {
+        const evalRecords = records.filter((r) => !devSets.includes(r.set) && !r.skip);
+        for (const [label, policy] of policies.slice(-2)) {
+          const times: number[] = [];
+          for (const r of evalRecords) { const t = Bun.nanoseconds(); (policy as (x: Tap | Swipe) => unknown)(r); times.push(Bun.nanoseconds() - t); }
+          rerankCost.push(`| ${mode} | ${label} | ${times.length} | ${nanos(times)} |`);
+        }
+      }
 
       for (const [policyName, policy] of policies) {
         for (const set of Object.keys(sets)) {
@@ -296,7 +345,8 @@ async function main() {
               bySentence(stockRecords as Tap[], set, (r) => (r.literal === undefined ? undefined : baselineTap(r) === r.target)),
               bySentence(subset as Tap[], set, (r) => (r.literal === undefined ? undefined : (policy as TapPolicy)(r) === r.target)),
             );
-            rows.push(`| ${set} | ${name} | ${policyName} | ${s.words} | ${s.accuracy.toFixed(2)} | ${lo.toFixed(2)} to ${hi.toFixed(2)} | ${s.mistyped.toFixed(1)} | ${s.recovery.toFixed(1)} | ${s.recall3.toFixed(1)} | ${s.falseCorrections.toFixed(2)} | ${s.preservation.toFixed(2)} |`);
+            const recall = policyName === 'decoder' ? s.recall3.toFixed(1) : '—';
+            rows.push(`| ${set} | ${name} | ${policyName} | ${s.words} | ${s.accuracy.toFixed(2)} | ${lo.toFixed(2)} to ${hi.toFixed(2)} | ${s.mistyped.toFixed(1)} | ${s.recovery.toFixed(1)} | ${recall} | ${s.falseCorrections.toFixed(2)} | ${s.preservation.toFixed(2)} |`);
           } else {
             const s = swipeScores(subset as Swipe[], policy as SwipeOrder);
             const [lo, hi] = pairedInterval(
@@ -309,14 +359,18 @@ async function main() {
       }
     }
     report.push(mode === 'tap'
-      ? '| Set | Model | Reader | Words | Accuracy % | Δ vs stock decoder (95% CI, pp) | Mistyped % | Recovery % | Recall@3 % | False corrections % | Preservation % |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'
+      ? '| Set | Model | Reader | Words | Accuracy % | Δ vs stock decoder (95% CI, pp) | Mistyped % | Recovery % | Decoder recall@3 % | False corrections % | Preservation % |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'
       : '| Set | Model | Reader | Words | Top-1 % | Δ vs stock decoder (95% CI, pp) | Top-3 % | Recall@4 % |\n| --- | --- | --- | --- | --- | --- | --- | --- |');
     report.push(...rows.sort());
-    report.push('\n| Model | Calls | p50 µs | p95 µs | p99 µs | Load µs | Peak RSS MB (before load) | Model MB |\n| --- | --- | --- | --- | --- | --- | --- | --- |');
-    for (const [name, { summary: s }] of Object.entries(results)) {
-      report.push(`| ${name} | ${s.calls} | ${s.p50us.toFixed(0)} | ${s.p95us.toFixed(0)} | ${s.p99us.toFixed(0)} | ${s.loadus.toFixed(0)} | ${(s.maxRSSKB / 1024).toFixed(1)} (${(s.rssBeforeKB / 1024).toFixed(1)}) | ${(s.modelBytes / 1e6).toFixed(3)} |`);
-    }
+    report.push('\n| Model | Pass | Calls | p50 µs | p95 µs | p99 µs | Load µs | Peak RSS MB (before load) | Model MB |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    for (const [name, { passes }] of Object.entries(results)) passes.forEach((s, i) => {
+      report.push(`| ${name} | ${i + 1} | ${s.calls} | ${s.p50us.toFixed(0)} | ${s.p95us.toFixed(0)} | ${s.p99us.toFixed(0)} | ${s.loadus.toFixed(0)} | ${(s.maxRSSKB / 1024).toFixed(1)} (${(s.rssBeforeKB / 1024).toFixed(1)}) | ${(s.modelBytes / 1e6).toFixed(3)} |`);
+    });
   }
+  report.push('\n## Rerankers: inference cost on top of the decoder (stock model, typical noise)\n');
+  report.push(`Measured in Bun on the bench machine, per decision, features and scoring included; the keyboard would run them in Swift. The trigram has ${tri.size} entries (${(Bun.file(join(out, 'trigram.tsv')).size / 1e6).toFixed(3)} MB as TSV, ${trigramHeapMB.toFixed(1)} MB of heap once loaded here; about ${(tri.size * 13 / 1e6).toFixed(3)} MB if packed at 13 bytes an entry). The MLP has 97 parameters.\n`);
+  report.push('| Mode | Reranker | Decisions | p50 / p95 µs |\n| --- | --- | --- | --- |');
+  report.push(...rerankCost);
   writeFileSync(join(out, 'report.md'), report.join('\n') + '\n');
   writeFileSync(join(out, 'report.json'), JSON.stringify(json, null, 2));
   console.log(report.join('\n'));

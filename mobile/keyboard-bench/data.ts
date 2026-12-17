@@ -77,6 +77,18 @@ export const split = (id: string): Split => {
 
 export type Sentence = { id: string; split: Split; text: string };
 
+/**
+ * `sentences` without train or dev copies of a test sentence, or train copies of a dev one
+ * (same words, ignoring case and punctuation): OpenAssistant users paste the same prompt into
+ * several conversations, and Dakshina repeats Wikipedia sentences across its files.
+ */
+function withoutLeaks(sentences: Sentence[]) {
+  const words = (s: Sentence) => tokenize(s.text).flat().join(' ');
+  const test = new Set(sentences.filter((s) => s.split === 'test').map(words));
+  const dev = new Set(sentences.filter((s) => s.split === 'dev').map(words));
+  return sentences.filter((s) => s.split === 'test' || (!test.has(words(s)) && (s.split === 'dev' || !dev.has(words(s)))));
+}
+
 /** English user turns: reviewed, not deleted, no code blocks or links, split by conversation. */
 export async function oasstTurns(): Promise<Sentence[]> {
   const path = await fetchSource('oasst1');
@@ -89,12 +101,19 @@ export async function oasstTurns(): Promise<Sentence[]> {
     if (/```|https?:\/\/|<\/?[a-z]+>/.test(m.text)) continue;
     out.push({ id: m.message_id, split: split(m.message_tree_id), text: m.text });
   }
-  return out;
+  return withoutLeaks(out);
 }
 
 const dakshinaDir = () => join(cache, 'dakshina', 'x', 'dakshina_dataset_v1.0', 'hi');
 
-async function dakshinaFile(relative: string) {
+/** The three files kept from Dakshina's tar, checked again every time they are read. */
+const dakshinaFiles = {
+  'romanized/hi.romanized.rejoined.dev.roman.txt': '106fbc342d19587a9a7a7687e6bd8a0312669c238511618148c01b49f1c6f881',
+  'romanized/hi.romanized.rejoined.test.roman.txt': 'c49ebf67a0f7fdcc69f7f421dd21f6b48491b8db5fe3ef641078d660ce6bf1e7',
+  'lexicons/hi.translit.sampled.train.tsv': '4b3f872d3363a91f949dfb640acab6a968ed7d2d65829a22af662c3e99ef7803',
+};
+
+async function dakshinaFile(relative: keyof typeof dakshinaFiles) {
   const tar = await fetchSource('dakshina');
   const path = join(dakshinaDir(), relative);
   if (!existsSync(path)) {
@@ -102,6 +121,7 @@ async function dakshinaFile(relative: string) {
     const run = Bun.spawnSync(['tar', '-xf', tar, '-C', join(cache, 'dakshina', 'x'), `dakshina_dataset_v1.0/hi/${relative}`]);
     if (!run.success) throw new Error(`could not extract ${relative}: ${run.stderr}`);
   }
+  if (sha256(path) !== dakshinaFiles[relative]) throw new Error(`${path} differs from the file in Dakshina's tar`);
   return readFileSync(path, 'utf8');
 }
 
@@ -110,10 +130,10 @@ async function dakshinaFile(relative: string) {
 export async function dakshinaSentences(): Promise<Sentence[]> {
   const dev = (await dakshinaFile('romanized/hi.romanized.rejoined.dev.roman.txt')).split('\n').filter(Boolean);
   const test = (await dakshinaFile('romanized/hi.romanized.rejoined.test.roman.txt')).split('\n').filter(Boolean);
-  return [
+  return withoutLeaks([
     ...dev.map((text, i) => ({ id: `dev-${i}`, split: (split(`dakshina-dev-${i}`) === 'train' ? 'train' : 'dev') as Split, text })),
     ...test.map((text, i) => ({ id: `test-${i}`, split: 'test' as Split, text })),
-  ];
+  ]);
 }
 
 /** Dakshina's romanization variants (train lexicon): each spelling annotators wrote, with how
@@ -122,7 +142,7 @@ export async function dakshinaVariants(): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   for (const line of (await dakshinaFile('lexicons/hi.translit.sampled.train.tsv')).split('\n')) {
     const [, roman, count] = line.split('\t');
-    if (!roman || !/^[a-z]+$/i.test(roman)) continue;
+    if (!roman || !/^[a-z]+$/i.test(roman) || !Number.isFinite(Number(count))) continue;
     const word = roman.toLowerCase();
     out.set(word, (out.get(word) ?? 0) + Number(count));
   }

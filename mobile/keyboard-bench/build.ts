@@ -6,22 +6,23 @@
 //     bun mobile/keyboard-bench/build.ts
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cache, dakshinaSentences, dakshinaVariants, oasstTurns, stockModel, tokenize, verifyStockProvenance, type Sentence } from './data';
+import { cache, dakshinaSentences, dakshinaVariants, oasstTurns, sources, stockModel, tokenize, verifyStockProvenance, type Sentence } from './data';
 import { backoffNats, build, lmCost, maxBytes, read, size, wordIndex, write, type Model } from './hxtm';
 
 export const out = join(cache, 'out');
 /** A word nothing knows costs this (-ln p), as the decoder's `unknownCost`. */
 const unknownCost = 22;
 
-type Counts = { words: Map<string, number>; pairs: Map<string, number>; triples: Map<string, number>; total: number };
+/** `words` may gain lexicon votes; `heads` stays the running text's counts, which pairs divide by. */
+type Counts = { words: Map<string, number>; heads: Map<string, number>; pairs: Map<string, number>; triples: Map<string, number>; total: number };
 
 function count(sentences: Sentence[]): Counts {
-  const c: Counts = { words: new Map(), pairs: new Map(), triples: new Map(), total: 0 };
+  const c: Counts = { words: new Map(), heads: new Map(), pairs: new Map(), triples: new Map(), total: 0 };
   const add = (m: Map<string, number>, k: string, n = 1) => m.set(k, (m.get(k) ?? 0) + n);
   for (const s of sentences) {
     for (const clause of tokenize(s.text)) {
       clause.forEach((w, i) => {
-        add(c.words, w); c.total++;
+        add(c.words, w); add(c.heads, w); c.total++;
         if (i > 0) add(c.pairs, `${clause[i - 1]} ${w}`);
         if (i > 1) add(c.triples, `${clause[i - 2]} ${clause[i - 1]} ${w}`);
       });
@@ -49,7 +50,7 @@ function stockComponent(m: Model): Component {
 function corpusComponent(c: Counts, minPair: number): Component {
   return {
     word: (w) => (c.words.get(w) ?? 0) / c.total,
-    pair: (a, b) => { const n = c.pairs.get(`${a} ${b}`) ?? 0; return n >= minPair ? n / c.words.get(a)! : undefined; },
+    pair: (a, b) => { const n = c.pairs.get(`${a} ${b}`) ?? 0; return n >= minPair ? n / c.heads.get(a)! : undefined; },
   };
 }
 
@@ -85,8 +86,13 @@ function mix(stock: Model, parts: { weight: number; component: Component; counts
   return build('en', words, pairs, maxBytes);
 }
 
-/** Mean -ln P(word | word before) over `sentences`, as the decoder scores words (unknown: 22). */
-export function crossEntropy(m: Model, sentences: Sentence[], index = wordIndex(m)) {
+/**
+ * Mean decoder LM cost: -ln P(word | word before) as the decoder reads it from quantised costs
+ * and backoff, unknown words 22. Not a cross-entropy: those costs are not normalised (with no
+ * word before, the decoder adds its backoff to stock's unigrams, whose probabilities then sum to
+ * about 0.37). It compares models on the decoder's own terms.
+ */
+export function meanCost(m: Model, sentences: Sentence[], index = wordIndex(m)) {
   let sum = 0, n = 0;
   for (const s of sentences) for (const clause of tokenize(s.text)) clause.forEach((w, i) => {
     sum += lmCost(m, index, w, i > 0 ? clause[i - 1] : undefined) ?? unknownCost; n++;
@@ -122,13 +128,13 @@ async function main() {
   for (const [w, n] of variants) { dakshinaCounts.words.set(w, (dakshinaCounts.words.get(w) ?? 0) + n); dakshinaCounts.total += n; }
   const report: Record<string, unknown> = { stock: { bytes: size(stock), words: stock.words.length, pairs: stock.pairWords.length } };
   const dev = { english: by(oasst, 'dev'), hinglish: by(dakshina, 'dev') };
-  const score = (m: Model) => ({ english: crossEntropy(m, dev.english), hinglish: crossEntropy(m, dev.hinglish) });
+  const score = (m: Model) => ({ english: meanCost(m, dev.english), hinglish: meanCost(m, dev.hinglish) });
   report.stockDev = score(stock);
 
   const oasstPart = (weight: number) => ({ weight, component: corpusComponent(oasstCounts, 2), counts: oasstCounts, extra: newWords(oasstCounts.words, 3, stockWords) });
   const dakshinaPart = (weight: number) => ({ weight, component: corpusComponent(dakshinaCounts, 2), counts: dakshinaCounts, extra: newWords(dakshinaCounts.words, 3, stockWords) });
 
-  // Conversational English: the oasst weight with the lowest English dev cross-entropy.
+  // Conversational English: the oasst weight with the lowest English dev mean cost.
   let best: { weight: number; model: Model; dev: ReturnType<typeof score> } | undefined;
   const tried: unknown[] = [];
   for (const weight of [0.1, 0.2, 0.3, 0.5, 0.7]) {
@@ -141,7 +147,7 @@ async function main() {
   report.conversational = { tried, chosen: best!.weight, dev: best!.dev, bytes: size(best!.model), words: best!.model.words.length, pairs: best!.model.pairWords.length };
 
   // Conversational English and romanized Hindi: the oasst weight as chosen, then the Dakshina
-  // weight with the lowest mean of the two dev sets' cross-entropies.
+  // weight with the lowest sum of the two dev sets' mean costs.
   let both: typeof best;
   const triedBoth: unknown[] = [];
   for (const weight of [0.05, 0.1, 0.2, 0.3]) {
@@ -158,7 +164,16 @@ async function main() {
   const tri = trigram(all, 2);
   writeFileSync(join(out, 'trigram.tsv'), tri.join('\n') + '\n');
   // As a model file would store it: two u32 words of context, a u32 word and a u8 cost.
-  report.trigram = { entries: tri.length, bytes: tri.length * 13, minCount: 2 };
+  report.trigram = { entries: tri.length, tsvBytes: Buffer.byteLength(tri.join('\n') + '\n'), packedBytesEstimate: tri.length * 13, minCount: 2 };
+  // What each artifact is made from, so its licences travel with it.
+  const stockLineage = `${sources.hexEnglish.url} (${sources.hexEnglish.licence})`;
+  const oasstSource = `${sources.oasst1.url} train split (${sources.oasst1.licence})`;
+  const dakshinaSource = `${sources.dakshina.url} hi dev-file train split and train lexicon (${sources.dakshina.licence})`;
+  report.sources = {
+    'conversational.typingmodel': [stockLineage, oasstSource],
+    'conversational-hinglish.typingmodel': [stockLineage, oasstSource, dakshinaSource],
+    'trigram.tsv': [oasstSource, `${sources.dakshina.url} hi dev-file train split (${sources.dakshina.licence})`],
+  };
   writeFileSync(join(out, 'build.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 }

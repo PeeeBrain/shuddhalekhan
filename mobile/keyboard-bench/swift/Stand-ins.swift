@@ -18,3 +18,12 @@ nonisolated enum KoreanKeyboardExperiment {
 nonisolated enum FrenchTyping {
     static let key = "\u{00B4}"
 }
+
+/// Autocorrect's engine, only for its built-in word lists (`AutocorrectEngine+Dictionaries.swift`'s
+/// first extension, which build.sh takes as it is) and the contractions Swipe typing reads from
+/// them, as `AutocorrectEngine.englishContractions` builds them.
+nonisolated final class AutocorrectEngine {
+    static let englishContractions: [String] = Set(
+        unambiguousFixes.values.filter { $0.contains("'") } + suggestOnlyContractions.values
+    ).sorted()
+}

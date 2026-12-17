@@ -13,43 +13,55 @@ bun mobile/keyboard-bench/bench.ts   # runs the decoders over every model, write
 
 Everything lands in `~/.cache/shuddhalekhan-keyboard-bench` (`KEYBOARD_BENCH_CACHE` moves it):
 about 2.1 GB of sources, mostly Dakshina's tar. The bench needs Swift 6 (`swiftc`) on macOS or
-Linux and takes about 8 minutes. `bun test mobile/keyboard-bench` checks the model writer.
+Linux and takes about 15 minutes. `bun test mobile/keyboard-bench` checks the model writer.
 
 ## What it runs
 
 - **Decoders, unchanged.** `swift/build.sh` compiles `TypingDecoder.swift`, `SwipeDecoder.swift`
   and the keyboard's layout files as they are in the target, beside `swift/Stand-ins.swift` (three
   small UIKit-side types) and, on Linux, `swift/linux/` (CoreGraphics' `CGVector`, Darwin as
-  Glibc). `swift/Bench.swift` drives `TypingDecoder.decide` and `SwipeDecoder.decode` on an iPhone
-  17 Pro's portrait letters page and logs every decision.
+  Glibc), and the first extension of `AutocorrectEngine+Dictionaries.swift` for the English
+  contractions Swipe typing adds, as `SwipeTyping.syncWords` does. `swift/Bench.swift` drives
+  `TypingDecoder.decide` and `SwipeDecoder.decode` on an iPhone 17 Pro's portrait letters page and
+  logs every decision. There are no words of your own and no never-suggest list.
 - **Touches are synthetic.** Each word's taps (Gaussian around the key centre, typical 0.2 and
   sloppy 0.3 of a key pitch) and swipe (a port of Hex's path generator) are seeded by its
-  sentence, so every model reads the same touches. No real touch data is used.
+  sentence, so every model reads the same touches. No real touch data is used. The word before
+  is always the intended one (oracle context), even after the decoder got it wrong.
+- **Two dictionaries for taps.** On a phone `UITextChecker` says whether a typed literal is a
+  word. Here it is either only the model's own words, so a model that adds a word also stops it
+  being corrected, or one shared list of every word any model has, which isolates the language
+  model. The phone sits between the two.
 - **Text is real or authored, never both in one set.** Held-out OpenAssistant user turns and
   Dakshina's romanized Hindi test file are real text; `fixtures/` holds messages written for this
   benchmark, labelled as authored in every table and never used to build or tune anything.
 - **Models, same format and byte budget.** `conversational` mixes the stock model's probabilities
   with OpenAssistant user turns; `conversational-hinglish` adds Dakshina's romanized sentences
-  and its romanization variants. Mixture weights are chosen by dev-set cross-entropy only.
+  and its romanization variants. Mixture weights are chosen on dev sentences only, by mean
+  decoder LM cost: -ln P(word | word before) as the decoder reads it, quantised and backed off.
+  That is not a normalised cross-entropy, so it compares models only on the decoder's terms.
+  Train and dev drop any copy of a test sentence, and train any copy of a dev one.
 - **Rerankers, outside the format.** A pruned trigram (triples seen twice) and a 97-parameter MLP
-  rescore the decoder's own candidates; both are fitted on dev sentences and run only here.
+  rescore the decoder's own candidates; both are fitted on dev sentences and run only here, in
+  Bun, where the report times their inference per decision.
 
 ## Sources
 
 | Source | Licence | Used for |
 | --- | --- | --- |
-| Bundled `en.typingmodel` | Google Books Ngram v3, CC BY 3.0; SCOWL (`Typing/NOTICE.md`) | Baseline; checked byte-equal to Hex's `en.hextm` at f38e9fc |
+| Bundled `en.typingmodel` | Google Books Ngram v3, CC BY 3.0; SCOWL (`Typing/NOTICE.md`) | Baseline; checked byte-equal to Hex's `en.hextm` at f38e9fc. Hex's builder also adds its own `en-extra-words.tsv` and raises each contraction's count to its expansion pair's ("do not") |
 | [OpenAssistant oasst1](https://huggingface.co/datasets/OpenAssistant/oasst1) 2023-04-12 | Apache-2.0 | English user turns: train, dev, test by conversation |
 | [Dakshina v1.0](https://github.com/google-research-datasets/dakshina) | CC BY-SA 4.0 | Romanized Hindi sentences and variants |
 | `fixtures/` | This repository's licence | Authored eval messages |
 
-`data.ts` pins each download by SHA-256 and refuses a file that differs. A model built from
-Dakshina is ShareAlike: shipping one needs that licence on the model and a `NOTICE.md` entry.
+`data.ts` pins each download, and each file taken from Dakshina's tar, by SHA-256 and refuses a
+file that differs. `build.json` lists each built artifact's sources and licences. A model built
+from Dakshina is ShareAlike: shipping one needs that licence on the model and a `NOTICE.md` entry.
 
 ## Limits
 
-- Tap literals count as valid only when the model has them; on a phone the system dictionary
-  also vouches, so false corrections here run higher than a user would see.
+- Neither tap dictionary is `UITextChecker`'s, so false corrections on a phone may sit on
+  either side of these.
 - OpenAssistant turns are prompts to an assistant, and Dakshina's sentences are romanized
   Wikipedia, not chat. The authored sets are small (50 messages each).
 - Latency and memory are measured on the machine running the bench, not on an iPhone.
