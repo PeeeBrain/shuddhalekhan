@@ -81,6 +81,9 @@ struct KeyboardSessionCheck {
     report.keys?.landTaps = [30, 12]
     report.keys?.centreX = [31, 0]
     precondition(!accepted(report), "a centre beyond the bound autocorrect allows")
+    report.keys?.centreX = [5, 0]
+    report.neededTaps = 0
+    precondition(!accepted(report), "no threshold to show progress against")
     spoken.language = String(repeating: "x", count: 17)
     precondition(S.decodeState(S.encode(spoken)!) == nil, "oversized language")
     let huge = done.with(.done, requestId: "a", text: String(repeating: "x", count: S.maxTextBytes + 1))

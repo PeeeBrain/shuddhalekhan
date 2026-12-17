@@ -26,8 +26,11 @@ export type TapLearningReport = z.infer<typeof tapLearningSchema>;
 export type TapLearningKeys = NonNullable<TapLearningReport['report']['keys']>;
 
 export type TapLearningState =
-  /** `pending`: the keyboard still learns until it next hears from a keyboard session. */
-  | { kind: 'off'; pending: boolean }
+  /**
+   * `pending`: the keyboard still learns until it next hears from a keyboard session. `resetPending`: it still
+   * keeps what it learned until then.
+   */
+  | { kind: 'off'; pending: boolean; resetPending: boolean }
   /** On in the app; the keyboard hasn't confirmed since. */
   | { kind: 'turningOn' }
   /** Reset in the app; the keyboard hasn't confirmed since. */
@@ -46,9 +49,11 @@ export type TapLearningState =
  */
 export function tapLearningState(preferences: DictationPreferences, stored: TapLearningReport | null): TapLearningState {
   const report = stored?.report;
-  if (!preferences.adaptiveTouch) return { kind: 'off', pending: report?.enabled === true };
-  if (report && report.resetAt < (preferences.adaptiveTouchResetAt ?? 0)) return { kind: 'resetPending' };
-  if (!report) return preferences.adaptiveTouchResetAt ? { kind: 'resetPending' } : { kind: 'turningOn' };
+  const resetAt = preferences.adaptiveTouchResetAt ?? 0;
+  const resetPending = resetAt > 0 && (!report || report.resetAt < resetAt);
+  if (!preferences.adaptiveTouch) return { kind: 'off', pending: !resetPending && report?.enabled === true, resetPending };
+  if (resetPending) return { kind: 'resetPending' };
+  if (!report) return { kind: 'turningOn' };
   if (!report.enabled) return { kind: 'turningOn' };
   const progress = { taps: report.taps, neededTaps: report.neededTaps, sessions: report.sessions, neededSessions: report.neededSessions };
   if (!report.saved) return { kind: 'sessionOnly', ...progress };

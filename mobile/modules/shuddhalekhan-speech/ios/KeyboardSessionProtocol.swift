@@ -71,8 +71,8 @@ enum KeyboardSession {
     static let maxKeys = 40
 
     var isValid: Bool {
-      let counts = [taps, sessions, neededTaps, neededSessions]
-      guard resetAt.isFinite, resetAt >= 0, counts.allSatisfy({ (0...10_000_000).contains($0) }) else { return false }
+      guard resetAt.isFinite, resetAt >= 0, [taps, sessions].allSatisfy({ (0...10_000_000).contains($0) }),
+            [neededTaps, neededSessions].allSatisfy({ (1...10_000).contains($0) }) else { return false }
       guard let keys else { return true }
       let n = keys.letters.count
       let lengths = [keys.rows, keys.x, keys.width, keys.landX, keys.landY, keys.landTaps, keys.centreX, keys.centreY].map(\.count)

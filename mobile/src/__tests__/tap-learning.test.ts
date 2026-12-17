@@ -31,8 +31,11 @@ test('Typing Intelligence never shows taps learned before Reset Tap Learning', (
 test('the switch reads as pending until the keyboard confirms it', () => {
   expect(tapLearningState(preferences({}), null)).toEqual({ kind: 'turningOn' });
   expect(tapLearningState(preferences({}), stored({ enabled: false, keys: undefined }))).toEqual({ kind: 'turningOn' });
-  expect(tapLearningState(preferences({ adaptiveTouch: false }), stored({}))).toEqual({ kind: 'off', pending: true });
-  expect(tapLearningState(preferences({ adaptiveTouch: false }), stored({ enabled: false }))).toEqual({ kind: 'off', pending: false });
+  expect(tapLearningState(preferences({ adaptiveTouch: false }), stored({}))).toEqual({ kind: 'off', pending: true, resetPending: false });
+  expect(tapLearningState(preferences({ adaptiveTouch: false }), stored({ enabled: false }))).toEqual({ kind: 'off', pending: false, resetPending: false });
+  // Reset is offered while off too, and the keyboard keeps its file until it hears of it.
+  expect(tapLearningState(preferences({ adaptiveTouch: false, adaptiveTouchResetAt: 1_800_000_000 }), null))
+    .toEqual({ kind: 'off', pending: false, resetPending: true });
   expect(currentKeys(tapLearningState(preferences({ adaptiveTouch: false }), stored({})), stored({}))).toBeNull();
 });
 

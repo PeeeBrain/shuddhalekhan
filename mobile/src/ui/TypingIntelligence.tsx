@@ -37,11 +37,11 @@ const status: Record<TapLearningState['kind'], { title: string; detail: string }
   off: { title: 'Off', detail: 'Autocorrect uses the standard key centres.' },
   turningOn: {
     title: 'Waiting for the keyboard',
-    detail: 'Turns on the next time the keyboard connects to a keyboard session. Start one, then switch to Shuddhalekhan in any app.',
+    detail: 'Turns on the next time the keyboard connects to a keyboard session, which needs Allow Full Access. Start a session, then switch to Shuddhalekhan in any app.',
   },
   resetPending: {
     title: 'Reset waiting for the keyboard',
-    detail: 'The keyboard forgets where you tap the next time it connects to a keyboard session. Until then, it can still use what it learned.',
+    detail: 'The keyboard forgets where you tap the next time it connects to a keyboard session, which needs Allow Full Access. Until then, it can still use what it learned.',
   },
   sessionOnly: {
     title: 'Learning until the keyboard closes',
@@ -54,15 +54,24 @@ const status: Record<TapLearningState['kind'], { title: string; detail: string }
   },
   active: {
     title: 'In use',
-    detail: 'Autocorrect reads your personal key centres. It still never makes a correction it wouldn’t make with the standard ones.',
+    detail: 'Autocorrect reads your personal key centres. They can change which correction it picks, but it never corrects a word it would leave alone with the standard centres.',
   },
 };
+
+function footer(state: TapLearningState, autocorrectOff: boolean) {
+  if (state.kind === 'off') {
+    if (state.resetPending) return `${status.off.detail} ${status.resetPending.detail}`;
+    if (state.pending) return 'Turns off the next time the keyboard connects to a keyboard session. What it learned stays on the keyboard, unused, until you reset it.';
+  }
+  // The keyboard reports its profile whether or not Autocorrect, which reads it, is on.
+  if (autocorrectOff && state.kind !== 'off') return `Autocorrect is off, so the keyboard doesn’t use what it learns. ${status[state.kind].detail}`;
+  return status[state.kind].detail;
+}
 
 export function TypingIntelligence({ preferences, update }: { preferences: DictationPreferences; update: Update }) {
   const { stored, read } = useTapLearning();
   const state = tapLearningState(preferences, stored);
   const keys = currentKeys(state, stored);
-  const offPending = state.kind === 'off' && state.pending;
   const reset = () => Alert.alert(
     'Reset Tap Learning?',
     'The keyboard forgets where you tap the next time it connects to a keyboard session, and this page forgets what the keyboard reported now.',
@@ -76,9 +85,7 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
     <>
       <Section
         title="Learn where I tap"
-        footer={<Text>{offPending
-          ? 'Turns off the next time the keyboard connects to a keyboard session. What it learned stays on the keyboard until you reset it.'
-          : status[state.kind].detail}</Text>}
+        footer={<Text>{footer(state, preferences.autocorrect === false)}</Text>}
       >
         <Toggle label="Learn Where I Tap" isOn={preferences.adaptiveTouch ?? false} onIsOnChange={adaptiveTouch => { void update({ adaptiveTouch }); }} />
         {state.kind !== 'off' ? <LabeledContent label="Status"><Text>{status[state.kind].title}</Text></LabeledContent> : null}
@@ -107,7 +114,7 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
           latest report, also left out of backups.
         </Text>}
       >
-        <Text>Nothing about how you type leaves this iPhone.</Text>
+        <Text>What tap learning keeps never leaves this iPhone.</Text>
       </Section>
 
       <Section footer={<Text>Erases what the keyboard learned the next time it connects to a keyboard session. Turning learning off keeps it, unused, until you reset.</Text>}>

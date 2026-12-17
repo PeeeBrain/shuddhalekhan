@@ -511,7 +511,7 @@ final class AdaptiveTouch {
         if let shared {
             shared.applyResetIfNeeded()
         } else if let url = defaultURL {
-            try? FileManager.default.removeItem(at: url)
+            removeAfterWrites(url)
         }
         return true
     }
@@ -619,8 +619,13 @@ final class AdaptiveTouch {
             gainHead[i] = 0
         }
         unsaved = 0
-        if case .file(let url) = storage { try? FileManager.default.removeItem(at: url) }
+        if case .file(let url) = storage { Self.removeAfterWrites(url) }
         if hadProfile { changed() }
+    }
+
+    /// Deletes the file on the writer's queue, so a save already queued can't write it back.
+    private static func removeAfterWrites(_ url: URL) {
+        writer.async { try? FileManager.default.removeItem(at: url) }
     }
 
     /// Writes the averages (Full Access) off the main thread, never over a newer reset.

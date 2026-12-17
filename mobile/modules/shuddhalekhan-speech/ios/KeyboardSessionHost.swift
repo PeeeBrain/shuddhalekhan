@@ -71,6 +71,8 @@ final class KeyboardSessionHost {
     self.cues = cues
     server.onCommand = { [weak self] command in self?.handleCommand(command) }
     server.onTapLearning = { [weak self] report in
+      // A keyboard that hasn't applied the latest Reset Tap Learning yet: never store what it forgets next.
+      guard report.resetAt >= DictationSettings.preferences.adaptiveTouchResetAt ?? 0 else { return }
       TapLearningReports.save(report)
       self?.onTapLearning()
     }
