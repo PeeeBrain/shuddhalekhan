@@ -23,7 +23,7 @@ const inputs = {
   desktop_set_value: ref.extend({ value }),
   desktop_type: ref.extend({ text: value }),
   desktop_scroll: ref.extend({ direction: z.enum(['up', 'down', 'left', 'right']) }),
-  desktop_launch: z.strictObject({ name: z.string().max(256).regex(/^[\p{L}\p{N}_][\p{L}\p{N}_. +()-]*$/u) }),
+  desktop_launch: z.strictObject({ name: z.string().max(256).regex(/^[\p{L}\p{N}_][\p{L}\p{N}_. +()’'-]*$/u) }),
   desktop_clipboard_get: z.strictObject({}),
   desktop_clipboard_set: z.strictObject({ text: value }),
 } satisfies Record<ComputerUseToolName, z.ZodType>;

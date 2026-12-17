@@ -165,7 +165,12 @@ it.skipIf(!linux)('allows an ordinary program name after launch is disabled duri
     await run.call('desktop_list_apps');
     expect(await run.call('desktop_launch', { name: 'Editor' })).toStartWith('COMPUTER_USE_DISABLED');
     run.config.toolPolicies.desktop_launch = 'alwaysAsk';
-    expect(JSON.parse(await run.call('desktop_launch', { name: 'Notepad++' })).data.name).toBe('Notepad++');
+    for (const name of ['Notepad++', "Writer's Desk (Preview)", 'Writer’s Desk']) {
+      expect(JSON.parse(await run.call('desktop_launch', { name })).data.name).toBe(name);
+    }
+    for (const name of ['Editor/bin', 'Editor\\bin', 'Editor\nrun']) {
+      expect(await run.call('desktop_launch', { name })).toStartWith('INVALID_INPUT');
+    }
   } finally {
     await run.close();
     rmSync(dir, { recursive: true, force: true });
