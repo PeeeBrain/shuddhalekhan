@@ -223,6 +223,6 @@ const keyRows = (keys: TapLearningKeys) => keys.letters.map((letter, i) => ({
   id: `${letter}-${keys.x[i]}`,
   title: letter.toUpperCase(),
   detail: keys.landTaps[i] === 0 ? 'No taps learned yet'
-    : `Taps land ${describeOffset(keys.landX[i], keys.landY[i])} (about ${keys.landTaps[i]} taps). Centre: ${
+    : `Taps land ${describeOffset(keys.landX[i], keys.landY[i])} (about ${keys.landTaps[i]} ${keys.landTaps[i] === 1 ? 'tap' : 'taps'}). Centre: ${
       keys.centreX[i] || keys.centreY[i] ? `moved ${describeOffset(keys.centreX[i], keys.centreY[i])}` : 'standard'}.`,
 }));
