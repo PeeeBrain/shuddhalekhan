@@ -899,6 +899,7 @@ final class AutocorrectEngine {
     private func cautiousReplacement(for token: String) -> String? {
         let fix = cautiousReplacementOnKeys(for: token)
         guard fix != nil, let stock = onStockKeys({ cautiousReplacementOnKeys(for: token) }) else { return fix }
+        if stock == nil { lastFixLanguage = nil }
         return stock == nil ? nil : fix
     }
 

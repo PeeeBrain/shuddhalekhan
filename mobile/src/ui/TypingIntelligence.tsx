@@ -35,7 +35,7 @@ function useTapLearning() {
 }
 
 const status: Record<TapLearningState['kind'], { title: string; detail: string }> = {
-  off: { title: 'Off', detail: 'Autocorrect uses the standard key centres.' },
+  off: { title: 'Off', detail: 'The keyboard doesn’t learn where you tap, and reads only the standard key centres.' },
   turningOn: {
     title: 'Waiting for the keyboard',
     detail: 'Turns on the next time the keyboard connects to a keyboard session, which needs Allow Full Access. Start a session, then switch to Shuddhalekhan in any app.',
