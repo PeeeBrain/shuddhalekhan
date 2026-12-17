@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- On iOS, swipe typing reads hurried, loose swipes better. When even the best match lies well off your path, the keyboard leans more on which word fits the sentence, and a swipe that starts between keys can now start on any of the five nearest. Neat swipes read as before.
 - On iOS, you can turn off the keyboard's autocorrect in Settings › Keyboard.
 - On iOS, Home now opens to an editable draft. Add another take, undo the last one, copy or share the result, or send the edited draft to Agent Mode. The recorder stays within reach as you scroll. Try keyboard dictation directly in Settings. The keyboard shows when the mic is ready, elapsed time, and when it’s transcribing, with larger touch targets for cancel and finish.
 - Release notes now open with a short summary of what changed for you. On GitHub the full list of changes is folded below it; on Windows and Linux, What's New and the update dialog show just the summary.
