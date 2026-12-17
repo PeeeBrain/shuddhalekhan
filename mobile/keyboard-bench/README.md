@@ -30,8 +30,9 @@ Linux and takes about 15 minutes. `bun test mobile/keyboard-bench` checks the mo
   is always the intended one (oracle context), even after the decoder got it wrong.
 - **Two dictionaries for taps.** On a phone `UITextChecker` says whether a typed literal is a
   word. Here it is either only the model's own words, so a model that adds a word also stops it
-  being corrected, or one shared list of every word any model has, which isolates the language
-  model. The phone sits between the two.
+  being corrected, or one shared list of every word any model has. The shared list fixes which
+  literals count as words; it does not equalise the models, which still score and offer
+  different words. Neither is `UITextChecker`.
 - **Text is real or authored, never both in one set.** Held-out OpenAssistant user turns and
   Dakshina's romanized Hindi test file are real text; `fixtures/` holds messages written for this
   benchmark, labelled as authored in every table and never used to build or tune anything.
@@ -40,10 +41,14 @@ Linux and takes about 15 minutes. `bun test mobile/keyboard-bench` checks the mo
   and its romanization variants. Mixture weights are chosen on dev sentences only, by mean
   decoder LM cost: -ln P(word | word before) as the decoder reads it, quantised and backed off.
   That is not a normalised cross-entropy, so it compares models only on the decoder's terms.
-  Train and dev drop any copy of a test sentence, and train any copy of a dev one.
-- **Rerankers, outside the format.** A pruned trigram (triples seen twice) and a 97-parameter MLP
-  rescore the decoder's own candidates; both are fitted on dev sentences and run only here, in
-  Bun, where the report times their inference per decision.
+  Train and dev drop any sentence that repeats a test sentence or shares a clause of six words
+  or more with one, and train does the same for dev.
+- **Rerankers, outside the format.** A pruned trigram (triples seen twice in train) and a
+  97-parameter MLP rescore the decoder's own candidates. The trigram's interpolation weight and
+  the MLP's weights and thresholds are fitted on dev sentences. They run only here, in Bun,
+  where the report times their inference per decision.
+- **Deterministic.** The decoder breaks cost ties in dictionary order, which Swift randomises
+  per process; the bench fixes the hash seed and fails if its two passes decide differently.
 
 ## Sources
 
@@ -60,8 +65,8 @@ from Dakshina is ShareAlike: shipping one needs that licence on the model and a 
 
 ## Limits
 
-- Neither tap dictionary is `UITextChecker`'s, so false corrections on a phone may sit on
-  either side of these.
+- Neither tap dictionary is `UITextChecker`'s, so false corrections on a phone may differ
+  from both runs here.
 - OpenAssistant turns are prompts to an assistant, and Dakshina's sentences are romanized
   Wikipedia, not chat. The authored sets are small (50 messages each).
 - Latency and memory are measured on the machine running the bench, not on an iPhone.

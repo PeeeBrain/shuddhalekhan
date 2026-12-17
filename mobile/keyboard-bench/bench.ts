@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { by, meanCost, out } from './build';
 import { curated, dakshinaSentences, here, oasstTurns, stockModel, tokenize, type Sentence } from './data';
 import { lmCost, read, wordIndex, type Model } from './hxtm';
-import { fit, score, type Instance } from './rerank';
+import { fit, mulberry32, score, type Instance } from './rerank';
 
 const models = {
   stock: stockModel,
@@ -68,7 +68,13 @@ function load<T>(path: string) {
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (!line) continue;
     const r = JSON.parse(line);
-    if (r.summary) summary = r.summary; else records.push(r);
+    if (r.summary) { summary = r.summary; continue; }
+    // Targets are lowercase; the decoders spell some words as typed ("I'm" for "i'm").
+    const lower = (xs?: [string, number][]) => xs?.map(([t, c]) => [t.toLowerCase(), c] as [string, number]);
+    if (r.replacement) r.replacement = r.replacement.toLowerCase();
+    r.readings = lower(r.readings);
+    r.candidates = lower(r.candidates);
+    records.push(r);
   }
   return { records, summary: summary! };
 }
@@ -153,14 +159,7 @@ function swipeScores(records: Swipe[], order: SwipeOrder) {
 function pairedInterval(a: Map<string, [number, number]>, b: Map<string, [number, number]>) {
   const ids = [...a.keys()];
   if (ids.length !== b.size || ids.some((id) => b.get(id)?.[1] !== a.get(id)![1])) throw new Error('bootstrap: the two runs decided different words');
-  // mulberry32: 32-bit integer state, so it never loses precision as a float LCG would.
-  let state = 12345;
-  const rand = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  const rand = mulberry32(12345);
   const deltas: number[] = [];
   for (let k = 0; k < 1000; k++) {
     let sa = 0, sb = 0, n = 0;
@@ -239,14 +238,25 @@ async function main() {
     for (const [pass, list] of [[1, names], [2, [...names].reverse()]] as const) {
       for (const name of list) {
         const jsonl = join(out, `${name}.${mode}.${noise}.${validity}.${pass}.jsonl`);
-        const run = Bun.spawnSync([binary, models[name], tsvPath, mode, noise, jsonl, ...(validity === 'shared' ? [dictionaryPath] : [])], { stderr: 'inherit' });
+        // Fixed hash seed: the decoder breaks cost ties in dictionary order, which Swift
+        // otherwise randomises per process (on a phone too), so two runs would disagree.
+        const run = Bun.spawnSync([binary, models[name], tsvPath, mode, noise, jsonl, ...(validity === 'shared' ? [dictionaryPath] : [])], { stderr: 'inherit', env: { ...process.env, SWIFT_DETERMINISTIC_HASHING: '1' } });
         if (!run.success) throw new Error(`bench failed for ${name} ${mode} ${noise} ${validity}`);
         const result = load<Tap | Swipe>(jsonl);
-        if (!results[name]) results[name] = { ...result, passes: [result.summary] }; else results[name].passes.push(result.summary);
+        if (!results[name]) { results[name] = { ...result, passes: [result.summary] }; continue; }
+        results[name].passes.push(result.summary);
+        const decisions = (xs: (Tap | Swipe)[]) => xs.map((r) => JSON.stringify({ ...r, us: undefined }));
+        const [a, b] = [decisions(results[name].records), decisions(result.records)];
+        if (a.length !== b.length || a.some((x, i) => x !== b[i])) throw new Error(`${name} ${mode} ${noise} ${validity}: the two passes decided differently`);
       }
     }
     const rows: string[] = [];
     const stockRecords = results.stock.records;
+    // Every model reads the same words in the same order, so records pair one to one.
+    const key = (r: Tap | Swipe) => `${r.set}\t${r.id}\t${r.pos}\t${r.target}`;
+    for (const { records } of Object.values(results)) {
+      if (records.length !== stockRecords.length || records.some((r, i) => key(r) !== key(stockRecords[i]))) throw new Error('models read different words');
+    }
     for (const [name, { records, passes }] of Object.entries(results)) {
       const m = parsed[name as ModelName], index = wordIndex(m);
       const policies: [string, TapPolicy | SwipeOrder][] = [['decoder', mode === 'tap' ? baselineTap : baselineSwipe]];
