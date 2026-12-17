@@ -35,6 +35,7 @@ function archiveName(version: string) {
 
 export async function latestCuaRelease(signal: AbortSignal, withdrawn: Set<string>) {
   // This monorepo publishes several products. The repository's /latest can be a different product.
+  let stable: z.infer<typeof releases>[number] | undefined;
   for (let page = 1; page <= 5; page++) {
     const response = await fetch(`https://api.github.com/repos/${repository}/releases?per_page=${pageSize}&page=${page}`, {
       signal, redirect: 'error', headers: { 'User-Agent': 'Shuddhalekhan' },
@@ -42,23 +43,21 @@ export async function latestCuaRelease(signal: AbortSignal, withdrawn: Set<strin
     if (!response.ok || !response.body) throw new Error(`Computer Use update check failed (HTTP ${response.status}).`);
     const batch = releases.parse(JSON.parse(await readLimited(response.body, 16 * 1024 * 1024)));
     // Upstream's stable channel uses plain semver tags even when GitHub marks them prerelease.
-    const stable = batch.filter(r => !r.draft && !withdrawn.has(r.tag_name.slice('cua-driver-rs-v'.length))
+    const candidate = batch.filter(r => !r.draft && !withdrawn.has(r.tag_name.slice('cua-driver-rs-v'.length))
       && /^cua-driver-rs-v\d+\.\d+\.\d+$/.test(r.tag_name))
       .sort((a, b) => b.tag_name.localeCompare(a.tag_name, 'en', { numeric: true }))
       .find(r => r.assets.some(asset => asset.name === archiveName(r.tag_name.slice('cua-driver-rs-v'.length))));
-    if (!stable) {
-      if (batch.length < pageSize) break;
-      continue;
-    }
-    const version = stable.tag_name.slice('cua-driver-rs-v'.length);
-    const name = archiveName(version);
-    const bytes = stable.assets.find(asset => asset.name === name)?.size;
-    if (!bytes || bytes > 256 * 1024 * 1024) throw new Error('Missing or oversized Computer Use release.');
-    const base = `https://github.com/${repository}/releases/download/${stable.tag_name}/`;
-    const sums = await readLimited(await download(new URL(base + 'SHA256SUMS'), signal, 'Computer Use'), 256 * 1024);
-    const matches = sums.split(/\r?\n/).map(line => /^([a-f0-9]{64}) [ *](.+)$/.exec(line)).filter(match => match?.[2] === name);
-    if (matches.length !== 1) throw new Error('Missing or ambiguous Computer Use checksum.');
-    return { version, bytes, url: base + name, sha256: matches[0]![1] };
+    if (candidate && (!stable || candidate.tag_name.localeCompare(stable.tag_name, 'en', { numeric: true }) > 0)) stable = candidate;
+    if (batch.length < pageSize) break;
   }
-  throw new Error('No stable cua-driver release found.');
+  if (!stable) throw new Error('No stable cua-driver release found.');
+  const version = stable.tag_name.slice('cua-driver-rs-v'.length);
+  const name = archiveName(version);
+  const bytes = stable.assets.find(asset => asset.name === name)?.size;
+  if (!bytes || bytes > 256 * 1024 * 1024) throw new Error('Missing or oversized Computer Use release.');
+  const base = `https://github.com/${repository}/releases/download/${stable.tag_name}/`;
+  const sums = await readLimited(await download(new URL(base + 'SHA256SUMS'), signal, 'Computer Use'), 256 * 1024);
+  const matches = sums.split(/\r?\n/).map(line => /^([a-f0-9]{64}) [ *](.+)$/.exec(line)).filter(match => match?.[2] === name);
+  if (matches.length !== 1) throw new Error('Missing or ambiguous Computer Use checksum.');
+  return { version, bytes, url: base + name, sha256: matches[0]![1] };
 }

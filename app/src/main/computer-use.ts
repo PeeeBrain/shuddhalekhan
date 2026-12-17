@@ -56,14 +56,15 @@ export function createComputerUseInstaller(dataDirectory: string, onChange: (sta
       release.bytes = 0;
       const withdrawn = await withdrawnCuaVersions(signal);
       signal.throwIfAborted();
-      if (version && withdrawn.has(version)) {
-        const unsafe = directory(version);
-        version = undefined;
-        await rm(unsafe, { recursive: true, force: true });
+      if (version && withdrawn.has(version)) version = undefined;
+      for (const entry of readdirSync(root)) {
+        const match = /^cua-driver-v(\d+\.\d+\.\d+)$/.exec(entry);
+        if (match && withdrawn.has(match[1])) await rm(join(root, entry), { recursive: true, force: true });
       }
+      version = installedVersion();
       const artifact = await latestCuaRelease(signal, withdrawn);
       release.bytes = artifact.bytes;
-      const previous = version && installedVersion();
+      const previous = version;
       if (previous && previous.localeCompare(artifact.version, 'en', { numeric: true }) >= 0) {
         version = previous;
         return;

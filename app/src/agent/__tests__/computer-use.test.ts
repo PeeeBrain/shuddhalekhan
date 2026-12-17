@@ -154,3 +154,34 @@ it.skipIf(!linux)('returns clipboard text to the approved tool instead of the dr
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it.skipIf(!linux)('allows an ordinary program name after launch is disabled during connection and restored', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'native-mcp-fixture-'));
+  const path = join(dir, 'server');
+  writeFileSync(path, `#!${process.execPath}\nimport ${JSON.stringify(fixture)};\n`, { mode: 0o700 });
+  const run = withAdapter(path);
+  try {
+    run.config.toolPolicies.desktop_launch = 'disabled';
+    await run.call('desktop_list_apps');
+    expect(await run.call('desktop_launch', { name: 'Editor' })).toStartWith('COMPUTER_USE_DISABLED');
+    run.config.toolPolicies.desktop_launch = 'alwaysAsk';
+    expect(JSON.parse(await run.call('desktop_launch', { name: 'Notepad++' })).data.name).toBe('Notepad++');
+  } finally {
+    await run.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(!linux)('keeps open documents beyond the model result limit visible to the benchmark', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'native-mcp-fixture-'));
+  const path = join(dir, 'server-many');
+  writeFileSync(path, `#!${process.execPath}\nimport ${JSON.stringify(fixture)};\n`, { mode: 0o700 });
+  const run = withAdapter(path);
+  try {
+    expect(Buffer.byteLength(await run.call('desktop_list_windows'))).toBeLessThanOrEqual(65536);
+    expect((await run.listWindows()).at(-1)?.app_name).toBe('kwrite');
+  } finally {
+    await run.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

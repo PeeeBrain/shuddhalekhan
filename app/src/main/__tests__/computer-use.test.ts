@@ -15,7 +15,8 @@ it('chooses the newest complete stable Windows archive despite GitHub prerelease
     const archive = (version: string) => `cua-driver-rs-${version}-windows-${process.arch === 'x64' ? 'x86_64' : 'arm64'}-binary.zip`;
     const candidates = ['1.9.0', '1.10.0', '1.11.0', '1.12.0', '1.13.0', '1.14.0-rc.1', '2.0.0-nightly.1'];
     fetch.mockImplementation(async (input: unknown) => {
-      if (String(input).includes('api.github.com')) return Response.json(candidates.map(version => ({
+      if (String(input).includes('api.github.com')) return Response.json((new URL(String(input)).searchParams.get('page') === '1'
+        ? Array(10).fill('1.8.0') : candidates).map(version => ({
         tag_name: 'cua-driver-rs-v' + version, draft: version === '1.12.0', prerelease: true,
         assets: version === '1.11.0' ? [] : [{ name: archive(version), size: 1024 }],
       })));
@@ -140,7 +141,10 @@ echo "cua-driver ${version}"`);
     expect(createComputerUseInstaller(temp, () => undefined).executable()).toBe(installer.executable());
     publish('1.3.0', false, '1.10.0');
     expect(await installer.update()).toMatchObject({ state: 'installed', version: '1.3.0' });
-    publish('2.0.0', true, '1.3.0');
+    const stale = join(temp, 'computer-use', 'cua-driver-v1.1.0');
+    mkdirSync(stale);
+    writeFileSync(join(stale, 'cua-driver'), 'withdrawn', { mode: 0o700 });
+    publish('2.0.0', true, '1.3.0\n1.1.0');
     expect(await installer.update()).toMatchObject({ state: 'failed', reason: expect.stringContaining('integrity') });
     expect(createComputerUseInstaller(temp, () => undefined).executable()).toBeUndefined();
     expect(await installer.uninstall(async () => undefined)).toEqual({ state: 'absent' });

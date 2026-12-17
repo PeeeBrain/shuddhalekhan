@@ -11,7 +11,7 @@ export const WORK = join(homedir(), 'cu-bench-work');
 /** The apps tasks open. A trial refuses to start while one has a window, so the agent cannot edit the user's document. */
 export const TASK_APPS = new Set(['kwrite', 'dolphin', 'soffice.bin']);
 
-export async function windows(helper: string): Promise<Array<{ pid: number | null; app_name: string }>> {
+export async function windows(helper: string) {
   // Fails loudly: an empty list on a helper error would let a trial start over the user's open document.
   const run = createComputerUseRun({
     executable: helper, signal: AbortSignal.timeout(15_000),
@@ -19,9 +19,7 @@ export async function windows(helper: string): Promise<Array<{ pid: number | nul
     onToolStarted() {}, onToolFinished() {},
   });
   try {
-    const output = await run.tools['native-computer__desktop_list_windows'].execute!({}, { messages: [], toolCallId: 'bench', context: {} });
-    if (typeof output !== 'string' || !output.startsWith('[')) throw new Error('Cannot inspect open windows.');
-    return JSON.parse(output);
+    return await run.listWindows();
   } finally {
     await run.close();
   }

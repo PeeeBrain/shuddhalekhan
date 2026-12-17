@@ -23,7 +23,7 @@ const inputs = {
   desktop_set_value: ref.extend({ value }),
   desktop_type: ref.extend({ text: value }),
   desktop_scroll: ref.extend({ direction: z.enum(['up', 'down', 'left', 'right']) }),
-  desktop_launch: z.strictObject({ name: z.string().max(256).regex(/^[\p{L}\p{N}_][\p{L}\p{N}_. -]*$/u) }),
+  desktop_launch: z.strictObject({ name: z.string().max(256).regex(/^[\p{L}\p{N}_][\p{L}\p{N}_. +()-]*$/u) }),
   desktop_clipboard_get: z.strictObject({}),
   desktop_clipboard_set: z.strictObject({ text: value }),
 } satisfies Record<ComputerUseToolName, z.ZodType>;
@@ -116,6 +116,8 @@ export function createComputerUseRun(options: {
     return config?.enabled ? computerUseToolPolicy(config, name) : 'disabled';
   };
 
+  const registered = COMPUTER_USE_TOOLS.filter(tool => policy(tool.name) !== 'disabled');
+
   function close() {
     closing ??= (async () => {
       signal.removeEventListener('abort', onAbort);
@@ -139,7 +141,7 @@ export function createComputerUseRun(options: {
       if (entry !== undefined) env[name] = entry;
     }
     const policyFile = join(stateDirectory, 'policy.yaml');
-    const allowed = COMPUTER_USE_TOOLS.filter(tool => policy(tool.name) !== 'disabled').map(tool => cuaTools[tool.name]);
+    const allowed = registered.map(tool => cuaTools[tool.name]);
     writeFileSync(policyFile, JSON.stringify({ allow: { tools: allowed } }), { mode: 0o600 });
     Object.assign(env, cuaEnvironment(stateDirectory), {
       ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
@@ -224,7 +226,7 @@ export function createComputerUseRun(options: {
           app_name: z.string(), pid: z.number().nullish(), window_id: id, title: z.string().nullish(),
         })) }).safeParse(decoded.data.structuredContent);
         if (!data.success) return fail('INVALID_RESULT', 'Computer Use returned an invalid window list.');
-        return cut(JSON.stringify(data.data.windows));
+        return data.data.windows;
       }
       if (name !== 'desktop_snapshot') return text ? cut(text) : fail('INVALID_RESULT', 'Computer Use returned no text.');
       const snapshot = snapshotSchema.safeParse(decoded.data.structuredContent);
@@ -257,15 +259,15 @@ export function createComputerUseRun(options: {
     }
   }
 
-  for (const { name, label } of COMPUTER_USE_TOOLS) {
-    if (policy(name) === 'disabled') continue;
+  for (const { name, label } of registered) {
     tools[modelToolName(COMPUTER_USE_SOURCE_ID, name)] = {
       description: `${label}.`,
       inputSchema: inputs[name],
       needsApproval: () => policy(name) === 'alwaysAsk',
       execute: (input, { abortSignal, toolCallId }) => {
         const startedAt = Date.now();
-        const result = queue.then(() => execute(name, input, toolCallId, abortSignal)).then(output => {
+        const result = queue.then(() => execute(name, input, toolCallId, abortSignal)).then(value => {
+          const output = typeof value === 'string' ? value : cut(JSON.stringify(value));
           // cu-bench only: the exact call and the result the model saw, written as it happens so cancelled runs keep it.
           const trace = process.env.SHUDDHALEKHAN_CU_TRACE;
           // A trace the bench cannot write must not fail the desktop call.
@@ -280,5 +282,11 @@ export function createComputerUseRun(options: {
 
   signal.addEventListener('abort', onAbort, { once: true });
   if (signal.aborted) onAbort();
-  return { tools, close, get closed() { return closing !== undefined; } };
+  // The benchmark must see every open document, including windows beyond the model budget.
+  async function listWindows() {
+    const result = await execute('desktop_list_windows', {}, 'bench');
+    if (typeof result === 'string') throw new Error('Cannot inspect open windows.');
+    return result;
+  }
+  return { tools, close, listWindows, get closed() { return closing !== undefined; } };
 }

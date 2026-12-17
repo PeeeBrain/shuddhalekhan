@@ -26,7 +26,11 @@ input.on('line', line => {
     send({ tools: tools.map(({ name }) => ({ name, inputSchema: { type: 'object' } })) });
   } else if (method === 'tools/call') {
     appendFileSync(executable + '.calls', params.name + '\n');
-    if (params.name === 'clipboard_read') {
+    if (params.name === 'launch_app') {
+      const allowed = JSON.parse(readFileSync(process.env.CUA_DRIVER_MANAGED_POLICY_FILE!, 'utf8')).allow.tools;
+      if (!allowed.includes(params.name)) return send({ isError: true, content: [] });
+      output(params.arguments);
+    } else if (params.name === 'clipboard_read') {
       send({ content: [{ type: 'text', text: 'Clipboard read succeeded.' }],
         structuredContent: { text: params.arguments?.include_text ? 'Copied text' : null } });
     } else if (params.name === 'get_window_state') {
@@ -44,6 +48,10 @@ input.on('line', line => {
     } else if (params.name === 'click') {
       output(params.arguments);
     } else if (params.name === 'list_windows') {
+      if (executable.endsWith('-many')) return send({ content: [], structuredContent: { windows: [
+        { app_name: 'editor', pid: 4, window_id: 1, title: 'x'.repeat(70000) },
+        { app_name: 'kwrite', pid: 5, window_id: 2 },
+      ] } });
       if (executable.endsWith('cua-driver')) return send({ content: [], structuredContent: { windows: [] } });
       if (executable.endsWith('-crash')) process.exit(1);
       if (executable.endsWith('-late')) return void input.once('close', () => output({ window: 'late text' }));
