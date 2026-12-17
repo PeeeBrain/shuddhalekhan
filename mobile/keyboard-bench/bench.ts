@@ -309,6 +309,9 @@ async function main() {
         : (r: Swipe) => instances(r, mu)?.candidates.sort((a, b) => a.trigramCost - b.trigramCost).map((c) => c.text) ?? [];
       const mus = [0.3, 0.5, 0.7, 0.9];
       const mu = mus.reduce((a, b) => (devScore(trigramPolicy(b)) > devScore(trigramPolicy(a)) ? b : a));
+      // Control: the trigram's decision rule with no trigram (μ 0 leaves every cost as it is). The
+      // rule alone keeps some literals the decoder replaced, such as its missed-space reading.
+      if (mode === 'tap') policies.push(['trigram rule, no trigram (μ 0)', trigramPolicy(0)]);
       policies.push([`trigram (μ ${mu})`, trigramPolicy(mu)]);
       // The small MLP over the same candidates. Taps replace the literal when the best reading
       // beats it by a threshold, one for a valid literal and one for any other (as the decoder's

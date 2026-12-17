@@ -46,8 +46,11 @@ Linux and takes about 15 minutes. `bun test mobile/keyboard-bench` checks the mo
 - **Rerankers, outside the format.** A pruned trigram (triples seen twice in train) and a
   97-parameter MLP rescore the decoder's own candidates. The trigram's interpolation weight and
   the MLP's weights and thresholds are fitted on dev sentences. A swiped contraction starts
-  from the LM cost the swiper gave it, which weighs its first word after the word before. They
-  run only here, in Bun, where the report times their inference per decision.
+  from the LM cost the swiper gave it, which weighs its first word after the word before. A
+  tapped word changes only when its best reading beats the literal by the decoder's margin, a
+  rule that alone keeps some words the decoder changed, so taps also report that rule with no
+  trigram (μ 0); the trigram's own effect is the difference. They run only here, in Bun, where
+  the report times their inference per decision.
 - **Deterministic.** The decoder breaks cost ties in dictionary order, which Swift randomises
   per process; the bench fixes the hash seed and fails if its two passes decide differently.
 
