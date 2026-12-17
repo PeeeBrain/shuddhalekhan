@@ -1,0 +1,325 @@
+// Runs the benchmark: writes the held-out sentences, has the Swift harness (the keyboard's own
+// decoders) read synthetic taps and swipes of them with each model, scores what it decided,
+// fits the experimental rerankers on dev sentences only, and writes <cache>/out/report.md.
+//
+//     bun mobile/keyboard-bench/build.ts && bun mobile/keyboard-bench/bench.ts
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { by, crossEntropy, out } from './build';
+import { curated, dakshinaSentences, here, oasstTurns, stockModel, tokenize, type Sentence } from './data';
+import { lmCost, read, wordIndex, type Model } from './hxtm';
+import { fit, score, type Instance } from './rerank';
+
+const models = {
+  stock: stockModel,
+  conversational: join(out, 'conversational.typingmodel'),
+  'conversational-hinglish': join(out, 'conversational-hinglish.typingmodel'),
+};
+type ModelName = keyof typeof models;
+const runs = [['tap', 'typical'], ['tap', 'sloppy'], ['swipe', 'typical']] as const;
+/** Evaluated sets, what their text is, and where it comes from. Touches are always synthetic. */
+const sets = {
+  english: 'real: OpenAssistant user turns, held-out conversations',
+  'hinglish-dakshina': 'real: Dakshina romanized Hindi (Wikipedia sentences), test file',
+  'hinglish-curated': 'authored: code-mixed chat written for this benchmark',
+  'tech-curated': 'authored: developer chat written for this benchmark',
+} as const;
+const devSets = ['english-dev', 'hinglish-dev'];
+
+const order = (s: Sentence) => createHash('sha256').update(s.id).digest('hex');
+const sample = (xs: Sentence[], n: number) => [...xs].sort((a, b) => (order(a) < order(b) ? -1 : 1)).slice(0, n);
+
+async function sentences() {
+  const oasst = await oasstTurns();
+  const dakshina = await dakshinaSentences();
+  return {
+    english: sample(by(oasst, 'test'), 500),
+    'hinglish-dakshina': sample(by(dakshina, 'test'), 500),
+    'hinglish-curated': curated('curated-hinglish'),
+    'tech-curated': curated('curated-tech'),
+    'english-dev': sample(by(oasst, 'dev'), 300),
+    'hinglish-dev': sample(by(dakshina, 'dev'), 300),
+  };
+}
+
+/** One line per clause: set, sentence and clause id, words. Clauses over 30 words are cut. */
+function tsv(all: Record<string, Sentence[]>) {
+  const lines: string[] = [];
+  for (const [set, xs] of Object.entries(all)) {
+    for (const s of xs) tokenize(s.text).forEach((c, i) => lines.push(`${set}\t${s.id}#${i}\t${c.slice(0, 30).join(' ')}`));
+  }
+  return lines.join('\n') + '\n';
+}
+
+type Tap = { set: string; id: string; pos: number; target: string; skip?: boolean; typed?: string; valid?: boolean; us?: number; literal?: number; replacement?: string; readings?: [string, number][] };
+type Swipe = { set: string; id: string; pos: number; target: string; skip?: boolean; us?: number; candidates?: [string, number][] };
+type Summary = { calls: number; p50us: number; p95us: number; p99us: number; loadus: number; modelBytes: number; words: number; pairs: number; rssBeforeKB: number; maxRSSKB: number };
+
+function load<T>(path: string) {
+  const records: T[] = [];
+  let summary: Summary | undefined;
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    if (!line) continue;
+    const r = JSON.parse(line);
+    if (r.summary) summary = r.summary; else records.push(r);
+  }
+  return { records, summary: summary! };
+}
+
+/** The pruned trigram: P(c | a b). */
+function loadTrigram() {
+  const tri = new Map<string, number>();
+  for (const line of readFileSync(join(out, 'trigram.tsv'), 'utf8').split('\n')) {
+    const [k, p] = line.split('\t');
+    if (k) tri.set(k, Number(p));
+  }
+  return tri;
+}
+
+/** The two words before each record's word, from its clause. */
+function contexts(tsvText: string) {
+  const words = new Map<string, string[]>();
+  for (const line of tsvText.split('\n')) {
+    const [set, id, text] = line.split('\t');
+    if (text !== undefined) words.set(`${set}\t${id}`, text.split(' '));
+  }
+  return (r: { set: string; id: string; pos: number }) => {
+    const w = words.get(`${r.set}\t${r.id}`)!;
+    return { prev: r.pos > 0 ? w[r.pos - 1] : undefined, prev2: r.pos > 1 ? w[r.pos - 2] : undefined };
+  };
+}
+
+/** Features of one candidate for the rerankers (see rerank.ts). */
+type Features = { lm: number; delta: number; hasTri: number; unigram: number };
+function lmFeatures(m: Model, index: Map<string, number>, tri: Map<string, number>, mu: number, text: string, prev?: string, prev2?: string): Features {
+  if (text.includes(' ')) return { lm: 22, delta: 0, hasTri: 0, unigram: 22 };
+  const lm = lmCost(m, index, text, prev) ?? 22;
+  const unigram = lmCost(m, index, text) ?? 22;
+  const p3 = prev && prev2 ? tri.get(`${prev2} ${prev} ${text}`) : undefined;
+  if (p3 === undefined) return { lm, delta: 0, hasTri: 0, unigram };
+  return { lm, delta: -Math.log(mu * p3 + (1 - mu) * Math.exp(-lm)) - lm, hasTri: 1, unigram };
+}
+
+const tapMargin = (valid: boolean) => (valid ? 7 : 2);
+
+/** The word a tap record ends as: the decoder's, or a reranker's reading of the same candidates. */
+type TapPolicy = (r: Tap) => string;
+const baselineTap: TapPolicy = (r) => r.replacement ?? r.typed!;
+
+/** Tap scores over decided words: overall accuracy, preservation of correctly typed words,
+ * recovery of mistyped ones, recall of the target among what the strip offers. */
+function tapScores(records: Tap[], policy: TapPolicy) {
+  let n = 0, correct = 0, clean = 0, kept = 0, mistyped = 0, recovered = 0, recalled = 0;
+  for (const r of records) {
+    if (r.skip || r.literal === undefined) continue;
+    n++;
+    const final = policy(r);
+    if (final === r.target) correct++;
+    if (r.typed === r.target) { clean++; if (final === r.target) kept++; } else {
+      mistyped++;
+      if (final === r.target) recovered++;
+      if (final === r.target || (r.readings ?? []).some(([t]) => t === r.target)) recalled++;
+    }
+  }
+  const pct = (a: number, b: number) => (b ? (100 * a) / b : NaN);
+  return { words: n, accuracy: pct(correct, n), mistyped: pct(mistyped, n), preservation: pct(kept, clean), falseCorrections: pct(clean - kept, clean), recovery: pct(recovered, mistyped), recall3: pct(recalled, mistyped) };
+}
+
+type SwipeOrder = (r: Swipe) => string[];
+const baselineSwipe: SwipeOrder = (r) => (r.candidates ?? []).map(([t]) => t);
+function swipeScores(records: Swipe[], order: SwipeOrder) {
+  let n = 0, top1 = 0, top3 = 0, recall = 0;
+  for (const r of records) {
+    if (r.skip) continue;
+    n++;
+    const ranked = order(r);
+    if (ranked[0] === r.target) top1++;
+    if (ranked.slice(0, 3).includes(r.target)) top3++;
+    if (ranked.includes(r.target)) recall++;
+  }
+  return { words: n, top1: (100 * top1) / n, top3: (100 * top3) / n, recall4: (100 * recall) / n };
+}
+
+/** A 95% paired bootstrap interval for (b - a) in percentage points of per-word success,
+ * resampling sentences (1,000 draws, fixed seed). */
+function pairedInterval(a: Map<string, [number, number]>, b: Map<string, [number, number]>) {
+  const ids = [...a.keys()];
+  let state = 12345;
+  const rand = () => ((state = (state * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const deltas: number[] = [];
+  for (let k = 0; k < 1000; k++) {
+    let sa = 0, sb = 0, n = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[Math.floor(rand() * ids.length)];
+      sa += a.get(id)![0]; sb += b.get(id)![0]; n += a.get(id)![1];
+    }
+    deltas.push((100 * (sb - sa)) / n);
+  }
+  deltas.sort((x, y) => x - y);
+  return [deltas[25], deltas[974]] as const;
+}
+/** Successes and words by sentence (clauses of one message are one sentence). */
+function bySentence<T extends { set: string; id: string; skip?: boolean }>(records: T[], set: string, ok: (r: T) => boolean | undefined) {
+  const m = new Map<string, [number, number]>();
+  for (const r of records) {
+    if (r.set !== set || r.skip) continue;
+    const verdict = ok(r);
+    if (verdict === undefined) continue;
+    const key = r.id.split('#')[0];
+    const v = m.get(key) ?? [0, 0];
+    m.set(key, [v[0] + (verdict ? 1 : 0), v[1] + 1]);
+  }
+  return m;
+}
+
+async function main() {
+  for (const path of Object.values(models)) if (!existsSync(path)) throw new Error(`${path} is missing: run build.ts first`);
+  const all = await sentences();
+  const text = tsv(all);
+  const tsvPath = join(out, 'sentences.tsv');
+  writeFileSync(tsvPath, text);
+  const context = contexts(text);
+  const build = Bun.spawnSync(['bash', join(here, 'swift', 'build.sh'), join(out, 'swift')], { stderr: 'inherit' });
+  if (!build.success) throw new Error('swift build failed');
+  const binary = build.stdout.toString().trim();
+  const tri = loadTrigram();
+  const report: string[] = [];
+  const json: Record<string, unknown> = {};
+
+  // Real text, no touches: how well each model predicts held-out words.
+  report.push('## Real text: next-word cross-entropy and out-of-vocabulary rate (no touches)\n');
+  report.push('| Set | Text | ' + Object.keys(models).map((m) => `${m} nats/word (OOV %)`).join(' | ') + ' |');
+  report.push('| --- | --- |' + Object.keys(models).map(() => ' --- |').join(''));
+  const parsed = Object.fromEntries(Object.entries(models).map(([name, path]) => [name, read(new Uint8Array(readFileSync(path)))])) as Record<ModelName, Model>;
+  for (const set of Object.keys(sets) as (keyof typeof sets)[]) {
+    const cells = (Object.keys(models) as ModelName[]).map((name) => {
+      const m = parsed[name], index = wordIndex(m);
+      const words = all[set].flatMap((s) => tokenize(s.text).flat());
+      const oov = words.filter((w) => !index.has(w)).length / words.length;
+      return `${crossEntropy(m, all[set], index).toFixed(2)} (${(100 * oov).toFixed(1)})`;
+    });
+    report.push(`| ${set} | ${sets[set]} | ${cells.join(' | ')} |`);
+  }
+
+  for (const [mode, noise] of runs) {
+    report.push(`\n## Synthetic ${mode}s, ${noise} noise (real or authored text, generated touches)\n`);
+    const results: Record<string, { records: (Tap | Swipe)[]; summary: Summary }> = {};
+    // Each model runs twice, the second pass in reverse order, and keeps the pass with the lower
+    // p95: a background process slows one pass, never both the same way. Decisions are identical.
+    const names = Object.keys(models) as ModelName[];
+    for (const [pass, list] of [[1, names], [2, [...names].reverse()]] as const) {
+      for (const name of list) {
+        const jsonl = join(out, `${name}.${mode}.${noise}.${pass}.jsonl`);
+        const run = Bun.spawnSync([binary, models[name], tsvPath, mode, noise, jsonl], { stderr: 'inherit' });
+        if (!run.success) throw new Error(`bench failed for ${name} ${mode} ${noise}`);
+        const result = load<Tap | Swipe>(jsonl);
+        if (!results[name] || result.summary.p95us < results[name].summary.p95us) results[name] = result;
+      }
+    }
+    const rows: string[] = [];
+    const stockRecords = results.stock.records;
+    for (const [name, { records, summary }] of Object.entries(results)) {
+      const m = parsed[name as ModelName], index = wordIndex(m);
+      const policies: [string, TapPolicy | SwipeOrder][] = [['decoder', mode === 'tap' ? baselineTap : baselineSwipe]];
+      // Reference: what you typed, never corrected (Settings' autocorrect off).
+      if (mode === 'tap' && name === 'stock') policies.push(['autocorrect off', (r: Tap) => r.typed!]);
+      // Rerankers, fitted on the dev sets of this very run, then scored on the eval sets.
+      const instances = (r: Tap | Swipe, mu: number): Instance | undefined => {
+        const { prev, prev2 } = context(r);
+        const lmWeight = mode === 'tap' ? 1.5 : 1;
+        const raw: [string, number, boolean][] = mode === 'tap'
+          ? (() => { const t = r as Tap; return t.literal === undefined ? [] : [[t.typed!, t.literal, true] as [string, number, boolean], ...(t.readings ?? []).map(([x, c]) => [x, c, false] as [string, number, boolean])]; })()
+          : ((r as Swipe).candidates ?? []).map(([x, c]) => [x, c, false] as [string, number, boolean]);
+        if (!raw.length) return undefined;
+        const min = Math.min(...raw.map(([, c]) => c));
+        return {
+          target: raw.findIndex(([x]) => x === r.target),
+          valid: mode === 'tap' ? Boolean((r as Tap).valid) : false,
+          candidates: raw.map(([x, c, literal], rank) => {
+            const f = lmFeatures(m, index, tri, mu, x, prev, prev2);
+            return { text: x, cost: c, literal, trigramCost: c + lmWeight * f.delta, features: [(c - min) / 10, literal ? 1 : 0, literal && (r as Tap).valid ? 1 : 0, f.lm / 10, f.delta, f.hasTri, f.unigram / 10, x.length / 10, x.includes(' ') ? 1 : 0, rank / 4] };
+          }),
+        };
+      };
+      const dev = records.filter((r) => devSets.includes(r.set));
+      // Trigram: the interpolation weight with the best dev accuracy (or top-1).
+      const devScore = (p: TapPolicy | SwipeOrder) => mode === 'tap' ? tapScores(dev as Tap[], p as TapPolicy).accuracy : swipeScores(dev as Swipe[], p as SwipeOrder).top1;
+      const trigramPolicy = (mu: number): TapPolicy | SwipeOrder => mode === 'tap'
+        ? (r: Tap) => {
+          const inst = instances(r, mu);
+          if (!inst) return baselineTap(r);
+          const literal = inst.candidates[0];
+          const best = inst.candidates.slice(1).sort((a, b) => a.trigramCost - b.trigramCost)[0];
+          if (best && literal.trigramCost - best.trigramCost >= tapMargin(inst.valid)) return best.text;
+          return r.replacement?.includes(' ') ? r.replacement : r.typed!;
+        }
+        : (r: Swipe) => instances(r, mu)?.candidates.sort((a, b) => a.trigramCost - b.trigramCost).map((c) => c.text) ?? [];
+      const mus = [0.3, 0.5, 0.7, 0.9];
+      const mu = mus.reduce((a, b) => (devScore(trigramPolicy(b)) > devScore(trigramPolicy(a)) ? b : a));
+      policies.push([`trigram (μ ${mu})`, trigramPolicy(mu)]);
+      // The small MLP over the same candidates, with a replacement threshold chosen on dev: the
+      // best mean accuracy of the two dev sets whose false corrections each stay at or below
+      // the decoder's on that set.
+      const devInstances = dev.map((r) => instances(r, mu)).filter((i): i is Instance => !!i && i.target >= 0);
+      const net = fit(devInstances, 1);
+      const mlpPolicy = (threshold: number): TapPolicy | SwipeOrder => mode === 'tap'
+        ? (r: Tap) => {
+          const inst = instances(r, mu);
+          if (!inst) return baselineTap(r);
+          const s = score(net, inst);
+          let best = 1;
+          for (let i = 2; i < s.length; i++) if (s[i] > s[best]) best = i;
+          return best < s.length && s[best] - s[0] > threshold ? inst.candidates[best].text : r.typed!;
+        }
+        : (r: Swipe) => { const inst = instances(r, mu); if (!inst) return []; const s = score(net, inst); return inst.candidates.map((c, i) => [c.text, s[i]] as const).sort((a, b) => b[1] - a[1]).map(([t]) => t); };
+      let threshold = 0;
+      if (mode === 'tap') {
+        const perSet = devSets.map((set) => dev.filter((r) => r.set === set) as Tap[]);
+        const allowed = perSet.map((d) => tapScores(d, baselineTap).falseCorrections);
+        let bestAccuracy = -1;
+        for (let t = -2; t <= 6; t += 0.25) {
+          const s = perSet.map((d) => tapScores(d, mlpPolicy(t) as TapPolicy));
+          const accuracy = s.reduce((n, x) => n + x.accuracy, 0) / s.length;
+          if (s.every((x, i) => x.falseCorrections <= allowed[i]) && accuracy > bestAccuracy) { bestAccuracy = accuracy; threshold = t; }
+        }
+      }
+      policies.push([mode === 'tap' ? `MLP (${net.parameters} parameters, threshold ${threshold})` : `MLP (${net.parameters} parameters)`, mlpPolicy(threshold)]);
+      json[`${name}.${mode}.${noise}`] = { summary, trigramMu: mu, mlpThreshold: threshold };
+
+      for (const [policyName, policy] of policies) {
+        for (const set of Object.keys(sets)) {
+          const subset = records.filter((r) => r.set === set);
+          if (mode === 'tap') {
+            const s = tapScores(subset as Tap[], policy as TapPolicy);
+            const [lo, hi] = pairedInterval(
+              bySentence(stockRecords as Tap[], set, (r) => (r.literal === undefined ? undefined : baselineTap(r) === r.target)),
+              bySentence(subset as Tap[], set, (r) => (r.literal === undefined ? undefined : (policy as TapPolicy)(r) === r.target)),
+            );
+            rows.push(`| ${set} | ${name} | ${policyName} | ${s.words} | ${s.accuracy.toFixed(2)} | ${lo.toFixed(2)} to ${hi.toFixed(2)} | ${s.mistyped.toFixed(1)} | ${s.recovery.toFixed(1)} | ${s.recall3.toFixed(1)} | ${s.falseCorrections.toFixed(2)} | ${s.preservation.toFixed(2)} |`);
+          } else {
+            const s = swipeScores(subset as Swipe[], policy as SwipeOrder);
+            const [lo, hi] = pairedInterval(
+              bySentence(stockRecords as Swipe[], set, (r) => baselineSwipe(r)[0] === r.target),
+              bySentence(subset as Swipe[], set, (r) => (policy as SwipeOrder)(r)[0] === r.target),
+            );
+            rows.push(`| ${set} | ${name} | ${policyName} | ${s.words} | ${s.top1.toFixed(2)} | ${lo.toFixed(2)} to ${hi.toFixed(2)} | ${s.top3.toFixed(2)} | ${s.recall4.toFixed(2)} |`);
+          }
+        }
+      }
+    }
+    report.push(mode === 'tap'
+      ? '| Set | Model | Reader | Words | Accuracy % | Δ vs stock decoder (95% CI, pp) | Mistyped % | Recovery % | Recall@3 % | False corrections % | Preservation % |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'
+      : '| Set | Model | Reader | Words | Top-1 % | Δ vs stock decoder (95% CI, pp) | Top-3 % | Recall@4 % |\n| --- | --- | --- | --- | --- | --- | --- | --- |');
+    report.push(...rows.sort());
+    report.push('\n| Model | Calls | p50 µs | p95 µs | p99 µs | Load µs | Peak RSS MB (before load) | Model MB |\n| --- | --- | --- | --- | --- | --- | --- | --- |');
+    for (const [name, { summary: s }] of Object.entries(results)) {
+      report.push(`| ${name} | ${s.calls} | ${s.p50us.toFixed(0)} | ${s.p95us.toFixed(0)} | ${s.p99us.toFixed(0)} | ${s.loadus.toFixed(0)} | ${(s.maxRSSKB / 1024).toFixed(1)} (${(s.rssBeforeKB / 1024).toFixed(1)}) | ${(s.modelBytes / 1e6).toFixed(3)} |`);
+    }
+  }
+  writeFileSync(join(out, 'report.md'), report.join('\n') + '\n');
+  writeFileSync(join(out, 'report.json'), JSON.stringify(json, null, 2));
+  console.log(report.join('\n'));
+}
+
+if (import.meta.main) await main();

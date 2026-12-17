@@ -3,6 +3,6 @@
   "compilerOptions": {
     "types": ["bun"]
   },
-  "include": ["src/__tests__/**/*.ts"],
+  "include": ["src/__tests__/**/*.ts", "keyboard-bench/**/*.ts"],
   "exclude": ["node_modules"]
 }
