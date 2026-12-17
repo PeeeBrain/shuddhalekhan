@@ -227,8 +227,9 @@ nonisolated struct TypingLearning: Equatable, Sendable {
     var typos: [String: String] = [:]
     /// Lowercased words you kept as typed at least twice (undoing autocorrect with
     /// backspace, or tapping what you typed), in any keyboard session: autocorrect never
-    /// rewrites them again, and tap and swipe typing read them as your own words. One you
-    /// then fix into another word twice since you last kept it is forgotten.
+    /// rewrites them again, and swipe typing offers them as your own words (tap typing never
+    /// corrects other words into them). One you then fix into another word twice since you
+    /// last kept it is forgotten.
     var rejected: Set<String> = []
     /// Lowercased words you kept, then fixed into another word twice since: no longer yours,
     /// in the journal or the words autocorrect learned to leave alone (`LearnedWordsStore`).
