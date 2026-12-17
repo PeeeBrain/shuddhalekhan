@@ -898,15 +898,26 @@ final class AutocorrectEngine {
     /// one: the same rules on the stock centres must fix it too.
     private func cautiousReplacement(for token: String) -> String? {
         let fix = cautiousReplacementOnKeys(for: token)
-        guard fix != nil, let personal = decoderKeys, let baseline = decoderBaselineKeys else { return fix }
+        guard fix != nil, let stock = onStockKeys({ cautiousReplacementOnKeys(for: token) }) else { return fix }
+        return stock == nil ? nil : fix
+    }
+
+    /// `body` read with the stock centres in place of Adaptive touch's personal ones, or nil
+    /// while none are in use: what the keyboard would do without them. Keeps the personal
+    /// readings' cache and the last fix's language.
+    func onStockKeys<T>(_ body: () -> T) -> T? {
+        guard let personal = decoderKeys, let baseline = decoderBaselineKeys else { return nil }
         let fixLanguage = lastFixLanguage
+        let cache = decoderCache, partnerCache = partner?.decoderCache
         decoderBaselineKeys = nil
         decoderKeys = baseline
-        let stock = cautiousReplacementOnKeys(for: token)
+        let result = body()
         decoderKeys = personal
         decoderBaselineKeys = baseline
+        decoderCache = cache
+        partner?.decoderCache = partnerCache
         lastFixLanguage = fixLanguage
-        return stock == nil ? nil : fix
+        return result
     }
 
     /// `cautiousReplacement` read with the centres in `decoderKeys`.

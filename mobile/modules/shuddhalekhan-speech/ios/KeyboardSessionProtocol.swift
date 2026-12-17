@@ -47,6 +47,8 @@ enum KeyboardSession {
     /// recent taps fit the standard keys better).
     var ready: Bool
     var active: Bool
+    /// Settings › Keyboard › Autocorrect as the keyboard last applied it: the app's may not have reached it yet.
+    var autocorrect: Bool
     var keys: Keys?
 
     /// The letter keys in layout order. Positions are thousandths of the letter keys' span; offsets

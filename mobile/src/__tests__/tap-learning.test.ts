@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { DictationPreferences } from '../dictation-preference-schema';
-import { currentKeys, tapLearningState, type TapLearningReport } from '../tap-learning';
+import { currentKeys, keyboardAutocorrect, tapLearningState, type TapLearningReport } from '../tap-learning';
 
 const preferences = (patch: Partial<DictationPreferences>): DictationPreferences => ({
   style: 'polished', vocabularyEnabled: false, vocabulary: [], sessionMinutes: 10, cleanupEnabled: false, autocorrect: true,
@@ -10,7 +10,7 @@ const preferences = (patch: Partial<DictationPreferences>): DictationPreferences
 const stored = (patch: Partial<TapLearningReport['report']>): TapLearningReport => ({
   receivedAt: 1_800_000_100,
   report: {
-    enabled: true, saved: true, resetAt: 0, taps: 520, sessions: 4, neededTaps: 400, neededSessions: 3, ready: true, active: true,
+    enabled: true, saved: true, resetAt: 0, taps: 520, sessions: 4, neededTaps: 400, neededSessions: 3, ready: true, active: true, autocorrect: true,
     keys: { letters: ['q'], rows: [0], x: [50], width: [90], pitch: 140, height: 120, landX: [12], landY: [20], landTaps: [30],
       centreX: [5], centreY: [5] },
     ...patch,
@@ -49,4 +49,13 @@ test('status follows what the keyboard reported, not what the app expects', () =
   // Keys with no taps behind them have nothing to draw.
   const empty = stored({ keys: { ...stored({}).report.keys!, landTaps: [0] } });
   expect(currentKeys(tapLearningState(preferences({}), empty), empty)).toBeNull();
+});
+
+test('Autocorrect turned off in the app counts only once the keyboard applied it', () => {
+  const offInApp = preferences({ autocorrect: false });
+  const check = (prefs: DictationPreferences, report: TapLearningReport) => keyboardAutocorrect(tapLearningState(prefs, report), prefs, report);
+  // The keyboard still corrects with what it learned until its next keyboard session.
+  expect(check(offInApp, stored({}))).toEqual({ off: false, pending: true });
+  expect(check(offInApp, stored({ autocorrect: false, active: false }))).toEqual({ off: true, pending: false });
+  expect(check(preferences({}), stored({ autocorrect: false, active: false }))).toEqual({ off: true, pending: true });
 });

@@ -15,6 +15,7 @@ export const tapLearningSchema = z.object({
     neededSessions: z.number().int().min(1),
     ready: z.boolean(),
     active: z.boolean(),
+    autocorrect: z.boolean(),
     keys: z.object({
       letters: z.array(z.string()).min(1), rows: ints, x: ints, width: ints, pitch: z.number().int().min(1), height: z.number().int().min(1),
       landX: ints, landY: ints, landTaps: ints, centreX: ints, centreY: ints,
@@ -67,6 +68,18 @@ export function currentKeys(state: TapLearningState, stored: TapLearningReport |
   if (!['sessionOnly', 'learning', 'standingBy', 'active'].includes(state.kind)) return null;
   const keys = stored?.report.keys;
   return keys && keys.landTaps.some(n => n > 0) ? keys : null;
+}
+
+/**
+ * Autocorrect as the keyboard last applied it, from a current report: whether it is off there, and whether the
+ * app's switch differs and so waits for the keyboard's next session. Learned centres are read only while it is on.
+ */
+export function keyboardAutocorrect(state: TapLearningState, preferences: DictationPreferences, stored: TapLearningReport | null) {
+  const report = ['sessionOnly', 'learning', 'standingBy', 'active'].includes(state.kind) ? stored?.report : undefined;
+  return {
+    off: report?.autocorrect === false,
+    pending: report !== undefined && (preferences.autocorrect ?? true) !== report.autocorrect,
+  };
 }
 
 /** Taps behind an average at which its dot is drawn at full strength. */

@@ -69,7 +69,7 @@ struct KeyboardSessionCheck {
     // The app draws a tap learning report only when every key has every value, within bounds.
     let token = String(repeating: "t", count: 44)
     var report = S.TapLearning(enabled: true, saved: true, resetAt: 0, taps: 120, sessions: 2, neededTaps: 400,
-      neededSessions: 3, ready: false, active: false, keys: .init(letters: ["q", "w"], rows: [0, 0], x: [50, 150],
+      neededSessions: 3, ready: false, active: false, autocorrect: true, keys: .init(letters: ["q", "w"], rows: [0, 0], x: [50, 150],
         width: [90, 90], pitch: 140, height: 120, landX: [12, -3], landY: [20, 8], landTaps: [30, 12],
         centreX: [5, 0], centreY: [5, 2]))
     func accepted(_ report: S.TapLearning) -> Bool {

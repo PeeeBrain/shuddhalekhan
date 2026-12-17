@@ -5,12 +5,13 @@ extension AdaptiveTouch {
     /// What Settings › Keyboard › Typing Intelligence shows (`KeyboardSession.TapLearning`): the
     /// profile of the letters page last laid out (the one in use, else the one learning) and, once
     /// a page was laid out, its keys with each one's average landing point and personal centre.
-    /// `touch` is nil while Learn Where I Tap is off.
+    /// `touch` is nil while Learn Where I Tap is off. The keyboard fills in `autocorrect`, and
+    /// clears `active` where autocorrect doesn't read the profile.
     static func report(_ touch: AdaptiveTouch?, settings: AdaptiveTouchSettings = AdaptiveTouchSettings()) -> KeyboardSession.TapLearning {
         var report = KeyboardSession.TapLearning(
             enabled: touch != nil, saved: false, resetAt: settings.resetAt, taps: 0, sessions: 0,
             neededTaps: AdaptiveTouchModel.activeTaps, neededSessions: AdaptiveTouchModel.activeSessions,
-            ready: false, active: false, keys: nil
+            ready: false, active: false, autocorrect: true, keys: nil
         )
         guard let touch else { return report }
         touch.applyResetIfNeeded()

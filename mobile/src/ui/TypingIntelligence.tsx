@@ -10,7 +10,7 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 import { getTapLearning, onTapLearning, type DictationPreferences } from '../dictation-preferences';
 import {
-  currentKeys, describeOffset, fullEvidenceTaps, keyDiagram, tapLearningState,
+  currentKeys, describeOffset, keyboardAutocorrect, fullEvidenceTaps, keyDiagram, tapLearningState,
   type TapLearningKeys, type TapLearningReport, type TapLearningState,
 } from '../tap-learning';
 import { color } from './kit';
@@ -64,12 +64,19 @@ const autocorrectOff = {
   detail: 'The keyboard keeps what it learned. Only autocorrect reads it, so nothing does while Autocorrect is off.',
 };
 
-/** The keyboard reports its profile whether or not Autocorrect, which reads it, is on; the app knows which. */
+/** The keyboard reports its profile whether or not Autocorrect, which reads it, is on, and which it is. */
 function statusOf(state: Exclude<TapLearningState, { kind: 'off' }>, autocorrectIsOff: boolean) {
   return autocorrectIsOff && (state.kind === 'active' || state.kind === 'standingBy') ? autocorrectOff : status[state.kind];
 }
 
-function footer(state: TapLearningState, autocorrectIsOff: boolean) {
+const autocorrectPendingNote = ' Autocorrect’s new setting reaches the keyboard the next time it connects to a keyboard session.';
+
+function footer(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
+  const note = autocorrectPending ? autocorrectPendingNote : '';
+  return `${footerText(state, autocorrectIsOff)}${note}`;
+}
+
+function footerText(state: TapLearningState, autocorrectIsOff: boolean) {
   if (state.kind === 'off') {
     // Whether the keyboard still learns is unknown here: the app dropped its report on reset.
     if (state.resetPending) {
@@ -91,6 +98,7 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
   const { stored, read } = useTapLearning();
   const state = tapLearningState(preferences, stored);
   const keys = currentKeys(state, stored);
+  const { off: autocorrectIsOff, pending: autocorrectPending } = keyboardAutocorrect(state, preferences, stored);
   const reset = () => Alert.alert(
     'Reset Tap Learning?',
     'The keyboard forgets where you tap the next time it connects to a keyboard session, and this page forgets what the keyboard reported now.',
@@ -104,10 +112,10 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
     <>
       <Section
         title="Learn where I tap"
-        footer={<Text>{footer(state, preferences.autocorrect === false)}</Text>}
+        footer={<Text>{footer(state, autocorrectIsOff, autocorrectPending)}</Text>}
       >
         <Toggle label="Learn Where I Tap" isOn={preferences.adaptiveTouch ?? false} onIsOnChange={adaptiveTouch => { void update({ adaptiveTouch }); }} />
-        {state.kind !== 'off' ? <LabeledContent label="Status"><Text>{statusOf(state, preferences.autocorrect === false).title}</Text></LabeledContent> : null}
+        {state.kind !== 'off' ? <LabeledContent label="Status"><Text>{statusOf(state, autocorrectIsOff).title}</Text></LabeledContent> : null}
         {state.kind === 'learning' || state.kind === 'sessionOnly' ? <Progress {...state} /> : null}
         {stored && state.kind !== 'off' ? (
           <LabeledContent label="Last report">
