@@ -905,10 +905,10 @@ final class AutocorrectEngine {
 
     /// `body` read with the stock centres in place of Adaptive touch's personal ones, or nil
     /// while none are in use: what the keyboard would do without them. Keeps the personal
-    /// readings' cache and the last fix's language.
+    /// readings' cache and the last fix's and revision's languages.
     func onStockKeys<T>(_ body: () -> T) -> T? {
         guard let personal = decoderKeys, let baseline = decoderBaselineKeys else { return nil }
-        let fixLanguage = lastFixLanguage
+        let fixLanguage = lastFixLanguage, revisionLanguage = lastRevisionLanguage
         let cache = decoderCache, partnerCache = partner?.decoderCache
         decoderBaselineKeys = nil
         decoderKeys = baseline
@@ -918,6 +918,7 @@ final class AutocorrectEngine {
         decoderCache = cache
         partner?.decoderCache = partnerCache
         lastFixLanguage = fixLanguage
+        lastRevisionLanguage = revisionLanguage
         return result
     }
 

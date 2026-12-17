@@ -483,11 +483,12 @@ enum TapLearningReports {
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     var excluded = URLResourceValues()
     excluded.isExcludedFromBackup = true
-    try? folder.setResourceValues(excluded)
-    try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    // Kept only where backups leave it out, as Typing Intelligence promises.
+    guard (try? folder.setResourceValues(excluded)) != nil,
+          (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return clear() }
     // An atomic write puts a new file in place each time: exclude that one too.
     var file = url
-    try? file.setResourceValues(excluded)
+    if (try? file.setResourceValues(excluded)) == nil { clear() }
   }
 
   static func clear() {

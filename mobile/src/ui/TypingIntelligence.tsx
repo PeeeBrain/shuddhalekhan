@@ -157,7 +157,7 @@ function Progress({ taps, neededTaps, sessions, neededSessions }: { taps: number
     <>
       <ProgressView value={fraction} modifiers={[accessibilityLabel('Learning progress')]} />
       <LabeledContent label="Learned taps"><Text modifiers={[monospacedDigit()]}>{`${Math.min(taps, neededTaps)} of ${neededTaps}`}</Text></LabeledContent>
-      <LabeledContent label="Keyboard sessions"><Text modifiers={[monospacedDigit()]}>{`${Math.min(sessions, neededSessions)} of ${neededSessions}`}</Text></LabeledContent>
+      <LabeledContent label="Typing sessions"><Text modifiers={[monospacedDigit()]}>{`${Math.min(sessions, neededSessions)} of ${neededSessions}`}</Text></LabeledContent>
     </>
   );
 }

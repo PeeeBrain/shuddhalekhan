@@ -13,8 +13,6 @@ struct AdaptiveTouchSettings {
     fileprivate enum Key {
         static let enabled = "experiments.adaptiveTouch"
         static let resetAt = "adaptiveTouch.resetAt"
-        static let summaryTaps = "adaptiveTouch.summary.taps"
-        static let summaryActive = "adaptiveTouch.summary.active"
     }
 
     private let defaults: UserDefaults?
@@ -35,42 +33,9 @@ struct AdaptiveTouchSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.resetAt) }
     }
 
-    /// What the keyboard last reported, for Settings: the most taps learned on one keyboard
-    /// size, and whether personal centres are in use. Counts only.
-    var summary: (taps: Int, active: Bool)? {
-        get {
-            guard let defaults, defaults.object(forKey: Key.summaryTaps) != nil else { return nil }
-            return (defaults.integer(forKey: Key.summaryTaps), defaults.bool(forKey: Key.summaryActive))
-        }
-        nonmutating set {
-            if let newValue {
-                defaults?.set(newValue.taps, forKey: Key.summaryTaps)
-                defaults?.set(newValue.active, forKey: Key.summaryActive)
-            } else {
-                defaults?.removeObject(forKey: Key.summaryTaps)
-                defaults?.removeObject(forKey: Key.summaryActive)
-            }
-        }
-    }
-
     /// Reset touch learning: every keyboard forgets what it learned, at once if it is running.
     func requestReset(now: TimeInterval = Date().timeIntervalSince1970) {
         resetAt = max(now, resetAt + 0.001)
-        summary = nil
-    }
-}
-
-/// What Settings says under the switch.
-enum AdaptiveTouchStatus: Equatable {
-    /// Without Full Access the keyboard keeps its averages in memory until it closes.
-    case sessionOnly
-    case learning(taps: Int)
-    case active
-
-    static func current(settings: AdaptiveTouchSettings = AdaptiveTouchSettings(), fullAccessConfirmed: Bool) -> AdaptiveTouchStatus {
-        guard fullAccessConfirmed else { return .sessionOnly }
-        guard let summary = settings.summary else { return .learning(taps: 0) }
-        return summary.active ? .active : .learning(taps: min(summary.taps, AdaptiveTouchModel.activeTaps))
     }
 }
 
@@ -507,7 +472,6 @@ final class AdaptiveTouch {
     static func reset(at time: TimeInterval, settings: AdaptiveTouchSettings = AdaptiveTouchSettings()) -> Bool {
         guard time > settings.resetAt else { return false }
         settings.resetAt = time
-        settings.summary = nil
         if let shared {
             shared.applyResetIfNeeded()
         } else if let url = defaultURL {
@@ -599,7 +563,8 @@ final class AdaptiveTouch {
 
     // MARK: - Sessions and reset
 
-    /// A keyboard session began (the keyboard appeared, or a new field).
+    /// A typing session began (the keyboard appeared, or a new field): Typing Intelligence's
+    /// "Typing sessions", not the app's keyboard session.
     func beginSession() {
         spans.forget()
         model.session &+= 1
@@ -635,7 +600,6 @@ final class AdaptiveTouch {
         unsaved = 0
         let data = model.serialized()
         let generation = model.generation
-        settings.summary = (Int(model.contexts.map(\.accepted).max() ?? 0), model.contexts.contains(where: \.inUse))
         Self.writer.async { [weak self] in
             let resetAt = UserDefaults(suiteName: KeyboardBridge.appGroup)?.double(forKey: AdaptiveTouchSettings.Key.resetAt) ?? 0
             guard resetAt <= generation else {
@@ -664,11 +628,15 @@ final class AdaptiveTouch {
             at: folder, withIntermediateDirectories: true,
             attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
         )
+        // Kept only where backups leave it out, as Typing Intelligence promises.
         var folderURL = folder
-        try? folderURL.setResourceValues(excluded)
-        guard (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return false }
+        guard (try? folderURL.setResourceValues(excluded)) != nil,
+              (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return false }
         var fileURL = url
-        try? fileURL.setResourceValues(excluded)
+        guard (try? fileURL.setResourceValues(excluded)) != nil else {
+            try? FileManager.default.removeItem(at: url)
+            return false
+        }
         return true
     }
 
