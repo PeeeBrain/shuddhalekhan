@@ -502,9 +502,11 @@ final class AutocorrectEngine {
         partner?.applyLearning(learning)
     }
 
-    func suppressAndKeep(_ word: String) {
+    /// Leaves `word` alone for this session; `learns` (a field Learn how I type may learn
+    /// from, never a username, password or code) also counts it toward your kept words.
+    func suppressAndKeep(_ word: String, learns: Bool) {
         suppressedInSession.insert(word.lowercased())
-        learnedWords.recordExplicitKeep(word)
+        if learns { learnedWords.recordExplicitKeep(word) }
         userWordsRevision += 1
         // The partner never learns this keep itself; it only drops its copy of your words.
         partner?.suppressedInSession.insert(word.lowercased())
@@ -1420,9 +1422,11 @@ final class AutocorrectEngine {
     }
 
     /// Your own words for Swipe typing: Contacts names and other `UILexicon` terms, one-word
-    /// text replacements, and words you kept twice that may be offered.
+    /// text replacements, and words you kept twice (in one session, or across sessions with
+    /// Learn how I type) that may be offered.
     var ownWords: [String] {
-        lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") } + learnedWords.words.filter { mayOffer($0) }
+        lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") }
+            + (learnedWords.words + learning.rejected.sorted()).filter { mayOffer($0) }
     }
 
     /// The English contractions the keyboard corrects to or offers ("I'm", "don't", "we'll"), which
@@ -1432,8 +1436,8 @@ final class AutocorrectEngine {
     ).sorted()
 
     /// Gives the decoder your own words: Contacts names and other `UILexicon` terms, the
-    /// one-word outputs of text replacements, words you kept twice, and typo fixes the keyboard
-    /// learned. Rebuilt only when one of them, or the model, changed.
+    /// one-word outputs of text replacements, words you kept twice (as `ownWords`), and typo fixes
+    /// the keyboard learned. Rebuilt only when one of them, or the model, changed.
     ///
     /// Also hands it the words never to offer: the language's offensive words, less the swear
     /// words while Suggest swear words is on. Words the keyboard learned are left out when offensive;
@@ -1442,7 +1446,7 @@ final class AutocorrectEngine {
         guard let model = decoder?.model else { return }
         let id = ObjectIdentifier(model)
         if let built = userWordsBuilt, built.revision == userWordsRevision, built.model == id { return }
-        let learned = (learnedWords.words + Array(learning.typos.values)).filter { mayOffer($0) }
+        let learned = (learnedWords.words + learning.rejected.sorted() + Array(learning.typos.values)).filter { mayOffer($0) }
         let words = lexiconTerms + Array(lexiconShortcuts.values) + learned
         decoder?.userWords = TypingDecoder.UserWords(words, model: model)
         decoder?.neverSuggest = TypingDecoder.NeverSuggest(offensiveWords.blocked(allowSwearing: allowsSwearing), model: model)

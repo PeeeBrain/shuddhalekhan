@@ -3,6 +3,71 @@
 
 import Foundation
 
+nonisolated struct TypingJournalKeyStats: Codable, Equatable, Sendable {
+    var count = 0
+    /// Sums of the tap's offset from the keycap centre, in keycap widths and heights.
+    var dx = 0.0
+    var dy = 0.0
+}
+
+nonisolated struct TypingJournalCorrection: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        /// You erased a word and typed another.
+        case retyped
+        /// Autocorrect replaced it on space.
+        case autocorrected
+        /// You undid autocorrect with one backspace.
+        case undone
+        /// You tapped a suggestion.
+        case picked
+        /// You tapped what you typed instead of the autocorrection space would apply.
+        case keptTyped
+    }
+
+    var kind: Kind
+    var typed: String
+    var final: String
+    var at: TimeInterval
+    /// The keyboard language it was typed in (`KeyboardLanguage.rawValue`); nil for a
+    /// journal written before corrections carried one. It marks the language either way
+    /// (`Learn each language separately`).
+    var language: String? = nil
+}
+
+nonisolated struct TypingJournalSnapshot: Codable, Equatable, Sendable {
+    static let correctionLimit = 2000
+    static let dictationFixLimit = 1000
+    static let dictationOutcomeLimit = 500
+
+    var keys: [String: TypingJournalKeyStats] = [:]
+    var corrections: [TypingJournalCorrection] = []
+    /// Word-level (heard → meant) pairs from dictations, with counts.
+    var dictationFixes: [TypingJournalDictationFix] = []
+    /// What happened to each dictation (kept, edited, …), without its text.
+    var dictationOutcomes: [TypingJournalDictationOutcome] = []
+
+    var tapCount: Int { keys.values.reduce(0) { $0 + $1.count } }
+
+    var isEmpty: Bool {
+        tapCount == 0 && corrections.isEmpty && dictationFixes.isEmpty && dictationOutcomes.isEmpty
+    }
+}
+
+extension TypingJournalSnapshot {
+    private enum CodingKeys: String, CodingKey {
+        case keys, corrections, dictationFixes, dictationOutcomes
+    }
+
+    /// Journals written before dictation learning have only keys and corrections.
+    nonisolated init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        keys = try container.decodeIfPresent([String: TypingJournalKeyStats].self, forKey: .keys) ?? [:]
+        corrections = try container.decodeIfPresent([TypingJournalCorrection].self, forKey: .corrections) ?? []
+        dictationFixes = try container.decodeIfPresent([TypingJournalDictationFix].self, forKey: .dictationFixes) ?? []
+        dictationOutcomes = try container.decodeIfPresent([TypingJournalDictationOutcome].self, forKey: .dictationOutcomes) ?? []
+    }
+}
+
 /// A word-level dictation change with how often you made it. Holds at most three words a
 /// side and a word of context on each, never the dictation itself.
 nonisolated struct TypingJournalDictationFix: Codable, Equatable, Sendable {
@@ -161,30 +226,42 @@ nonisolated struct TypingLearning: Equatable, Sendable {
     /// Lowercased typo → the word you fixed it to, at least twice and only that way.
     var typos: [String: String] = [:]
     /// Lowercased words you kept as typed at least twice (undoing autocorrect with
-    /// backspace, or tapping what you typed); autocorrect never rewrites them again.
+    /// backspace, or tapping what you typed), in any keyboard session: autocorrect never
+    /// rewrites them again, and tap and swipe typing read them as your own words. One you
+    /// then fix into another word twice since you last kept it is forgotten.
     var rejected: Set<String> = []
 
     static func derive(from corrections: [TypingJournalCorrection]) -> TypingLearning {
         var rejections: [String: Int] = [:]
-        for correction in corrections where correction.kind == .undone || correction.kind == .keptTyped {
-            rejections[correction.final.lowercased(), default: 0] += 1
+        // Where in `corrections` each word was last kept.
+        var lastKept: [String: Int] = [:]
+        for (index, correction) in corrections.enumerated() where correction.kind == .undone || correction.kind == .keptTyped {
+            let word = correction.final.lowercased()
+            rejections[word, default: 0] += 1
+            lastKept[word] = index
         }
-        let rejected = Set(rejections.filter { $0.value >= minimumCount }.keys)
 
         // typo → lowercased word → (spelling, count)
         var fixes: [String: [String: (spelling: String, count: Int)]] = [:]
-        for correction in corrections where (correction.kind == .retyped || correction.kind == .picked) && correction.teaches {
+        // Times you fixed a kept word into another one since you last kept it.
+        var fixedSinceKept: [String: Int] = [:]
+        for (index, correction) in corrections.enumerated()
+            where (correction.kind == .retyped || correction.kind == .picked) && correction.teaches {
             let typo = correction.typed.lowercased()
             let word = correction.final.lowercased()
             guard typo.count >= 2, isWord(typo), isWord(word), typo != word,
                   !word.hasPrefix(typo) // a completion, not a fix
             else { continue }
+            if let kept = lastKept[typo], index > kept { fixedSinceKept[typo, default: 0] += 1 }
             var entry = fixes[typo, default: [:]][word] ?? (spelling: correction.final, count: 0)
             entry.count += 1
             // Prefer the spelling without a sentence-start capital.
             if correction.final == word { entry.spelling = word }
             fixes[typo, default: [:]][word] = entry
         }
+        let rejected = Set(rejections.keys.filter {
+            rejections[$0, default: 0] >= minimumCount && fixedSinceKept[$0, default: 0] < minimumCount
+        })
 
         var typos: [String: String] = [:]
         for (typo, words) in fixes where words.count == 1 && !rejected.contains(typo) {

@@ -65,71 +65,8 @@ struct TypingJournalSettings {
     }
 }
 
-nonisolated struct TypingJournalKeyStats: Codable, Equatable, Sendable {
-    var count = 0
-    /// Sums of the tap's offset from the keycap centre, in keycap widths and heights.
-    var dx = 0.0
-    var dy = 0.0
-
+nonisolated extension TypingJournalKeyStats {
     var meanOffset: CGVector { count == 0 ? .zero : CGVector(dx: dx / Double(count), dy: dy / Double(count)) }
-}
-
-nonisolated struct TypingJournalCorrection: Codable, Equatable, Sendable {
-    enum Kind: String, Codable, Sendable {
-        /// You erased a word and typed another.
-        case retyped
-        /// Autocorrect replaced it on space.
-        case autocorrected
-        /// You undid autocorrect with one backspace.
-        case undone
-        /// You tapped a suggestion.
-        case picked
-        /// You tapped what you typed instead of the autocorrection space would apply.
-        case keptTyped
-    }
-
-    var kind: Kind
-    var typed: String
-    var final: String
-    var at: TimeInterval
-    /// The keyboard language it was typed in (`KeyboardLanguage.rawValue`); nil for a
-    /// journal written before corrections carried one. It marks the language either way
-    /// (`Learn each language separately`).
-    var language: String? = nil
-}
-
-nonisolated struct TypingJournalSnapshot: Codable, Equatable, Sendable {
-    static let correctionLimit = 2000
-    static let dictationFixLimit = 1000
-    static let dictationOutcomeLimit = 500
-
-    var keys: [String: TypingJournalKeyStats] = [:]
-    var corrections: [TypingJournalCorrection] = []
-    /// Word-level (heard → meant) pairs from dictations, with counts.
-    var dictationFixes: [TypingJournalDictationFix] = []
-    /// What happened to each dictation (kept, edited, …), without its text.
-    var dictationOutcomes: [TypingJournalDictationOutcome] = []
-
-    var tapCount: Int { keys.values.reduce(0) { $0 + $1.count } }
-
-    var isEmpty: Bool {
-        tapCount == 0 && corrections.isEmpty && dictationFixes.isEmpty && dictationOutcomes.isEmpty
-    }
-}
-
-extension TypingJournalSnapshot {
-    private enum CodingKeys: String, CodingKey {
-        case keys, corrections, dictationFixes, dictationOutcomes
-    }
-
-    /// Journals written before dictation learning have only keys and corrections.
-    nonisolated init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        keys = try container.decodeIfPresent([String: TypingJournalKeyStats].self, forKey: .keys) ?? [:]
-        corrections = try container.decodeIfPresent([TypingJournalCorrection].self, forKey: .corrections) ?? []
-        dictationFixes = try container.decodeIfPresent([TypingJournalDictationFix].self, forKey: .dictationFixes) ?? []
-        dictationOutcomes = try container.decodeIfPresent([TypingJournalDictationOutcome].self, forKey: .dictationOutcomes) ?? []
-    }
 }
 
 @MainActor
