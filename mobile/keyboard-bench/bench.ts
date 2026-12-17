@@ -6,8 +6,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { by, meanCost, out } from './build';
-import { curated, dakshinaSentences, here, oasstTurns, stockModel, tokenize, type Sentence } from './data';
+import { artifacts, by, meanCost, out, sha256File } from './build';
+import { curated, dakshinaSentences, here, oasstTurns, splitFingerprint, stockModel, tokenize, type Sentence } from './data';
 import { lmCost, read, wordIndex, type Model } from './hxtm';
 import { fit, mulberry32, score, type Instance } from './rerank';
 
@@ -21,7 +21,8 @@ type ModelName = keyof typeof models;
  * Mode, noise, and what says a typed literal is a word. `model`: only the model's own words, as if
  * the system dictionary knew nothing else, so a model that adds a word also stops it being
  * corrected. `shared`: every model reads the same dictionary (every word any model has), which
- * isolates the language model; on a phone UITextChecker sits between the two.
+ * fixes which literals count as words; the models still score and offer different words.
+ * Neither is UITextChecker.
  */
 const runs = [['tap', 'typical', 'model'], ['tap', 'typical', 'shared'], ['tap', 'sloppy', 'model'], ['swipe', 'typical', 'model']] as const;
 /** Evaluated sets, what their text is, and where it comes from. Touches are always synthetic. */
@@ -39,6 +40,11 @@ const sample = (xs: Sentence[], n: number) => [...xs].sort((a, b) => (order(a) <
 async function sentences() {
   const oasst = await oasstTurns();
   const dakshina = await dakshinaSentences();
+  // Models built from another split would be scored on sentences they trained on.
+  const built = JSON.parse(readFileSync(join(out, 'build.json'), 'utf8'));
+  const stale = built.splits?.oasst !== splitFingerprint(oasst) || built.splits?.dakshina !== splitFingerprint(dakshina)
+    || artifacts.some((a) => built.artifacts?.[a] !== sha256File(join(out, a)));
+  if (stale) throw new Error('the built models are not from these splits or were changed: run build.ts again');
   return {
     english: sample(by(oasst, 'test'), 500),
     'hinglish-dakshina': sample(by(dakshina, 'test'), 500),
@@ -104,10 +110,11 @@ function contexts(tsvText: string) {
 
 /** Features of one candidate for the rerankers (see rerank.ts). */
 type Features = { lm: number; delta: number; hasTri: number; unigram: number };
-function lmFeatures(m: Model, index: Map<string, number>, tri: Map<string, number>, mu: number, text: string, prev?: string, prev2?: string): Features {
+/** `unknown`: the LM cost the decoder gave a word the model lacks (a valid literal's is 15). */
+function lmFeatures(m: Model, index: Map<string, number>, tri: Map<string, number>, mu: number, text: string, prev?: string, prev2?: string, unknown = 22): Features {
   if (text.includes(' ')) return { lm: 22, delta: 0, hasTri: 0, unigram: 22 };
-  const lm = lmCost(m, index, text, prev) ?? 22;
-  const unigram = lmCost(m, index, text) ?? 22;
+  const lm = lmCost(m, index, text, prev) ?? unknown;
+  const unigram = lmCost(m, index, text) ?? unknown;
   const p3 = prev && prev2 ? tri.get(`${prev2} ${prev} ${text}`) : undefined;
   if (p3 === undefined) return { lm, delta: 0, hasTri: 0, unigram };
   return { lm, delta: -Math.log(mu * p3 + (1 - mu) * Math.exp(-lm)) - lm, hasTri: 1, unigram };
@@ -275,7 +282,7 @@ async function main() {
           target: raw.findIndex(([x]) => x === r.target),
           valid: mode === 'tap' ? Boolean((r as Tap).valid) : false,
           candidates: raw.map(([x, c, literal], rank) => {
-            const f = lmFeatures(m, index, tri, mu, x, prev, prev2);
+            const f = lmFeatures(m, index, tri, mu, x, prev, prev2, literal && (r as Tap).valid ? 15 : 22);
             return { text: x, cost: c, literal, trigramCost: c + lmWeight * f.delta, features: [(c - min) / 10, literal ? 1 : 0, literal && (r as Tap).valid ? 1 : 0, f.lm / 10, f.delta, f.hasTri, f.unigram / 10, x.length / 10, x.includes(' ') ? 1 : 0, rank / 4] };
           }),
         };

@@ -77,20 +77,28 @@ export const split = (id: string): Split => {
 
 export type Sentence = { id: string; split: Split; text: string };
 
+/** A hash of which sentence is in which split, so the bench refuses models built from another. */
+export const splitFingerprint = (sentences: Sentence[]) =>
+  createHash('sha256').update(sentences.map((s) => `${s.id}\t${s.split}`).sort().join('\n')).digest('hex');
+
 /**
- * `sentences` without a train or dev sentence that repeats a test sentence's words or shares a
- * clause of six words or more with one, nor a train sentence that does so with a dev sentence.
+ * `sentences` without a train or dev sentence that repeats a held-out message's words or shares
+ * any run of six words with held-out text, so no held-out clause of six words or more sits in
+ * training, even inside a longer clause; train is checked against dev the same way.
  * OpenAssistant users paste one prompt ("i want you to act as a linux terminal") into several
- * conversations, and Dakshina repeats Wikipedia sentences across its files; the bench replays
- * clauses, so clauses are what must not leak.
+ * conversations, and Dakshina repeats Wikipedia sentences across its files.
  */
 function withoutLeaks(sentences: Sentence[]) {
-  // Every long clause, and the whole message's words (a short message repeated word for word).
-  const clauses = (s: Sentence) => [tokenize(s.text).flat().join(' '), ...tokenize(s.text).filter((c) => c.length >= 6).map((c) => c.join(' '))];
-  const held = (split: Split) => new Set(sentences.filter((s) => s.split === split).flatMap(clauses));
+  const runs = (s: Sentence) => {
+    const clauses = tokenize(s.text);
+    const out = [clauses.flat().join(' ')];
+    for (const c of clauses) for (let i = 0; i + 6 <= c.length; i++) out.push(c.slice(i, i + 6).join(' '));
+    return out;
+  };
+  const held = (split: Split) => new Set(sentences.filter((s) => s.split === split).flatMap(runs));
   const test = held('test'), dev = held('dev');
   return sentences.filter((s) => s.split === 'test'
-    || !clauses(s).some((c) => test.has(c) || (s.split === 'train' && dev.has(c))));
+    || !runs(s).some((r) => test.has(r) || (s.split === 'train' && dev.has(r))));
 }
 
 /** English user turns: reviewed, not deleted, no code blocks or links, split by conversation. */

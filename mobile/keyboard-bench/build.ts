@@ -6,7 +6,8 @@
 //     bun mobile/keyboard-bench/build.ts
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cache, dakshinaSentences, dakshinaVariants, oasstTurns, sources, stockModel, tokenize, verifyStockProvenance, type Sentence } from './data';
+import { createHash } from 'node:crypto';
+import { cache, dakshinaSentences, dakshinaVariants, oasstTurns, sources, splitFingerprint, stockModel, tokenize, verifyStockProvenance, type Sentence } from './data';
 import { backoffNats, build, lmCost, maxBytes, read, size, wordIndex, write, type Model } from './hxtm';
 
 export const out = join(cache, 'out');
@@ -114,6 +115,10 @@ function trigram(c: Counts, min: number) {
 
 export const by = (xs: Sentence[], split: Sentence['split']) => xs.filter((x) => x.split === split);
 
+/** The built artifacts, which build.json fingerprints and the bench checks before scoring. */
+export const artifacts = ['conversational.typingmodel', 'conversational-hinglish.typingmodel', 'trigram.tsv'];
+export const sha256File = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+
 async function main() {
   await verifyStockProvenance();
   mkdirSync(out, { recursive: true });
@@ -174,6 +179,9 @@ async function main() {
     'conversational-hinglish.typingmodel': [stockLineage, oasstSource, dakshinaSource],
     'trigram.tsv': [oasstSource, `${sources.dakshina.url} hi dev-file train split (${sources.dakshina.licence})`],
   };
+  // What the bench checks: the split these were built from, and the files themselves.
+  report.splits = { oasst: splitFingerprint(oasst), dakshina: splitFingerprint(dakshina) };
+  report.artifacts = Object.fromEntries(artifacts.map((a) => [a, sha256File(join(out, a))]));
   writeFileSync(join(out, 'build.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 }
