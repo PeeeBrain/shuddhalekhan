@@ -5,9 +5,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const cache = process.env.KEYBOARD_BENCH_CACHE ?? join(homedir(), '.cache', 'shuddhalekhan-keyboard-bench');
-export const here = dirname(new URL(import.meta.url).pathname);
+export const here = dirname(fileURLToPath(import.meta.url));
 export const stockModel = join(here, '..', 'targets', 'transcript-keyboard', 'Typing', 'Resources', 'en.typingmodel');
 
 type Source = { url: string; sha256: string; licence: string; note: string };
@@ -77,9 +78,14 @@ export const split = (id: string): Split => {
 
 export type Sentence = { id: string; split: Split; text: string };
 
-/** A hash of which sentence is in which split, so the bench refuses models built from another. */
+/** A hash of each sentence's split and the words it gives, so the bench refuses models built
+ * from another split or another tokenisation. */
 export const splitFingerprint = (sentences: Sentence[]) =>
-  createHash('sha256').update(sentences.map((s) => `${s.id}\t${s.split}`).sort().join('\n')).digest('hex');
+  createHash('sha256').update(sentences.map((s) => `${s.id}\t${s.split}\t${JSON.stringify(tokenize(s.text))}`).sort().join('\n')).digest('hex');
+
+/** A hash of the romanization variants as `dakshinaVariants` reads them. */
+export const variantsFingerprint = (variants: Map<string, number>) =>
+  createHash('sha256').update([...variants].map(([w, c]) => `${w}\t${c}`).sort().join('\n')).digest('hex');
 
 /**
  * `sentences` without a train or dev sentence that repeats a held-out message's words or shares

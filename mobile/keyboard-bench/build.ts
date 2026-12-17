@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { cache, dakshinaSentences, dakshinaVariants, oasstTurns, sources, splitFingerprint, stockModel, tokenize, verifyStockProvenance, type Sentence } from './data';
+import { cache, dakshinaSentences, dakshinaVariants, oasstTurns, sources, splitFingerprint, stockModel, tokenize, variantsFingerprint, verifyStockProvenance, type Sentence } from './data';
 import { backoffNats, build, lmCost, maxBytes, read, size, wordIndex, write, type Model } from './hxtm';
 
 export const out = join(cache, 'out');
@@ -180,7 +180,7 @@ async function main() {
     'trigram.tsv': [oasstSource, `${sources.dakshina.url} hi dev-file train split (${sources.dakshina.licence})`],
   };
   // What the bench checks: the split these were built from, and the files themselves.
-  report.splits = { oasst: splitFingerprint(oasst), dakshina: splitFingerprint(dakshina) };
+  report.splits = { oasst: splitFingerprint(oasst), dakshina: splitFingerprint(dakshina), variants: variantsFingerprint(variants) };
   report.artifacts = Object.fromEntries(artifacts.map((a) => [a, sha256File(join(out, a))]));
   report.stock = sha256File(stockModel);
   writeFileSync(join(out, 'build.json'), JSON.stringify(report, null, 2));

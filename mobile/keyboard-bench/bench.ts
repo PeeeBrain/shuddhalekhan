@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifacts, by, meanCost, out, sha256File } from './build';
-import { curated, dakshinaSentences, here, oasstTurns, splitFingerprint, stockModel, tokenize, verifyStockProvenance, type Sentence } from './data';
+import { curated, dakshinaSentences, dakshinaVariants, here, oasstTurns, splitFingerprint, stockModel, tokenize, variantsFingerprint, verifyStockProvenance, type Sentence } from './data';
 import { lmCost, read, wordIndex, type Model } from './hxtm';
 import { fit, mulberry32, score, type Instance } from './rerank';
 
@@ -42,9 +42,11 @@ async function sentences() {
   const dakshina = await dakshinaSentences();
   // The baseline is Hex's model, and the one the experiments were built on.
   await verifyStockProvenance();
-  // Models built from another split would be scored on sentences they trained on.
+  // Models built from another split, tokenisation or variant list would be scored on text they
+  // trained on, or aren't the models these inputs make.
   const built = JSON.parse(readFileSync(join(out, 'build.json'), 'utf8'));
   const stale = built.splits?.oasst !== splitFingerprint(oasst) || built.splits?.dakshina !== splitFingerprint(dakshina)
+    || built.splits?.variants !== variantsFingerprint(await dakshinaVariants())
     || artifacts.some((a) => built.artifacts?.[a] !== sha256File(join(out, a))) || built.stock !== sha256File(stockModel);
   if (stale) throw new Error('the built models are not from these splits, this stock model, or were changed: run build.ts again');
   return {

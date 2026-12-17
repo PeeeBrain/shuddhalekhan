@@ -61,9 +61,10 @@ Linux and takes about 15 minutes. `bun test mobile/keyboard-bench` checks the mo
 | `fixtures/` | This repository's licence | Authored eval messages |
 
 `data.ts` pins each download, and each file taken from Dakshina's tar, by SHA-256 and refuses a
-file that differs. `build.json` lists each built artifact's sources and licences, and the bench
-refuses to score unless the bundled model is still Hex's and the one the experiments were built on. A model built
-from Dakshina is ShareAlike: shipping one needs that licence on the model and a `NOTICE.md` entry.
+file that differs. `build.json` lists each built artifact's sources and licences. The bench
+refuses to score unless the bundled model is still Hex's, and the built models and trigram came
+from it and from the same sentences, words and variants it reads. A model built from Dakshina is
+ShareAlike: shipping one needs that licence on the model and a `NOTICE.md` entry.
 
 ## Limits
 
