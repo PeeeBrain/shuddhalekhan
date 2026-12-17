@@ -375,7 +375,8 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
   const keyed = provider === 'openai' || provider === 'sarvam' || provider === 'azure-speech';
   const auth = provider === 'custom-open-ai-compatible' || provider === 'nvidia-speech-nim' ? transcriptionAuth
     : provider === 'whisper-live-kit' ? transcriptionAuth.slice(0, 2) : null;
-  const usesDictionary = provider !== 'whisper-live-kit' && (provider !== 'nvidia-speech-nim' || draft.nimDictionary);
+  const usesDictionary = provider !== 'whisper-live-kit' && (provider !== 'nvidia-speech-nim' || draft.nimDictionary)
+    && (provider !== 'sarvam' || draft.transcriptionModel === 'saaras:v4');
   return (
     <>
       <Section title="Connection" footer={<Text>{preset?.placeholder && provider !== 'azure-speech' ? `Full URL, including the path. ${LAN}` : 'Switching providers clears saved credentials.'}</Text>}>

@@ -72,9 +72,9 @@ export function MCPToolPolicies({ server, allowHTTP, onChange }: {
             <Text modifiers={[tag('disabled')]}>Disabled</Text>
           </Picker>
         </Section>
-      )) : discovery.phase === 'ready' || query.trim() ? (
+      )) : discovery.phase !== 'loading' && (discovery.phase === 'ready' || query.trim()) ? (
         <Section title=""><Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
-          {query.trim() ? 'No matching tools.' : 'This server has no tools.'}
+          {!query.trim() ? 'This server has no tools.' : discovery.phase === 'ready' ? 'No matching tools.' : 'No matching saved tools.'}
         </Text></Section>
       ) : null}
     </Form>

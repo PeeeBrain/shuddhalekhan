@@ -129,7 +129,7 @@ export function VocabularyEditor({ preferences, update }: { preferences: Dictati
 
   return (
     <>
-      <Section title="" footer={<Text>Fixes how names and terms are spelled. Stays on this iPhone.</Text>}>
+      <Section title="" footer={<Text>Fixes spellings on this iPhone after transcription.</Text>}>
         <Toggle label="Use Vocabulary" isOn={preferences.vocabularyEnabled} onIsOnChange={vocabularyEnabled => { void update({ vocabularyEnabled }); }} />
       </Section>
       <Section
@@ -302,7 +302,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
       ) : null}
 
       {preferences ? (
-        <Section title="" footer={<Text>The mic stays open during a session. Only what you dictate is transcribed.</Text>}>
+        <Section title="" footer={<Text>The mic stays open during a session. Only audio between Dictate and ✓ is transcribed.</Text>}>
           <Picker
             label="Session Length"
             selection={preferences.sessionMinutes}
@@ -346,8 +346,8 @@ export function ShortcutsHelp() {
         <Steps steps={[
           'In Shortcuts, tap the Shortcuts tab at the bottom.',
           'Under App Shortcuts, tap Shuddhalekhan.',
-          'Tap Dictate. Speak when the Live Activity says Recording dictation.',
-          'Run the shortcut again, or tap Stop in the Live Activity on the Lock Screen or Dynamic Island.',
+          'Tap Dictate. Speak when it says Recording dictation.',
+          'Run Dictate again, or tap Stop on the Lock Screen or in the expanded Dynamic Island.',
           'Paste the result. If it wasn’t copied, open Shuddhalekhan and tap Copy.',
         ]} />
       </Section>

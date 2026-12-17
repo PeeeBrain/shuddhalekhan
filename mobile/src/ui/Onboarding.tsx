@@ -53,7 +53,7 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
           </Page>
         ) : step === 'microphone' ? (
           <Page
-            symbol="mic.fill"
+            symbol={microphone === 'denied' ? 'mic.slash' : 'mic.fill'}
             title={microphone === 'denied' ? 'Microphone Is Off' : 'Microphone'}
             body={microphone === 'denied'
               ? 'Turn on Microphone for Shuddhalekhan in iOS Settings.'
