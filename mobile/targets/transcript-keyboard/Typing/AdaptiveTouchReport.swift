@@ -61,11 +61,11 @@ extension AdaptiveTouch {
             }
             // The effective number of taps behind a weighted average; too few, and it would be where
             // those taps landed, so it isn't sent.
-            let taps = w > 0 && w2 > 0 ? Int((w * w / w2).rounded()) : 0
-            let landed = taps >= KeyboardSession.TapLearning.minLandTaps
+            let taps = w > 0 && w2 > 0 ? w * w / w2 : 0
+            let landed = taps >= Float(KeyboardSession.TapLearning.minLandTaps)
             keys.landX.append(landed ? hundredths(wx / w, 200) : 0)
             keys.landY.append(landed ? hundredths(wy / w, 200) : 0)
-            keys.landTaps.append(landed ? taps : 0)
+            keys.landTaps.append(landed ? Int(taps.rounded()) : 0)
             var centre: (x: Float, y: Float) = (0, 0)
             // A split layout's second G and V are never moved (`offsets(for:)`).
             if let profile, model.contexts[profile].hasSnapshot, !geometry.duplicated[s] { centre = model.offset(context: profile, slot: s) }

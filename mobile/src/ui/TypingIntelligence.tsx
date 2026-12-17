@@ -55,13 +55,13 @@ const status: Record<TapLearningState['kind'], { title: string; detail: string }
   },
   active: {
     title: 'In use',
-    detail: 'Autocorrect reads your personal key centres. They can change which correction it picks, but it never corrects a word it would leave alone with the standard centres.',
+    detail: 'Autocorrect reads your personal key centres in fields where it corrects. They can change which correction it picks, but it never corrects a word it would leave alone with the standard centres.',
   },
 };
 
 const autocorrectOff = {
   title: 'Learned, Autocorrect is off',
-  detail: 'The keyboard keeps what it learned, and autocorrect reads it again once you turn Autocorrect back on.',
+  detail: 'The keyboard keeps what it learned. Only autocorrect reads it, so nothing does while Autocorrect is off.',
 };
 
 /** The keyboard reports its profile whether or not Autocorrect, which reads it, is on; the app knows which. */

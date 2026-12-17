@@ -894,7 +894,23 @@ final class AutocorrectEngine {
     /// can, the fix in the language of the words before it, else the cheaper slip on these
     /// keys, else the keyboard's own language's. Held-out English benchmark, French beside it:
     /// 7.56% WER before, 5.79% now, against 5.75% alone.
+    /// Personal centres (Adaptive touch) may change which fix wins, never whether a word gets
+    /// one: the same rules on the stock centres must fix it too.
     private func cautiousReplacement(for token: String) -> String? {
+        let fix = cautiousReplacementOnKeys(for: token)
+        guard fix != nil, let personal = decoderKeys, let baseline = decoderBaselineKeys else { return fix }
+        let fixLanguage = lastFixLanguage
+        decoderBaselineKeys = nil
+        decoderKeys = baseline
+        let stock = cautiousReplacementOnKeys(for: token)
+        decoderKeys = personal
+        decoderBaselineKeys = baseline
+        lastFixLanguage = fixLanguage
+        return stock == nil ? nil : fix
+    }
+
+    /// `cautiousReplacement` read with the centres in `decoderKeys`.
+    private func cautiousReplacementOnKeys(for token: String) -> String? {
         if let shortcut = shortcut(for: token) {
             lastFixLanguage = nil
             return shortcut
@@ -1241,12 +1257,6 @@ final class AutocorrectEngine {
             || properNoun(for: token) != nil || partnerWord
         let previous = Self.previousWord(before, token: token)
         var decision = decisionOfferingOwnCapitals(decoder, taps: taps, typed: token, previous: previous, valid: valid, keys: keys)
-        // Personal centres may change which correction wins, never whether a word is corrected:
-        // the stock keys' own decision, search and all, must correct it too.
-        if let baseline = decoderBaselineKeys, decision?.replacement != nil,
-           decisionOfferingOwnCapitals(decoder, taps: taps, typed: token, previous: previous, valid: valid, keys: baseline)?.replacement == nil {
-            decision?.replacement = nil
-        }
         if let baseline = decoderBaselineKeys, let replacement = decision?.replacement {
             func clears(_ reading: String) -> Bool? {
                 decoder.replaces(with: reading, taps: taps, typed: lower, previous: previous, literalIsValid: valid, keys: baseline)
