@@ -121,7 +121,9 @@ final class KeyboardViewController: UIInputViewController {
     pendingId = nil
     keyboard?.engine.commitHangulComposition()
     keyboard?.hideUndo()
-    disconnect()
+    // iOS may end the extension once it hides: keep what Learn Where I Tap learned, and tell Settings.
+    AdaptiveTouch.current?.save()
+    disconnect(reportingTapLearning: true)
     if model.notice != Self.downloadNotice { clearNotice() }
     render()
   }
@@ -169,12 +171,26 @@ final class KeyboardViewController: UIInputViewController {
 
   // MARK: Session
 
-  private func disconnect() {
+  private func disconnect(reportingTapLearning: Bool = false) {
     let previous = channel
+    let previousBridge = bridge
     channel = nil
     bridge = nil
     session = nil
+    // Closes once the report is sent; this keyboard stops listening to it now.
+    if reportingTapLearning, receivedState, let previous, let previousBridge {
+      return previous.send(tapLearningRequest(previousBridge), closeAfter: true)
+    }
     previous?.close()
+  }
+
+  /// Settings › Keyboard › Typing Intelligence: what Learn Where I Tap learned (`AdaptiveTouch.report`).
+  private func tapLearningRequest(_ bridge: KeyboardSession.Bridge) -> KeyboardSession.Request {
+    var report = AdaptiveTouch.report(AdaptiveTouch.current)
+    report.autocorrect = FullKeyboardSettings().autocorrect
+    // A profile is in use only where autocorrect reads it.
+    if keyboard?.engine.autocorrect.readsTapPositions != true { report.active = false }
+    return KeyboardSession.Request(token: bridge.token, command: nil, tapLearning: report)
   }
 
   /// Finds the app's keyboard session and connects. Quiet when there is none: the strip stays the words', and a
@@ -197,7 +213,7 @@ final class KeyboardViewController: UIInputViewController {
     link.onOpen = { [weak self, weak link] in
       guard let self, let link, self.channel === link else { return }
       self.log.notice("SpeechPerf keyboard stage=connected")
-      link.send(KeyboardSession.Request(token: bridge.token, command: nil))
+      link.send(self.tapLearningRequest(bridge))
     }
     link.onMessage = { [weak self, weak link] data in
       guard let self, let link, self.channel === link else { return }
@@ -245,12 +261,27 @@ final class KeyboardViewController: UIInputViewController {
       UserDefaults.standard.set(language, forKey: Self.languageKey)
       UserDefaults.standard.set(session.style?.rawValue, forKey: Self.styleKey)
     }
-    // Kept after the session ends, like the language and style above.
+    // Kept after the session ends, like the language and style above. Whether tap learning is in
+    // use follows it, so the report goes again.
+    var autocorrectChanged = false
     if let autocorrect = state.autocorrect, autocorrect != previous?.autocorrect,
        FullKeyboardSettings().autocorrect != autocorrect {
       FullKeyboardSettings().autocorrect = autocorrect
       keyboard?.syncSettings()
+      autocorrectChanged = true
     }
+    var tapLearningChanged = false
+    if let enabled = state.adaptiveTouch, enabled != AdaptiveTouchSettings().isEnabled {
+      AdaptiveTouchSettings().isEnabled = enabled
+      tapLearningChanged = true
+    }
+    if let resetAt = state.adaptiveTouchResetAt, AdaptiveTouch.reset(at: resetAt) { tapLearningChanged = true }
+    if tapLearningChanged {
+      keyboard?.syncSettings()
+      // The field's session began before this setting arrived; count it.
+      AdaptiveTouch.current?.beginSession()
+    }
+    if tapLearningChanged || autocorrectChanged, let channel, let bridge { channel.send(tapLearningRequest(bridge)) }
     // Levels arrive up to 15 times a second while recording. They only repaint the dots, never the keyboard.
     if let previous, let session, session.phase == .recording, previous.phase == .recording,
        previous.requestId == session.requestId, previous.sessionEndsAt == session.sessionEndsAt,

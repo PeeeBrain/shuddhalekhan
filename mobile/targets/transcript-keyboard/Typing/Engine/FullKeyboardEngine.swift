@@ -1091,12 +1091,21 @@ final class FullKeyboardEngine {
         let fixLanguage = autocorrect.lastFixLanguage
         let word = fix?.replacement ?? token
         var revised: (from: String, to: String)?
-        if let finished = finishedWord, before == finished.before + token, !finished.typed.contains("'"),
-           let to = autocorrect.revision(
-               of: finished.text, before: String(finished.before.dropLast()), next: word,
-               field: field, autocorrectionType: target.autocorrectionType
-           ) {
-            revised = (finished.text, to)
+        if let finished = finishedWord, before == finished.before + token, !finished.typed.contains("'") {
+            func revision(next: String) -> String? {
+                autocorrect.revision(
+                    of: finished.text, before: String(finished.before.dropLast()), next: next,
+                    field: field, autocorrectionType: target.autocorrectionType
+                )
+            }
+            // As for the word itself, personal centres never revise a word the stock ones would leave.
+            if let to = revision(next: word) {
+                let stockRevises = autocorrect.onStockKeys {
+                    let stockWord = autocorrect.replacementOnSpace(beforeInput: before, field: field, autocorrectionType: target.autocorrectionType)?.replacement
+                    return revision(next: stockWord ?? token) != nil
+                } ?? true
+                if stockRevises { revised = (finished.text, to) }
+            }
         }
         guard fix != nil || revised != nil else { return false }
         adaptiveLearning?.finish(token: token, corrected: fix?.replacement, previousRevised: revised != nil, before: before)

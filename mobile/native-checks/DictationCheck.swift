@@ -67,9 +67,10 @@ struct DictationCheck {
     precondition(microphone.owner == nil)
 
     // Preferences saved before the keyboard's Autocorrect switch keep their style instead of
-    // falling back to defaults, and leave autocorrect on.
+    // falling back to defaults, and leave autocorrect on and Learn Where I Tap off.
     let saved = Data(#"{"style":"notes","vocabularyEnabled":true,"vocabulary":["PyTorch"],"sessionMinutes":15,"cleanupEnabled":true}"#.utf8)
     let old = try JSONDecoder().decode(DictationPreferences.self, from: saved).validated()
-    precondition(old.style == .notes && old.sessionMinutes == 15 && (old.autocorrect ?? true))
+    precondition(old.style == .notes && old.sessionMinutes == 15 && (old.autocorrect ?? true) && old.adaptiveTouch == nil
+      && old.adaptiveTouchResetAt == nil)
   }
 }
