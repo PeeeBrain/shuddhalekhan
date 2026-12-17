@@ -34,6 +34,15 @@ struct TypingLearningCheck {
     precondition(learning.rejected == ["teh"] && learning.forgotten.isEmpty)
     precondition(learning.typos.isEmpty)
 
+    // Tapping what you typed keeps it too, and erasing it for another word (a change of mind,
+    // not a slip) never forgets it.
+    let retyped = { (typo: String, word: String) in
+      TypingJournalCorrection(kind: .retyped, typed: typo, final: word, at: 0, language: "en")
+    }
+    let kept = TypingJournalCorrection(kind: .keptTyped, typed: "nah", final: "nahi", at: 0, language: "en")
+    learning = TypingLearning.derive(from: [kept, kept, retyped("nahi", "theek"), retyped("nahi", "theek")])
+    precondition(learning.rejected == ["nahi"] && learning.forgotten.isEmpty)
+
     // Fixes from before you kept it never forget it.
     learning = TypingLearning.derive(from: [fix("nahi", to: "nah"), fix("nahi", to: "nah"), keep("nahi"), keep("nahi")])
     precondition(learning.rejected == ["nahi"])
