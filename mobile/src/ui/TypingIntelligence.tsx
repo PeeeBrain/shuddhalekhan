@@ -10,7 +10,7 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 import { getTapLearning, onTapLearning, type DictationPreferences } from '../dictation-preferences';
 import {
-  currentKeys, describeOffset, keyboardAutocorrect, fullEvidenceTaps, keyDiagram, tapLearningState,
+  currentKeys, keyboardAutocorrect, fullEvidenceTaps, keyDiagram, keyRows, tapLearningState,
   type TapLearningKeys, type TapLearningReport, type TapLearningState,
 } from '../tap-learning';
 import { color } from './kit';
@@ -169,20 +169,20 @@ function WhereTapsLand({ keys }: { keys: TapLearningKeys }) {
   // and landscape rows are wider than a keyboard needs to be.
   const diagram = keyDiagram(keys, Math.min(480, Math.max(200, screen - insets.left - insets.right - 72)));
   const learned = diagram.keys.filter(k => k.taps > 0);
-  const moved = learned.filter(k => keys.centreX[diagram.keys.indexOf(k)] || keys.centreY[diagram.keys.indexOf(k)]).length;
+  const moved = diagram.keys.filter(k => k.moved);
   const dot = Math.max(6, Math.min(10, diagram.keys[0].frame.width / 4));
   const ring = dot + 6;
   return (
     <Section
       title="Where your taps land"
-      footer={<Text>{`Averages, not a record of each tap. A dot is the weighted average of where your recent taps on that key landed; fainter dots rest on fewer taps (full at ${fullEvidenceTaps}). A ring is the personal centre autocorrect reads while learning is in use. It moves toward the dot in small steps, at most 30% of a key from the standard centre, and stays still on keys with little to go on.`}</Text>}
+      footer={<Text>{`Averages, not a record of each tap. A dot is the weighted average of where your recent taps on that key landed; fainter dots rest on fewer taps (full at ${fullEvidenceTaps}). A ring is the personal centre autocorrect reads while learning is in use. It moves toward the dot in small steps, at most 30% of a key from the standard centre, and on a key with few taps of its own it follows the keys around it.`}</Text>}
     >
       <ZStack
         alignment="topLeading"
         modifiers={[
           frame({ width: diagram.width, height: diagram.height, alignment: 'topLeading' }),
           accessibilityElement('ignore'),
-          accessibilityLabel(`Keyboard diagram: averages for ${learned.length} keys, ${moved} with moved centres. Key by key below lists each one.`),
+          accessibilityLabel(`Keyboard diagram: averages for ${learned.length} keys, ${moved.length} with moved centres. Key by key below lists each one.`),
         ]}
       >
         {diagram.keys.map(k => (
@@ -200,7 +200,7 @@ function WhereTapsLand({ keys }: { keys: TapLearningKeys }) {
             {k.letter.toUpperCase()}
           </Text>
         ))}
-        {learned.map(k => (
+        {diagram.keys.filter(k => k.taps > 0 || k.moved).map(k => (
           <Circle
             key={`centre-${k.letter}-${k.frame.x}`}
             modifiers={[foregroundStyle(clear), frame({ width: ring, height: ring }), centreRing,
@@ -242,10 +242,3 @@ function Legend({ shape, label }: { shape: 'dot' | 'ring'; label: string }) {
   );
 }
 
-const keyRows = (keys: TapLearningKeys) => keys.letters.map((letter, i) => ({
-  id: `${letter}-${keys.x[i]}`,
-  title: letter.toUpperCase(),
-  detail: keys.landTaps[i] === 0 ? 'Not enough taps to show yet'
-    : `Taps land ${describeOffset(keys.landX[i], keys.landY[i])} (about ${keys.landTaps[i]} taps). Centre: ${
-      keys.centreX[i] || keys.centreY[i] ? `moved ${describeOffset(keys.centreX[i], keys.centreY[i])}` : 'standard'}.`,
-}));

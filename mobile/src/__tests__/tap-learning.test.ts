@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { DictationPreferences } from '../dictation-preference-schema';
-import { currentKeys, keyboardAutocorrect, tapLearningState, type TapLearningReport } from '../tap-learning';
+import { currentKeys, keyboardAutocorrect, keyDiagram, keyRows, tapLearningState, type TapLearningReport } from '../tap-learning';
 
 const preferences = (patch: Partial<DictationPreferences>): DictationPreferences => ({
   style: 'polished', vocabularyEnabled: false, vocabulary: [], sessionMinutes: 10, cleanupEnabled: false, autocorrect: true,
@@ -58,4 +58,11 @@ test('Autocorrect turned off in the app counts only once the keyboard applied it
   expect(check(offInApp, stored({}))).toEqual({ off: false, pending: true });
   expect(check(offInApp, stored({ autocorrect: false, active: false }))).toEqual({ off: true, pending: false });
   expect(check(preferences({}), stored({ autocorrect: false, active: false }))).toEqual({ off: true, pending: true });
+});
+
+test('a key with too few taps of its own still shows a centre that moved with its row', () => {
+  const keys = { ...stored({}).report.keys!, landX: [0], landY: [0], landTaps: [0], centreX: [0], centreY: [9] };
+  expect(keyDiagram(keys, 300).keys[0]).toMatchObject({ taps: 0, moved: true });
+  expect(keyRows(keys)[0].detail).toContain('Centre: moved 9% low');
+  expect(keyRows({ ...keys, centreY: [0] })[0].detail).toBe('Not enough taps to show yet');
 });

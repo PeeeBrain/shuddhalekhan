@@ -104,11 +104,26 @@ export function keyDiagram(keys: TapLearningKeys, width: number) {
       landing: inside(cx + keys.landX[i] / 100 * w, cy + keys.landY[i] / 100 * h),
       centre: inside(cx + keys.centreX[i] / 100 * w, cy + keys.centreY[i] / 100 * h),
       taps: keys.landTaps[i],
+      moved: keys.centreX[i] !== 0 || keys.centreY[i] !== 0,
       strength: Math.min(1, keys.landTaps[i] / fullEvidenceTaps),
     };
   });
   return { width, height, keys: shapes };
 }
+
+/** The Key by key list: a key with too few taps of its own shows no landing point, but its centre can
+ * still have moved with the keys around it, and autocorrect reads that. */
+export const keyRows = (keys: TapLearningKeys) => keys.letters.map((letter, i) => {
+  const moved = keys.centreX[i] || keys.centreY[i];
+  const centre = moved ? `moved ${describeOffset(keys.centreX[i], keys.centreY[i])}` : 'standard';
+  return {
+    id: `${letter}-${keys.x[i]}`,
+    title: letter.toUpperCase(),
+    detail: keys.landTaps[i] > 0 ? `Taps land ${describeOffset(keys.landX[i], keys.landY[i])} (about ${keys.landTaps[i]} taps). Centre: ${centre}.`
+      : moved ? `Not enough taps of its own to show where they land. Centre: ${centre}, following the keys around it.`
+      : 'Not enough taps to show yet',
+  };
+});
 
 /** "12% right, 20% low" from offsets in hundredths of a keycap. */
 export function describeOffset(x: number, y: number): string {
