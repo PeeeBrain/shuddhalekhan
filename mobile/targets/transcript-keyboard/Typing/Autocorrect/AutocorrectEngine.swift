@@ -224,6 +224,16 @@ final class AutocorrectEngine {
     /// Spatial autocorrect is on): English chooses between words the same letters spell with
     /// and without an apostrophe by the words around them (`contextChoice`). Nil without one.
     var contextModel: TypingDecoderModel?
+    /// Whether autocorrect reads where you tap, and so Adaptive touch's personal centres: on, with
+    /// a typing model for this language or its bilingual partner's. Typing Intelligence says
+    /// "In use" only then.
+    var readsTapPositions: Bool {
+        func reads(_ engine: AutocorrectEngine?) -> Bool {
+            guard let engine, let decoder = engine.decoder else { return false }
+            return decoder.model.language == engine.language.rawValue
+        }
+        return isEnabled && (reads(self) || reads(partner))
+    }
     /// The letter keys for `decoder`, from the current layout.
     var decoderKeys: TypingDecoder.Keys? {
         didSet {
@@ -1231,6 +1241,12 @@ final class AutocorrectEngine {
             || properNoun(for: token) != nil || partnerWord
         let previous = Self.previousWord(before, token: token)
         var decision = decisionOfferingOwnCapitals(decoder, taps: taps, typed: token, previous: previous, valid: valid, keys: keys)
+        // Personal centres may change which correction wins, never whether a word is corrected:
+        // the stock keys' own decision, search and all, must correct it too.
+        if let baseline = decoderBaselineKeys, decision?.replacement != nil,
+           decisionOfferingOwnCapitals(decoder, taps: taps, typed: token, previous: previous, valid: valid, keys: baseline)?.replacement == nil {
+            decision?.replacement = nil
+        }
         if let baseline = decoderBaselineKeys, let replacement = decision?.replacement {
             func clears(_ reading: String) -> Bool? {
                 decoder.replaces(with: reading, taps: taps, typed: lower, previous: previous, literalIsValid: valid, keys: baseline)

@@ -16,7 +16,7 @@ export const tapLearningSchema = z.object({
     ready: z.boolean(),
     active: z.boolean(),
     keys: z.object({
-      letters: z.array(z.string()), rows: ints, x: ints, width: ints, pitch: z.number().int().min(1), height: z.number().int().min(1),
+      letters: z.array(z.string()).min(1), rows: ints, x: ints, width: ints, pitch: z.number().int().min(1), height: z.number().int().min(1),
       landX: ints, landY: ints, landTaps: ints, centreX: ints, centreY: ints,
     }).optional(),
   }),
@@ -38,7 +38,7 @@ export type TapLearningState =
   /** Without Full Access the keyboard keeps what it learns in memory until it closes. */
   | { kind: 'sessionOnly'; taps: number; neededTaps: number; sessions: number; neededSessions: number }
   | { kind: 'learning'; taps: number; neededTaps: number; sessions: number; neededSessions: number }
-  /** Learned enough, but recent taps fit the standard keys better, so autocorrect uses those. */
+  /** Learned enough, but autocorrect reads the standard keys: recent taps fit them better, or it doesn't read taps here. */
   | { kind: 'standingBy' }
   | { kind: 'active' };
 

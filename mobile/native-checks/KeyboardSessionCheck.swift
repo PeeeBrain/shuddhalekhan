@@ -82,6 +82,12 @@ struct KeyboardSessionCheck {
     report.keys?.centreX = [31, 0]
     precondition(!accepted(report), "a centre beyond the bound autocorrect allows")
     report.keys?.centreX = [5, 0]
+    report.keys?.landTaps = [30, 1]
+    precondition(!accepted(report), "where one tap landed")
+    report.keys?.landTaps = [30, 0]
+    report.keys?.landX = [12, 0]
+    report.keys?.landY = [20, 0]
+    precondition(accepted(report), "a key with too few taps to show")
     report.neededTaps = 0
     precondition(!accepted(report), "no threshold to show progress against")
     spoken.language = String(repeating: "x", count: 17)

@@ -186,7 +186,10 @@ final class KeyboardViewController: UIInputViewController {
 
   /// Settings › Keyboard › Typing Intelligence: what Learn Where I Tap learned (`AdaptiveTouch.report`).
   private func tapLearningRequest(_ bridge: KeyboardSession.Bridge) -> KeyboardSession.Request {
-    KeyboardSession.Request(token: bridge.token, command: nil, tapLearning: AdaptiveTouch.report(AdaptiveTouch.current))
+    var report = AdaptiveTouch.report(AdaptiveTouch.current)
+    // A profile is in use only where autocorrect reads it.
+    if keyboard?.engine.autocorrect.readsTapPositions != true { report.active = false }
+    return KeyboardSession.Request(token: bridge.token, command: nil, tapLearning: report)
   }
 
   /// Finds the app's keyboard session and connects. Quiet when there is none: the strip stays the words', and a

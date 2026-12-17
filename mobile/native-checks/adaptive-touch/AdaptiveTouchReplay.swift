@@ -80,10 +80,15 @@ struct Tally {
     var words = 0, mistyped = 0, recovered = 0, offered = 0, wrongFix = 0, clean = 0, falseFix = 0, errors = 0
     /// Words this reading got right and the stock one wrong, and the reverse.
     var fixed = 0, broken = 0
+    /// Words this reading corrected that the stock one left alone, right or wrong.
+    var unbacked = 0
 
-    mutating func add(intended: String, typed: String, decision: TypingDecoder.Decision?, stockRight: Bool? = nil) {
+    /// `stockFix`: what the stock reading put in, nil for none; leave it out for the stock reading itself.
+    mutating func add(intended: String, typed: String, decision: TypingDecoder.Decision?, stockFix: String?? = .none) {
         words += 1
         let fix = decision?.replacement
+        let stockRight = stockFix.map { ($0 ?? typed) == intended }
+        if case .some(nil) = stockFix, fix != nil { unbacked += 1 }
         let right = (fix ?? typed) == intended
         if !right { errors += 1 }
         if let stockRight {
@@ -104,7 +109,8 @@ struct Tally {
         Tally(
             words: a.words + b.words, mistyped: a.mistyped + b.mistyped, recovered: a.recovered + b.recovered,
             offered: a.offered + b.offered, wrongFix: a.wrongFix + b.wrongFix, clean: a.clean + b.clean,
-            falseFix: a.falseFix + b.falseFix, errors: a.errors + b.errors, fixed: a.fixed + b.fixed, broken: a.broken + b.broken
+            falseFix: a.falseFix + b.falseFix, errors: a.errors + b.errors, fixed: a.fixed + b.fixed, broken: a.broken + b.broken,
+            unbacked: a.unbacked + b.unbacked
         )
     }
 
@@ -114,6 +120,7 @@ struct Tally {
             + " | mistaps recovered \(pct(recovered, mistyped)), offered \(pct(offered, mistyped)), wrongly fixed \(pct(wrongFix, mistyped))"
             + " | false corrections \(falseFix)/\(clean)"
         if fixed + broken > 0 { out += " | vs stock: \(fixed) fixed, \(broken) broken" }
+        if unbacked > 0 { out += " | \(unbacked) corrected where stock left the word" }
         return out
     }
 }
@@ -129,13 +136,17 @@ struct Replay {
 
     /// Spatial autocorrect as `AutocorrectEngine.decoderDecision` reads taps (with `literalIsValid`
     /// left to the model): the personal centres decide, and a replacement stands only when the stock
-    /// centres also clear it by the margin. `guarded: false` drops that check, to show what it costs.
+    /// centres correct the word too and clear that replacement by the margin. `guarded: false` drops
+    /// both checks, to show what they cost.
     func decide(taps: [CGPoint], typed: String, previous: String?, personal: TypingDecoder.Keys?, guarded: Bool = true) -> TypingDecoder.Decision? {
-        guard let personal, personal != stock else {
-            return decoder.decide(taps: taps, typed: typed, previous: previous, literalIsValid: false, keys: stock)
-        }
+        let stockDecision = decoder.decide(taps: taps, typed: typed, previous: previous, literalIsValid: false, keys: stock)
+        guard let personal, personal != stock else { return stockDecision }
         var decision = decoder.decide(taps: taps, typed: typed, previous: previous, literalIsValid: false, keys: personal)
         guard guarded, let replacement = decision?.replacement else { return decision }
+        if stockDecision?.replacement == nil {
+            decision?.replacement = nil
+            return decision
+        }
         func clears(_ reading: String) -> Bool? {
             decoder.replaces(with: reading, taps: taps, typed: typed, previous: previous, literalIsValid: false, keys: stock)
         }
@@ -146,7 +157,7 @@ struct Replay {
             let readings = decision?.readings ?? []
             decision?.replacement = readings.lazy.map(\.text).first { $0 != replacement && clears($0) == true }
         case nil:
-            decision?.replacement = decoder.decide(taps: taps, typed: typed, previous: previous, literalIsValid: false, keys: stock)?.replacement
+            decision?.replacement = stockDecision?.replacement
         }
         return decision
     }
@@ -185,12 +196,11 @@ struct Replay {
             let personal = offsets.isEmpty ? nil : TypingDecoder.Keys(layout: layout, offsets: offsets)
             let s = decide(taps: taps, typed: typed, previous: previous, personal: nil)
             let a = decide(taps: taps, typed: typed, previous: previous, personal: personal)
-            let stockRight = (s?.replacement ?? typed) == intended
             stock.add(intended: intended, typed: typed, decision: s)
-            adaptive.add(intended: intended, typed: typed, decision: a, stockRight: stockRight)
+            adaptive.add(intended: intended, typed: typed, decision: a, stockFix: .some(s?.replacement))
             unguarded.add(
                 intended: intended, typed: typed,
-                decision: decide(taps: taps, typed: typed, previous: previous, personal: personal, guarded: false), stockRight: stockRight
+                decision: decide(taps: taps, typed: typed, previous: previous, personal: personal, guarded: false), stockFix: .some(s?.replacement)
             )
 
             for (i, c) in typed.enumerated() { touch.typed(String(c), down: taps[i], slid: false) }
@@ -277,6 +287,7 @@ struct AdaptiveTouchReplay {
             print(adaptive.line("adaptive"))
             print(unguarded.line("unguarded"))
             if adaptive.falseFix > stock.falseFix { failures.append("\(name): more false corrections than stock") }
+            if adaptive.unbacked > 0 { failures.append("\(name): corrected \(adaptive.unbacked) words stock left alone") }
             if offCentre, adaptive.fixed <= adaptive.broken { failures.append("\(name): no better than stock") }
         }
 

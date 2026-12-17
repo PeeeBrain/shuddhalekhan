@@ -59,7 +59,8 @@ enum KeyboardSession {
       /// Row pitch and key height.
       var pitch: Int
       var height: Int
-      /// The average point recent labelled taps landed, and how many taps it weighs (effective count).
+      /// The average point recent labelled taps landed, and how many taps it weighs (effective count):
+      /// all 0 until a key has `minLandTaps`, so no report shows where one tap or a few landed.
       var landX: [Int]
       var landY: [Int]
       var landTaps: [Int]
@@ -69,6 +70,7 @@ enum KeyboardSession {
     }
 
     static let maxKeys = 40
+    static let minLandTaps = 5
 
     var isValid: Bool {
       guard resetAt.isFinite, resetAt >= 0, [taps, sessions].allSatisfy({ (0...10_000_000).contains($0) }),
@@ -82,6 +84,7 @@ enum KeyboardSession {
         && within(keys.rows, 0...5) && within(keys.x, 0...1_000) && within(keys.width, 1...1_000)
         && (1...1_000).contains(keys.pitch) && (1...keys.pitch).contains(keys.height)
         && within(keys.landX, -200...200) && within(keys.landY, -200...200) && within(keys.landTaps, 0...10_000_000)
+        && keys.landTaps.indices.allSatisfy({ keys.landTaps[$0] >= Self.minLandTaps || (keys.landTaps[$0] == 0 && keys.landX[$0] == 0 && keys.landY[$0] == 0) })
         && within(keys.centreX, -30...30) && within(keys.centreY, -30...30)
     }
   }

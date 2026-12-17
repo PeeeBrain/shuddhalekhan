@@ -485,6 +485,9 @@ enum TapLearningReports {
     excluded.isExcludedFromBackup = true
     try? folder.setResourceValues(excluded)
     try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    // An atomic write puts a new file in place each time: exclude that one too.
+    var file = url
+    try? file.setResourceValues(excluded)
   }
 
   static func clear() {

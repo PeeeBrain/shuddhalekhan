@@ -51,7 +51,7 @@ const status: Record<TapLearningState['kind'], { title: string; detail: string }
   learning: { title: 'Learning', detail: 'Autocorrect keeps using the standard key centres until there is enough to go on.' },
   standingBy: {
     title: 'Learned, standing by',
-    detail: 'Your recent taps fit the standard key centres better, so autocorrect uses those. It switches back when your taps match what it learned.',
+    detail: 'Autocorrect uses the standard key centres for now: your recent taps fit them better, or the keyboard’s language doesn’t correct by where you tap. It switches to yours when they fit again.',
   },
   active: {
     title: 'In use',
@@ -59,17 +59,28 @@ const status: Record<TapLearningState['kind'], { title: string; detail: string }
   },
 };
 
-function footer(state: TapLearningState, autocorrectOff: boolean) {
+const autocorrectOff = {
+  title: 'Learned, Autocorrect is off',
+  detail: 'The keyboard keeps what it learned, and autocorrect reads it again once you turn Autocorrect back on.',
+};
+
+/** The keyboard reports its profile whether or not Autocorrect, which reads it, is on; the app knows which. */
+function statusOf(state: Exclude<TapLearningState, { kind: 'off' }>, autocorrectIsOff: boolean) {
+  return autocorrectIsOff && (state.kind === 'active' || state.kind === 'standingBy') ? autocorrectOff : status[state.kind];
+}
+
+function footer(state: TapLearningState, autocorrectIsOff: boolean) {
   if (state.kind === 'off') {
     // Whether the keyboard still learns is unknown here: the app dropped its report on reset.
     if (state.resetPending) {
       return 'The keyboard forgets where you tap the next time it connects to a keyboard session, which needs Allow Full Access, and turns learning off if it hasn’t yet. Until then, it keeps what it learned.';
     }
-    if (state.pending) return 'Turns off the next time the keyboard connects to a keyboard session. What it learned stays on the keyboard, unused, until you reset it.';
+    if (state.pending) return 'Turns off the next time the keyboard connects to a keyboard session. Once off, what it learned stays on the keyboard, unused, until you reset it.';
+    return status.off.detail;
   }
-  // The keyboard reports its profile whether or not Autocorrect, which reads it, is on.
-  if (autocorrectOff && state.kind !== 'off') return `Autocorrect is off, so the keyboard doesn’t use what it learns. ${status[state.kind].detail}`;
-  return status[state.kind].detail;
+  if (!autocorrectIsOff || state.kind === 'active' || state.kind === 'standingBy') return statusOf(state, autocorrectIsOff).detail;
+  if (state.kind === 'learning') return 'Autocorrect is off, so nothing reads what the keyboard learns until you turn it back on.';
+  return `Autocorrect is off, so nothing reads what the keyboard learns until you turn it back on. ${status[state.kind].detail}`;
 }
 
 export function TypingIntelligence({ preferences, update }: { preferences: DictationPreferences; update: Update }) {
@@ -92,7 +103,7 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
         footer={<Text>{footer(state, preferences.autocorrect === false)}</Text>}
       >
         <Toggle label="Learn Where I Tap" isOn={preferences.adaptiveTouch ?? false} onIsOnChange={adaptiveTouch => { void update({ adaptiveTouch }); }} />
-        {state.kind !== 'off' ? <LabeledContent label="Status"><Text>{status[state.kind].title}</Text></LabeledContent> : null}
+        {state.kind !== 'off' ? <LabeledContent label="Status"><Text>{statusOf(state, preferences.autocorrect === false).title}</Text></LabeledContent> : null}
         {state.kind === 'learning' || state.kind === 'sessionOnly' ? <Progress {...state} /> : null}
         {stored && state.kind !== 'off' ? (
           <LabeledContent label="Last report">
@@ -102,8 +113,8 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
       </Section>
 
       {keys ? <WhereTapsLand keys={keys} /> : state.kind === 'learning' || state.kind === 'sessionOnly' ? (
-        <Section title="Where your taps land" footer={<Text>Shows here once the keyboard has learned from taps on its letter keys and reported them.</Text>}>
-          <Text modifiers={[foregroundStyle(color.muted)]}>No taps learned yet.</Text>
+        <Section title="Where your taps land" footer={<Text>Shows here once a letter key has a few learned taps to average and the keyboard has reported them.</Text>}>
+          <Text modifiers={[foregroundStyle(color.muted)]}>Not enough taps on any key yet.</Text>
         </Section>
       ) : null}
 
@@ -222,7 +233,7 @@ function Legend({ shape, label }: { shape: 'dot' | 'ring'; label: string }) {
 const keyRows = (keys: TapLearningKeys) => keys.letters.map((letter, i) => ({
   id: `${letter}-${keys.x[i]}`,
   title: letter.toUpperCase(),
-  detail: keys.landTaps[i] === 0 ? 'No taps learned yet'
+  detail: keys.landTaps[i] === 0 ? 'Not enough taps to show yet'
     : `Taps land ${describeOffset(keys.landX[i], keys.landY[i])} (about ${keys.landTaps[i]} ${keys.landTaps[i] === 1 ? 'tap' : 'taps'}). Centre: ${
       keys.centreX[i] || keys.centreY[i] ? `moved ${describeOffset(keys.centreX[i], keys.centreY[i])}` : 'standard'}.`,
 }));
