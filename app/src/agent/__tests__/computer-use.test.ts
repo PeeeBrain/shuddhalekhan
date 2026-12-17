@@ -10,9 +10,9 @@ const fixture = join(import.meta.dir, 'fixtures', 'computer-use-server.ts');
 const context = { messages: [], toolCallId: 'test', context: {} };
 const linux = process.platform === 'linux' && process.env.CUA_PROCESS_TESTS === '1';
 
-function withAdapter(executable: string) {
+function withAdapter(executable: string, toolPolicies: ComputerUseConfig['toolPolicies'] = {}) {
   const abort = new AbortController();
-  const config: ComputerUseConfig = { enabled: true, toolPolicies: {} };
+  const config: ComputerUseConfig = { enabled: true, toolPolicies };
   const run = createComputerUseRun({
     executable, signal: abort.signal, getConfig: () => config,
     onToolStarted: () => undefined, onToolFinished: () => undefined,
@@ -136,6 +136,19 @@ it.skipIf(!linux)('fails closed when the MCP catalog is missing even a curated t
   try {
     expect(await run.call('desktop_list_windows')).toMatch(/^CATALOG_MISMATCH:/);
     expect(existsSync(path + '.calls')).toBe(false);
+  } finally {
+    await run.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(!linux)('returns clipboard text to the approved tool instead of the driver status message', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'native-mcp-fixture-'));
+  const path = join(dir, 'server');
+  writeFileSync(path, `#!${process.execPath}\nimport ${JSON.stringify(fixture)};\n`, { mode: 0o700 });
+  const run = withAdapter(path, { desktop_clipboard_get: 'alwaysAsk' });
+  try {
+    expect(await run.call('desktop_clipboard_get')).toBe('Copied text');
   } finally {
     await run.close();
     rmSync(dir, { recursive: true, force: true });

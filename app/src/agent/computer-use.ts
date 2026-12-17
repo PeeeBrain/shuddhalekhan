@@ -214,6 +214,11 @@ export function createComputerUseRun(options: {
       resultBytes = Buffer.byteLength(text);
       if (decoded.data.structuredContent != null) resultBytes += Buffer.byteLength(JSON.stringify(decoded.data.structuredContent));
       if (decoded.data.isError) return cut(fail('CUA_ERROR', text));
+      if (name === 'desktop_clipboard_get') {
+        const clipboard = z.object({ text: z.string().nullable() }).safeParse(decoded.data.structuredContent);
+        if (!clipboard.success) return fail('INVALID_RESULT', 'Computer Use returned an invalid clipboard result.');
+        return clipboard.data.text ? cut(clipboard.data.text) : 'The clipboard contains no text.';
+      }
       if (name === 'desktop_list_windows') {
         const data = z.object({ windows: z.array(z.object({
           app_name: z.string(), pid: z.number().nullish(), window_id: id, title: z.string().nullish(),

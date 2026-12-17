@@ -140,6 +140,9 @@ echo "cua-driver ${version}"`);
     expect(createComputerUseInstaller(temp, () => undefined).executable()).toBe(installer.executable());
     publish('1.3.0', false, '1.10.0');
     expect(await installer.update()).toMatchObject({ state: 'installed', version: '1.3.0' });
+    publish('2.0.0', true, '1.3.0');
+    expect(await installer.update()).toMatchObject({ state: 'failed', reason: expect.stringContaining('integrity') });
+    expect(createComputerUseInstaller(temp, () => undefined).executable()).toBeUndefined();
     expect(await installer.uninstall(async () => undefined)).toEqual({ state: 'absent' });
   } finally {
     fetch.mockRestore();

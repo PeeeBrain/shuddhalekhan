@@ -232,7 +232,7 @@ Agent Mode writes a local SQLite audit database named `agent-audit.sqlite` under
 
 ## Computer Use
 
-Settings → Agent → Computer Use installs the newest stable Rust cua-driver release for Windows or Linux on x64 or ARM64. Upstream treats plain X.Y.Z tags as stable even when GitHub labels them prereleases. Drafts, nightlies, suffixed versions and withdrawn releases are excluded. If no stable build exists, Settings reports the failed install. With Agent Mode and Computer Use enabled, startup checks for updates. Downloads must match the release’s SHA256SUMS. A failed update keeps the installed version. Remove stops access and deletes the helper.
+Settings → Agent → Computer Use installs the newest stable Rust cua-driver release for Windows or Linux on x64 or ARM64. Upstream treats plain X.Y.Z tags as stable even when GitHub labels them prereleases. Drafts, nightlies, suffixed versions and withdrawn releases are excluded. If no stable build exists, Settings reports the failed install. With Agent Mode and Computer Use enabled, startup checks for updates. Downloads must match the release’s SHA256SUMS. A failed update keeps the installed version unless upstream withdrew it. Withdrawn versions are removed even if the replacement fails verification. Remove stops access and deletes the helper.
 
 The sidecar starts a private stdio MCP process on demand with telemetry and driver update checks disabled. It can list apps and windows, read accessible elements, click, scroll, edit fields and start apps by name. Actions may move the pointer or change focus. Text clipboard access starts disabled. Browser Use has its own Chrome profile. Screenshots, scripts, recording and global keyboard shortcuts are unavailable.
 

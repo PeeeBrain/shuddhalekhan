@@ -26,7 +26,10 @@ input.on('line', line => {
     send({ tools: tools.map(({ name }) => ({ name, inputSchema: { type: 'object' } })) });
   } else if (method === 'tools/call') {
     appendFileSync(executable + '.calls', params.name + '\n');
-    if (params.name === 'get_window_state') {
+    if (params.name === 'clipboard_read') {
+      send({ content: [{ type: 'text', text: 'Clipboard read succeeded.' }],
+        structuredContent: { text: params.arguments?.include_text ? 'Copied text' : null } });
+    } else if (params.name === 'get_window_state') {
       if (params.arguments?.include_screenshot !== false || params.arguments.tree_format !== 'elements') return output({});
       const snapshot_id = 's' + String(++snapshot).padStart(8, '0');
       const elements = Array.from({ length: 10 }, (_, index) => ({
