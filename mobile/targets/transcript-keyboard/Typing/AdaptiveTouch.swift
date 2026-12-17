@@ -5,8 +5,10 @@ import CoreGraphics
 import Foundation
 import QuartzCore
 
-/// Settings › Labs › Adaptive touch, off by default. In the App Group so the app and
-/// the keyboard both see the switch and the reset; what the keyboard learned is not here.
+/// Settings › Keyboard › Learn Where I Tap, off by default, and Reset Tap Learning. The app has
+/// no App Group to share these with the keyboard, so a keyboard session sends them and the
+/// keyboard keeps them in its own defaults (`KeyboardSession.State.adaptiveTouch`). What the
+/// keyboard learned is not here.
 struct AdaptiveTouchSettings {
     fileprivate enum Key {
         static let enabled = "experiments.adaptiveTouch"
@@ -498,6 +500,21 @@ final class AdaptiveTouch {
 
     /// The process's instance while the experiment is on (the keyboard saves it when it hides).
     static var current: AdaptiveTouch? { shared }
+
+    /// Reset Tap Learning ran in the app at `time`: a newer reset than any applied drops what
+    /// this keyboard learned, the file too while Adaptive touch is off. Returns whether it was new.
+    @discardableResult
+    static func reset(at time: TimeInterval, settings: AdaptiveTouchSettings = AdaptiveTouchSettings()) -> Bool {
+        guard time > settings.resetAt else { return false }
+        settings.resetAt = time
+        settings.summary = nil
+        if let shared {
+            shared.applyResetIfNeeded()
+        } else if let url = defaultURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        return true
+    }
 
     static var defaultURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?

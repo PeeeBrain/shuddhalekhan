@@ -26,6 +26,7 @@ final class KeyboardSessionServer {
     return Int(seconds * 1_000 + attoseconds / 1_000_000_000_000_000)
   }
   var onCommand: (KeyboardSession.Command) -> Void = { _ in }
+  var onTapLearning: (KeyboardSession.TapLearning) -> Void = { _ in }
   var onFailure: () -> Void = {}
 
   func start(expiresAt: Int64) async throws -> KeyboardSession.Bridge {
@@ -110,7 +111,7 @@ final class KeyboardSessionServer {
   private func accept(_ connection: NWConnection) {
     guard clients.count < 4 else { connection.cancel(); return }
     let id = UUID()
-    let client = KeyboardSessionChannel(connection, maxBytes: 2_000)
+    let client = KeyboardSessionChannel(connection, maxBytes: KeyboardSession.maxRequestBytes)
     clients[id] = client
     client.onMessage = { [weak self, weak client] data in
       guard let self, let client else { return }
@@ -121,6 +122,7 @@ final class KeyboardSessionServer {
       }
       self.lastAuthenticatedAt = .now
       if self.authenticated.insert(id).inserted { self.log.notice("KeyboardBridge keyboard authenticated") }
+      if let report = request.tapLearning { self.onTapLearning(report) }
       if let command = request.command {
         // A peer can stop only its own utterance, including on disconnect.
         if command.action != .start && command.action != .setStyle && (self.owners[id]?.id != command.id || self.owners[id]?.mode != command.mode) {

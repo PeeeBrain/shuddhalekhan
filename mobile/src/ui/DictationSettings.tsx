@@ -243,6 +243,8 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
   const canStart = model.state === 'ok' && app.phase === 'idle' && !session.starting;
   const m = Math.floor(session.remainingSeconds / 60);
   const s = String(session.remainingSeconds % 60).padStart(2, '0');
+  // Missing on app builds that can't send it to the keyboard.
+  const tapLearning = preferences?.adaptiveTouch !== undefined;
   const trouble = session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')} Start a new one to keep dictating.`
     : model.state !== 'ok' ? 'The keyboard transcribes on this iPhone, so download the speech model first.'
       : microphone === 'denied' ? 'Allow the microphone in iOS Settings, then come back.'
@@ -283,8 +285,13 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
       </Section>
 
       {preferences?.autocorrect !== undefined ? (
-        <Section title="Typing" footer={<Text>Applies at the next keyboard session.</Text>}>
+        <Section title="Typing" footer={<Text>{tapLearning ? 'Typing Intelligence can learn where you tap, so autocorrect reads your taps better. ' : ''}Applies at the next keyboard session.</Text>}>
           <Toggle label="Autocorrect" isOn={preferences.autocorrect} onIsOnChange={autocorrect => { void update({ autocorrect }); }} />
+          {tapLearning ? (
+            <NavigationLink value="typing">
+              <LabeledContent label="Typing Intelligence"><Text>{preferences.adaptiveTouch ? 'On' : 'Off'}</Text></LabeledContent>
+            </NavigationLink>
+          ) : null}
         </Section>
       ) : null}
 

@@ -1,0 +1,49 @@
+import { expect, test } from 'bun:test';
+import type { DictationPreferences } from '../dictation-preference-schema';
+import { currentKeys, tapLearningState, type TapLearningReport } from '../tap-learning';
+
+const preferences = (patch: Partial<DictationPreferences>): DictationPreferences => ({
+  style: 'polished', vocabularyEnabled: false, vocabulary: [], sessionMinutes: 10, cleanupEnabled: false, autocorrect: true,
+  adaptiveTouch: true, ...patch,
+});
+
+const stored = (patch: Partial<TapLearningReport['report']>): TapLearningReport => ({
+  receivedAt: 1_800_000_100,
+  report: {
+    enabled: true, saved: true, resetAt: 0, taps: 520, sessions: 4, neededTaps: 400, neededSessions: 3, ready: true, active: true,
+    keys: { letters: ['q'], rows: [0], x: [50], width: [90], pitch: 140, height: 120, landX: [12], landY: [20], landTaps: [30],
+      centreX: [5], centreY: [5] },
+    ...patch,
+  },
+});
+
+test('Typing Intelligence never shows taps learned before Reset Tap Learning', () => {
+  const reset = preferences({ adaptiveTouchResetAt: 1_800_000_000 });
+  const learnedBefore = stored({ resetAt: 0 });
+  expect(tapLearningState(reset, learnedBefore)).toEqual({ kind: 'resetPending' });
+  expect(currentKeys(tapLearningState(reset, learnedBefore), learnedBefore)).toBeNull();
+  // The app drops its copy on reset; until the keyboard reports again, the reset is still pending.
+  expect(tapLearningState(reset, null)).toEqual({ kind: 'resetPending' });
+  const after = stored({ resetAt: 1_800_000_000, taps: 0, sessions: 1, ready: false, active: false });
+  expect(tapLearningState(reset, after)).toMatchObject({ kind: 'learning', taps: 0 });
+});
+
+test('the switch reads as pending until the keyboard confirms it', () => {
+  expect(tapLearningState(preferences({}), null)).toEqual({ kind: 'turningOn' });
+  expect(tapLearningState(preferences({}), stored({ enabled: false, keys: undefined }))).toEqual({ kind: 'turningOn' });
+  expect(tapLearningState(preferences({ adaptiveTouch: false }), stored({}))).toEqual({ kind: 'off', pending: true });
+  expect(tapLearningState(preferences({ adaptiveTouch: false }), stored({ enabled: false }))).toEqual({ kind: 'off', pending: false });
+  expect(currentKeys(tapLearningState(preferences({ adaptiveTouch: false }), stored({})), stored({}))).toBeNull();
+});
+
+test('status follows what the keyboard reported, not what the app expects', () => {
+  expect(tapLearningState(preferences({}), stored({}))).toEqual({ kind: 'active' });
+  expect(tapLearningState(preferences({}), stored({ active: false }))).toEqual({ kind: 'standingBy' });
+  expect(tapLearningState(preferences({}), stored({ ready: false, active: false, taps: 120, sessions: 2 })))
+    .toEqual({ kind: 'learning', taps: 120, neededTaps: 400, sessions: 2, neededSessions: 3 });
+  expect(tapLearningState(preferences({}), stored({ saved: false, ready: false, active: false, taps: 40, sessions: 1 })))
+    .toMatchObject({ kind: 'sessionOnly', taps: 40 });
+  // Keys with no taps behind them have nothing to draw.
+  const empty = stored({ keys: { ...stored({}).report.keys!, landTaps: [0] } });
+  expect(currentKeys(tapLearningState(preferences({}), empty), empty)).toBeNull();
+});
