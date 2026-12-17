@@ -55,10 +55,11 @@ const autocorrectPendingNote = ' The Autocorrect change applies at the next keyb
 
 function footer(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
   const note = autocorrectPending ? autocorrectPendingNote : '';
-  return `${footerText(state, autocorrectIsOff && !autocorrectPending)}${note}`;
+  return `${footerText(state, autocorrectIsOff, autocorrectPending)}${note}`;
 }
 
-function footerText(state: TapLearningState, autocorrectIsOff: boolean) {
+/** Follows Autocorrect as the keyboard applied it, so it agrees with Status until the keyboard picks up a change. */
+function footerText(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
   if (state.kind === 'off') {
     // Whether the keyboard still learns is unknown here: the app dropped its report on reset.
     if (state.resetPending) return 'Resets and turns off at the next keyboard session with Full Access.';
@@ -66,6 +67,8 @@ function footerText(state: TapLearningState, autocorrectIsOff: boolean) {
     return status.off.detail;
   }
   if (!autocorrectIsOff || state.kind === 'active' || state.kind === 'standingBy') return statusOf(state, autocorrectIsOff).detail;
+  // Already switched on and waiting for the keyboard: don't ask for it again.
+  if (autocorrectPending) return state.kind === 'resetPending' ? status.resetPending.detail : status[state.kind].detail;
   const reset = state.kind === 'resetPending' ? ` ${status.resetPending.detail}` : '';
   return `Turn on Autocorrect to use learned taps.${state.kind === 'learning' || state.kind === 'resetPending' ? reset : ` ${status[state.kind].detail}`}`;
 }
