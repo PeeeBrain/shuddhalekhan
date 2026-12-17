@@ -503,12 +503,15 @@ final class AutocorrectEngine {
             self.learning = learning
             userWordsRevision += 1
         }
+        // A word you no longer keep is corrected again in this session too.
+        suppressedInSession.subtract(learning.forgotten)
         if learnedWords.forget(learning.forgotten) { userWordsRevision += 1 }
         if learnsPerLanguage, let partnerLearning {
             if let partner, partner.learning != partnerLearning {
                 partner.learning = partnerLearning
                 partner.userWordsRevision += 1
             }
+            partner?.suppressedInSession.subtract(partnerLearning.forgotten)
             if let partner, partner.learnedWords.forget(partnerLearning.forgotten) { partner.userWordsRevision += 1 }
             return
         }

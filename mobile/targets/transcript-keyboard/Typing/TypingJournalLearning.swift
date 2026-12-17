@@ -20,7 +20,8 @@ nonisolated struct TypingJournalCorrection: Codable, Equatable, Sendable {
         case undone
         /// You tapped a suggestion.
         case picked
-        /// You tapped what you typed instead of the autocorrection space would apply.
+        /// You tapped what you typed instead of the autocorrection space would apply, or the
+        /// strip's first other word.
         case keptTyped
     }
 
