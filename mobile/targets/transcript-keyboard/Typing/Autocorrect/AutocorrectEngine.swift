@@ -99,6 +99,17 @@ final class LearnedWordsStore {
         }
     }
 
+    /// Drops `words` (lowercased) from the list; whether any was in it.
+    @discardableResult
+    func forget(_ words: Set<String>) -> Bool {
+        dropIfErased()
+        guard !wordSet.isDisjoint(with: words) else { return false }
+        storage.removeAll { words.contains($0) }
+        wordSet.subtract(words)
+        save()
+        return true
+    }
+
     func learn(_ raw: String) {
         dropIfErased()
         let key = raw.lowercased()
@@ -498,23 +509,33 @@ final class AutocorrectEngine {
     /// Hands over what the journal learned. With Learn each language separately on, the
     /// partner gets `partnerLearning` (its own language's) instead of these.
     func applyLearning(_ learning: TypingLearning, partner partnerLearning: TypingLearning? = nil) {
+        // A word you just stopped keeping is corrected again in this session too; one forgotten
+        // earlier stays left alone if you kept it again here (in a field the journal skips).
+        suppressedInSession.subtract(learning.forgotten.subtracting(self.learning.forgotten))
         if self.learning != learning {
             self.learning = learning
             userWordsRevision += 1
         }
+        if learnedWords.forget(learning.forgotten) { userWordsRevision += 1 }
         if learnsPerLanguage, let partnerLearning {
-            if let partner, partner.learning != partnerLearning {
-                partner.learning = partnerLearning
-                partner.userWordsRevision += 1
+            if let partner {
+                partner.suppressedInSession.subtract(partnerLearning.forgotten.subtracting(partner.learning.forgotten))
+                if partner.learning != partnerLearning {
+                    partner.learning = partnerLearning
+                    partner.userWordsRevision += 1
+                }
+                if partner.learnedWords.forget(partnerLearning.forgotten) { partner.userWordsRevision += 1 }
             }
             return
         }
         partner?.applyLearning(learning)
     }
 
-    func suppressAndKeep(_ word: String) {
+    /// Leaves `word` alone for this session; `learns` (a field Learn how I type may learn
+    /// from, never a username, password or code) also counts it toward your kept words.
+    func suppressAndKeep(_ word: String, learns: Bool) {
         suppressedInSession.insert(word.lowercased())
-        learnedWords.recordExplicitKeep(word)
+        if learns { learnedWords.recordExplicitKeep(word) }
         userWordsRevision += 1
         // The partner never learns this keep itself; it only drops its copy of your words.
         partner?.suppressedInSession.insert(word.lowercased())
@@ -1459,9 +1480,11 @@ final class AutocorrectEngine {
     }
 
     /// Your own words for Swipe typing: Contacts names and other `UILexicon` terms, one-word
-    /// text replacements, and words you kept twice that may be offered.
+    /// text replacements, and words you kept twice (in one session, or across sessions with
+    /// Learn how I type) that may be offered.
     var ownWords: [String] {
-        lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") } + learnedWords.words.filter { mayOffer($0) }
+        lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") }
+            + (learnedWords.words + learning.rejected.sorted()).filter { mayOffer($0) }
     }
 
     /// The English contractions the keyboard corrects to or offers ("I'm", "don't", "we'll"), which

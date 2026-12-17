@@ -424,11 +424,14 @@ final class FullKeyboardEngine {
                 journal.record(.picked, typed: token, final: suggestion.replacement, language: autocorrect.language.rawValue)
             } else {
                 journal.didFinish(word: token, language: autocorrect.language.rawValue)
-                // Tapping what you typed over the autocorrection space would apply turns it down.
-                if suggestion.kind == .keepLiteral, let token,
-                   let autoFix = suggestions.first(where: \.willAutoReplace) {
-                    let language = (autocorrect.lastFixLanguage ?? autocorrect.language).rawValue
-                    journal.record(.keptTyped, typed: autoFix.replacement, final: token, language: language)
+                // Tapping what you typed keeps it, turning down the autocorrection space would
+                // apply, else the strip's first other word, else nothing.
+                if suggestion.kind == .keepLiteral, let token {
+                    let turnedDown = suggestions.first(where: \.willAutoReplace)
+                        ?? suggestions.first(where: { $0.kind != .keepLiteral })
+                    let language = turnedDown?.willAutoReplace == true
+                        ? (autocorrect.lastFixLanguage ?? autocorrect.language).rawValue : autocorrect.language.rawValue
+                    journal.record(.keptTyped, typed: turnedDown?.replacement ?? token, final: token, language: language)
                 }
             }
         }
@@ -442,7 +445,7 @@ final class FullKeyboardEngine {
                 target.deleteBackward()
             }
             if suggestion.kind == .keepLiteral {
-                autocorrect.suppressAndKeep(token)
+                autocorrect.suppressAndKeep(token, learns: TypingJournal.allows(field: field, target: target))
             }
         }
         insertPicked(suggestion.replacement)
@@ -1173,8 +1176,9 @@ final class FullKeyboardEngine {
         finishedWord = nil
         adaptiveLearning?.undone(original: correction.original)
         target.insertText(smartened(correction.original))
+        let learns = TypingJournal.allows(field: field, target: target)
         for change in correction.changes {
-            autocorrect.suppressAndKeep(change.from)
+            autocorrect.suppressAndKeep(change.from, learns: learns)
             learning?.record(.undone, typed: change.to, final: change.from, language: change.language?.rawValue)
         }
         lastSpaceAt = nil
