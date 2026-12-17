@@ -39,7 +39,7 @@
     "ios": "expo start --ios",
     "lint": "oxlint . --max-warnings 0",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "bun test src/__tests__",
+    "test": "bun test src/__tests__ keyboard-bench",
     "export:ios": "expo export --platform ios"
   },
   "private": true

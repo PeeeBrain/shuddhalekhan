@@ -1,0 +1,52 @@
+# Code-mixed Hindi and English messages in Roman script, written for this benchmark (not collected from anyone).
+# Eval only: never used to build or tune a model. Spellings follow common chat usage and vary on purpose.
+kal meeting hai kya
+main thoda late ho jaunga traffic bahut hai
+kya tum free ho aaj shaam ko
+bhai code push kar diya hai check kar lo
+haan theek hai main dekh leta hoon
+abhi office mein hoon baad mein call karta hoon
+yaar build phir se fail ho gaya
+mujhe link bhej do please
+ghar pahunch ke message karna
+kitne baje milna hai
+sab theek hai na
+aaj bahut kaam hai kal baat karte hain
+tumne lunch kiya
+mere paas abhi time nahi hai
+chalo phir weekend pe milte hain
+woh file kahan save ki thi
+ek minute ruko main aa raha hoon
+kya hua sab theek
+bas ho gaya ab nikal raha hoon
+thoda jaldi aa jana kal
+movie dekhne chalein kya
+mummy ne khana bana diya hai
+phone ki battery khatam hone wali hai
+mujhe samajh nahi aaya kya karna hai
+tum bhi aa jao party mein
+server down hai kya kisi ko pata hai
+maine bola tha na yeh kaam nahi karega
+accha theek hai kal karte hain
+woh banda bahut accha hai
+mera internet bahut slow chal raha hai
+kya plan hai aaj ka
+pakka aaoge na
+haan bhai sab set hai
+main abhi bahar hoon ghar jaake dekhta hoon
+deadline kal tak hai jaldi karo
+koi baat nahi dobara try karo
+bohot badhiya kaam kiya tumne
+mujhe nahi pata woh kab aayega
+dhyan se jaana raste mein
+naya phone kaisa hai
+kal subah jaldi uthna hai
+aaj ka match dekha kya
+tumhara number kya hai
+wahan pahunch ke batana
+mere ko bhi bata dena
+paise transfer kar diye hain
+sorry yaar bhool gaya
+chai peene chalein
+office ka wifi phir se band hai
+kab tak free hoge
