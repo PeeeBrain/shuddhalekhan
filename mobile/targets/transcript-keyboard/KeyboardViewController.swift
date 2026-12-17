@@ -260,11 +260,14 @@ final class KeyboardViewController: UIInputViewController {
       UserDefaults.standard.set(language, forKey: Self.languageKey)
       UserDefaults.standard.set(session.style?.rawValue, forKey: Self.styleKey)
     }
-    // Kept after the session ends, like the language and style above.
+    // Kept after the session ends, like the language and style above. Whether tap learning is in
+    // use follows it, so the report goes again.
+    var autocorrectChanged = false
     if let autocorrect = state.autocorrect, autocorrect != previous?.autocorrect,
        FullKeyboardSettings().autocorrect != autocorrect {
       FullKeyboardSettings().autocorrect = autocorrect
       keyboard?.syncSettings()
+      autocorrectChanged = true
     }
     var tapLearningChanged = false
     if let enabled = state.adaptiveTouch, enabled != AdaptiveTouchSettings().isEnabled {
@@ -276,8 +279,8 @@ final class KeyboardViewController: UIInputViewController {
       keyboard?.syncSettings()
       // The field's session began before this setting arrived; count it.
       AdaptiveTouch.current?.beginSession()
-      if let channel, let bridge { channel.send(tapLearningRequest(bridge)) }
     }
+    if tapLearningChanged || autocorrectChanged, let channel, let bridge { channel.send(tapLearningRequest(bridge)) }
     // Levels arrive up to 15 times a second while recording. They only repaint the dots, never the keyboard.
     if let previous, let session, session.phase == .recording, previous.phase == .recording,
        previous.requestId == session.requestId, previous.sessionEndsAt == session.sessionEndsAt,

@@ -79,7 +79,11 @@ function footer(state: TapLearningState, autocorrectIsOff: boolean) {
     return status.off.detail;
   }
   if (!autocorrectIsOff || state.kind === 'active' || state.kind === 'standingBy') return statusOf(state, autocorrectIsOff).detail;
-  if (state.kind === 'learning') return 'Autocorrect is off, so nothing reads what the keyboard learns until you turn it back on.';
+  // Learning's and a pending reset's own notes speak of autocorrect using what it learned.
+  if (state.kind === 'learning' || state.kind === 'resetPending') {
+    const reset = state.kind === 'resetPending' ? ' The keyboard forgets where you tap the next time it connects to a keyboard session, which needs Allow Full Access.' : '';
+    return `Autocorrect is off, so nothing reads what the keyboard learns until you turn it back on.${reset}`;
+  }
   return `Autocorrect is off, so nothing reads what the keyboard learns until you turn it back on. ${status[state.kind].detail}`;
 }
 
@@ -234,6 +238,6 @@ const keyRows = (keys: TapLearningKeys) => keys.letters.map((letter, i) => ({
   id: `${letter}-${keys.x[i]}`,
   title: letter.toUpperCase(),
   detail: keys.landTaps[i] === 0 ? 'Not enough taps to show yet'
-    : `Taps land ${describeOffset(keys.landX[i], keys.landY[i])} (about ${keys.landTaps[i]} ${keys.landTaps[i] === 1 ? 'tap' : 'taps'}). Centre: ${
+    : `Taps land ${describeOffset(keys.landX[i], keys.landY[i])} (about ${keys.landTaps[i]} taps). Centre: ${
       keys.centreX[i] || keys.centreY[i] ? `moved ${describeOffset(keys.centreX[i], keys.centreY[i])}` : 'standard'}.`,
 }));
