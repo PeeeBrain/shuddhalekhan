@@ -2,7 +2,7 @@
 // into the cache, and read into tokenised sentences split by a hash of their document id, so the
 // same inputs always give the same train, dev and test sentences.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,18 @@ export const sources = {
   },
 } satisfies Record<string, Source>;
 
-const sha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+/** Hashes in 1 MiB chunks: the Dakshina archive is about 2 GB. */
+function sha256(path: string) {
+  const hash = createHash('sha256');
+  const chunk = Buffer.alloc(1 << 20);
+  const fd = openSync(path, 'r');
+  try {
+    for (let n; (n = readSync(fd, chunk)) > 0; ) hash.update(chunk.subarray(0, n));
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest('hex');
+}
 
 /** `name`'s file in the cache, downloaded once and checked against its SHA-256. */
 export async function fetchSource(name: keyof typeof sources): Promise<string> {
