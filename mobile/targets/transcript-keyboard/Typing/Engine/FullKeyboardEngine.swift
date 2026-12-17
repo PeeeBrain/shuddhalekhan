@@ -424,14 +424,14 @@ final class FullKeyboardEngine {
                 journal.record(.picked, typed: token, final: suggestion.replacement, language: autocorrect.language.rawValue)
             } else {
                 journal.didFinish(word: token, language: autocorrect.language.rawValue)
-                // Tapping what you typed turns down the autocorrection space would apply, or else
-                // the strip's first other word.
-                if suggestion.kind == .keepLiteral, let token,
-                   let turnedDown = suggestions.first(where: \.willAutoReplace)
-                    ?? suggestions.first(where: { $0.kind != .keepLiteral }) {
-                    let language = turnedDown.willAutoReplace
+                // Tapping what you typed keeps it, turning down the autocorrection space would
+                // apply, else the strip's first other word, else nothing.
+                if suggestion.kind == .keepLiteral, let token {
+                    let turnedDown = suggestions.first(where: \.willAutoReplace)
+                        ?? suggestions.first(where: { $0.kind != .keepLiteral })
+                    let language = turnedDown?.willAutoReplace == true
                         ? (autocorrect.lastFixLanguage ?? autocorrect.language).rawValue : autocorrect.language.rawValue
-                    journal.record(.keptTyped, typed: turnedDown.replacement, final: token, language: language)
+                    journal.record(.keptTyped, typed: turnedDown?.replacement ?? token, final: token, language: language)
                 }
             }
         }

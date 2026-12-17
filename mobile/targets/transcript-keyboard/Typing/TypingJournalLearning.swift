@@ -21,7 +21,7 @@ nonisolated struct TypingJournalCorrection: Codable, Equatable, Sendable {
         /// You tapped a suggestion.
         case picked
         /// You tapped what you typed instead of the autocorrection space would apply, or the
-        /// strip's first other word.
+        /// strip's first other word (`typed`; the word itself when the strip had none).
         case keptTyped
     }
 

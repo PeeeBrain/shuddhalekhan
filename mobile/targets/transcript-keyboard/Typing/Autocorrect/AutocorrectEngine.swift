@@ -499,20 +499,23 @@ final class AutocorrectEngine {
     /// Hands over what the journal learned. With Learn each language separately on, the
     /// partner gets `partnerLearning` (its own language's) instead of these.
     func applyLearning(_ learning: TypingLearning, partner partnerLearning: TypingLearning? = nil) {
+        // A word you just stopped keeping is corrected again in this session too; one forgotten
+        // earlier stays left alone if you kept it again here (in a field the journal skips).
+        suppressedInSession.subtract(learning.forgotten.subtracting(self.learning.forgotten))
         if self.learning != learning {
             self.learning = learning
             userWordsRevision += 1
         }
-        // A word you no longer keep is corrected again in this session too.
-        suppressedInSession.subtract(learning.forgotten)
         if learnedWords.forget(learning.forgotten) { userWordsRevision += 1 }
         if learnsPerLanguage, let partnerLearning {
-            if let partner, partner.learning != partnerLearning {
-                partner.learning = partnerLearning
-                partner.userWordsRevision += 1
+            if let partner {
+                partner.suppressedInSession.subtract(partnerLearning.forgotten.subtracting(partner.learning.forgotten))
+                if partner.learning != partnerLearning {
+                    partner.learning = partnerLearning
+                    partner.userWordsRevision += 1
+                }
+                if partner.learnedWords.forget(partnerLearning.forgotten) { partner.userWordsRevision += 1 }
             }
-            partner?.suppressedInSession.subtract(partnerLearning.forgotten)
-            if let partner, partner.learnedWords.forget(partnerLearning.forgotten) { partner.userWordsRevision += 1 }
             return
         }
         partner?.applyLearning(learning)

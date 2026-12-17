@@ -237,7 +237,8 @@ final class TypingJournal {
     }
 
     func record(_ kind: TypingJournalCorrection.Kind, typed: String, final: String, language: String? = nil) {
-        guard !typed.isEmpty, !final.isEmpty, typed != final else { return }
+        // A keep may turn nothing down: the word you typed is all it records.
+        guard !typed.isEmpty, !final.isEmpty, typed != final || kind == .keptTyped else { return }
         if kind != .retyped { erasedWord = nil }
         Self.withFileLock(for: url) {
             refreshFromDisk()
