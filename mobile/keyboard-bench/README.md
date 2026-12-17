@@ -12,8 +12,10 @@ bun mobile/keyboard-bench/bench.ts   # runs the decoders over every model, write
 ```
 
 Everything lands in `~/.cache/shuddhalekhan-keyboard-bench` (`KEYBOARD_BENCH_CACHE` moves it):
-about 2.1 GB of sources, mostly Dakshina's tar. The bench needs Swift 6 (`swiftc`) on macOS or
-Linux and takes about 15 minutes. `bun test mobile/keyboard-bench` checks the model writer.
+about 2.1 GB of sources, mostly Dakshina's tar. The bench needs a recent Swift (`swiftc`): it
+is checked with 6.3.3, and 6.0 is too old for the decoders' `nonisolated` types. It runs on
+macOS or Linux and takes about 15 minutes. `bun test mobile/keyboard-bench` checks the model
+writer.
 
 ## What it runs
 
@@ -76,3 +78,9 @@ ShareAlike: shipping one needs that licence on the model and a `NOTICE.md` entry
 - OpenAssistant turns are prompts to an assistant, and Dakshina's sentences are romanized
   Wikipedia, not chat. The authored sets are small (50 messages each).
 - Latency and memory are measured on the machine running the bench, not on an iPhone.
+- Accuracy is over the words the bench can touch: taps skip words with a character off the
+  letters page (English's apostrophes, about 1% of words), and swipes also skip words of one
+  key ("i", "a"; about 6% of English). The report counts the words it scored.
+- OpenAssistant turns are sampled singly, and intervals resample sentences, so turns of one
+  conversation (500 test turns come from 275) are treated as independent; that may narrow
+  the English intervals.
