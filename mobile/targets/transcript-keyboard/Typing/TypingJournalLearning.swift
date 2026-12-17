@@ -230,6 +230,9 @@ nonisolated struct TypingLearning: Equatable, Sendable {
     /// rewrites them again, and tap and swipe typing read them as your own words. One you
     /// then fix into another word twice since you last kept it is forgotten.
     var rejected: Set<String> = []
+    /// Lowercased words you kept, then fixed into another word twice since: no longer yours,
+    /// in the journal or the words autocorrect learned to leave alone (`LearnedWordsStore`).
+    var forgotten: Set<String> = []
 
     static func derive(from corrections: [TypingJournalCorrection]) -> TypingLearning {
         var rejections: [String: Int] = [:]
@@ -259,9 +262,8 @@ nonisolated struct TypingLearning: Equatable, Sendable {
             if correction.final == word { entry.spelling = word }
             fixes[typo, default: [:]][word] = entry
         }
-        let rejected = Set(rejections.keys.filter {
-            rejections[$0, default: 0] >= minimumCount && fixedSinceKept[$0, default: 0] < minimumCount
-        })
+        let forgotten = Set(fixedSinceKept.keys.filter { fixedSinceKept[$0, default: 0] >= minimumCount })
+        let rejected = Set(rejections.keys.filter { rejections[$0, default: 0] >= minimumCount && !forgotten.contains($0) })
 
         var typos: [String: String] = [:]
         for (typo, words) in fixes where words.count == 1 && !rejected.contains(typo) {
@@ -270,7 +272,7 @@ nonisolated struct TypingLearning: Equatable, Sendable {
             else { continue }
             typos[typo] = only.value.spelling
         }
-        return TypingLearning(typos: typos, rejected: rejected)
+        return TypingLearning(typos: typos, rejected: rejected, forgotten: forgotten)
     }
 
     /// Whether a word you erased (`typed`) is plausibly a slip of the one you typed in its place

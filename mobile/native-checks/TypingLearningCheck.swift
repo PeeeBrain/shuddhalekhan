@@ -25,13 +25,13 @@ struct TypingLearningCheck {
     // Fixed into another word twice since you last kept it: forgotten, and the fix is learned.
     corrections.append(fix("teh", to: "the"))
     var learning = TypingLearning.derive(from: corrections)
-    precondition(learning.rejected.isEmpty)
+    precondition(learning.rejected.isEmpty && learning.forgotten == ["teh"])
     precondition(learning.typos == ["teh": "the"])
 
     // Keeping it once more takes it back, and the fix is not applied.
     corrections.append(keep("teh"))
     learning = TypingLearning.derive(from: corrections)
-    precondition(learning.rejected == ["teh"])
+    precondition(learning.rejected == ["teh"] && learning.forgotten.isEmpty)
     precondition(learning.typos.isEmpty)
 
     // Fixes from before you kept it never forget it.

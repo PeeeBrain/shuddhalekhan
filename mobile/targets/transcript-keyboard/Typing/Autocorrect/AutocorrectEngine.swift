@@ -99,6 +99,17 @@ final class LearnedWordsStore {
         }
     }
 
+    /// Drops `words` (lowercased) from the list; whether any was in it.
+    @discardableResult
+    func forget(_ words: Set<String>) -> Bool {
+        dropIfErased()
+        guard !wordSet.isDisjoint(with: words) else { return false }
+        storage.removeAll { words.contains($0) }
+        wordSet.subtract(words)
+        save()
+        return true
+    }
+
     func learn(_ raw: String) {
         dropIfErased()
         let key = raw.lowercased()
@@ -492,11 +503,13 @@ final class AutocorrectEngine {
             self.learning = learning
             userWordsRevision += 1
         }
+        if learnedWords.forget(learning.forgotten) { userWordsRevision += 1 }
         if learnsPerLanguage, let partnerLearning {
             if let partner, partner.learning != partnerLearning {
                 partner.learning = partnerLearning
                 partner.userWordsRevision += 1
             }
+            if let partner, partner.learnedWords.forget(partnerLearning.forgotten) { partner.userWordsRevision += 1 }
             return
         }
         partner?.applyLearning(learning)
@@ -1436,8 +1449,8 @@ final class AutocorrectEngine {
     ).sorted()
 
     /// Gives the decoder your own words: Contacts names and other `UILexicon` terms, the
-    /// one-word outputs of text replacements, words you kept twice (as `ownWords`), and typo fixes
-    /// the keyboard learned. Rebuilt only when one of them, or the model, changed.
+    /// one-word outputs of text replacements, words you kept twice, and typo fixes the keyboard
+    /// learned. Rebuilt only when one of them, or the model, changed.
     ///
     /// Also hands it the words never to offer: the language's offensive words, less the swear
     /// words while Suggest swear words is on. Words the keyboard learned are left out when offensive;
@@ -1446,7 +1459,7 @@ final class AutocorrectEngine {
         guard let model = decoder?.model else { return }
         let id = ObjectIdentifier(model)
         if let built = userWordsBuilt, built.revision == userWordsRevision, built.model == id { return }
-        let learned = (learnedWords.words + learning.rejected.sorted() + Array(learning.typos.values)).filter { mayOffer($0) }
+        let learned = (learnedWords.words + Array(learning.typos.values)).filter { mayOffer($0) }
         let words = lexiconTerms + Array(lexiconShortcuts.values) + learned
         decoder?.userWords = TypingDecoder.UserWords(words, model: model)
         decoder?.neverSuggest = TypingDecoder.NeverSuggest(offensiveWords.blocked(allowSwearing: allowsSwearing), model: model)
