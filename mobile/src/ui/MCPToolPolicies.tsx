@@ -57,7 +57,7 @@ export function MCPToolPolicies({ server, allowHTTP, onChange }: {
   return (
     <Form modifiers={[navigationTitle('Tool Approval'), searchable(search, { prompt: 'Search tools', onChange: setQuery })]}>
       <Section title="" footer={<Text modifiers={discovery.phase === 'failed' ? [foregroundStyle(color.red)] : undefined}>
-        {discovery.phase === 'failed' ? discovery.error : 'Discovery lists tools without running them. Changes apply when you save.'}
+        {discovery.phase === 'failed' ? discovery.error : 'Lists tools without running them.'}
       </Text>}>
         {discovery.phase === 'loading'
           ? <ProgressView><Text>Discovering tools…</Text></ProgressView>
@@ -74,7 +74,7 @@ export function MCPToolPolicies({ server, allowHTTP, onChange }: {
         </Section>
       )) : discovery.phase === 'ready' || query.trim() ? (
         <Section title=""><Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
-          {query.trim() ? 'No matching tools.' : 'This server advertises no tools.'}
+          {query.trim() ? 'No matching tools.' : 'This server has no tools.'}
         </Text></Section>
       ) : null}
     </Form>

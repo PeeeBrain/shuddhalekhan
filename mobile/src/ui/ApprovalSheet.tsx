@@ -33,7 +33,7 @@ export function ApprovalSheet({ approval, onResolve }: { approval: Approval | nu
           <Text style={type.title} accessibilityRole="header">
             {shown ? humanizeName(shown.toolName) : null}
           </Text>
-          <Text style={type.footnote}>The agent wants to run {shown?.toolName} from {shown?.serverName}.</Text>
+          {shown ? <Text style={type.footnote}>Run {shown.toolName} on {shown.serverName}?</Text> : null}
           <Card agent>
             {fields?.map(([key, value]) => (
               <View key={key} style={a.field}>
@@ -43,9 +43,9 @@ export function ApprovalSheet({ approval, onResolve }: { approval: Approval | nu
             ))}
             {fields ? <Button label={showRaw ? 'Hide Raw Arguments' : 'Show Raw Arguments'} kind="ghost" small onPress={() => setShowRaw(v => !v)} /> : null}
             {!fields || showRaw ? (
-              <Text style={a.args} selectable>
-                {!shown?.arguments || shown.arguments === '{}' ? 'No arguments.' : shown.arguments}
-              </Text>
+              !shown?.arguments || shown.arguments === '{}'
+                ? <Text style={type.footnote}>No arguments.</Text>
+                : <Text style={a.args} selectable>{shown.arguments}</Text>
             ) : null}
           </Card>
         </ScrollView>

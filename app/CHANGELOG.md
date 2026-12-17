@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- On iOS, Home switches between Dictation and Agent with a native segmented control and opens Settings from a gear, under a large Draft or Agent title. Settings, onboarding and the keyboard pages say less: short footers, no repeated explanations.
 - On iOS, swipe typing reads hurried, loose swipes better. When even the best match lies well off your path, the keyboard leans more on which word fits the sentence, and a swipe that starts between keys can now start on any of the five nearest. Neat swipes are read about as accurately as before.
 - On iOS, the keyboard can learn where you tap, so autocorrect reads your near-misses better. Turn on Learn Where I Tap in Settings › Keyboard › Typing Intelligence; it starts after a few hundred taps over three typing sessions (each time the keyboard opens or you move to another field), never corrects a word autocorrect would leave alone with the standard key centres, and keeps only per-key averages on your iPhone. The page shows its progress and, per key, the average spot your taps land and how far its target moved, and Reset Tap Learning erases it. Settings reach the keyboard, and the keyboard reports back, when it connects to a keyboard session with Full Access.
 - On iOS, you can turn off the keyboard's autocorrect in Settings › Keyboard.

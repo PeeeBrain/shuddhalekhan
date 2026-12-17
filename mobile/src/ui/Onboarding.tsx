@@ -2,7 +2,7 @@ import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { Alert, Animated, Easing, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Host, Image, ProgressView } from '@expo/ui/swift-ui';
-import { tint } from '@expo/ui/swift-ui/modifiers';
+import { accessibilityLabel, tint } from '@expo/ui/swift-ui/modifiers';
 import { isParakeetLanguage, normalizeLanguage } from '../languages';
 import { transcriptionReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
@@ -36,7 +36,7 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
       if (settings.transcriptionSource !== 'on-device') await app.saveSettings({ ...settings, transcriptionSource: 'on-device' });
       void app.installLocalModel(normalizeLanguage(settings.language));
     } catch (e) {
-      Alert.alert('Download not started', e instanceof Error ? e.message : 'Try again from Settings.');
+      Alert.alert('Download Didn’t Start', e instanceof Error ? e.message : 'Try again from Settings.');
     }
   };
 
@@ -45,18 +45,19 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
       <Reveal key={step}>
         {step === 'welcome' ? (
           <Page
-            title="Write with your voice"
-            body="Speak a draft here, or dictate into messages and notes with the Shuddhalekhan keyboard."
+            symbol="waveform"
+            title="Shuddhalekhan"
+            body="Dictate a draft here, or in any app with the Shuddhalekhan keyboard."
           >
             <Button label="Continue" kind="primary" wide onPress={() => setStep('microphone')} />
           </Page>
         ) : step === 'microphone' ? (
           <Page
             symbol="mic.fill"
-            title={microphone === 'denied' ? 'Microphone access is off' : 'Microphone access'}
+            title={microphone === 'denied' ? 'Microphone Is Off' : 'Microphone'}
             body={microphone === 'denied'
-              ? 'Turn on Microphone for Shuddhalekhan in iOS Settings. You can do this later too.'
-              : 'The microphone turns on when you record or start a keyboard session. An orange dot appears while it’s in use.'}
+              ? 'Turn on Microphone for Shuddhalekhan in iOS Settings.'
+              : 'The microphone is on while you record and throughout a keyboard session.'}
           >
             {microphone === 'denied' ? (
               <>
@@ -65,7 +66,7 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
               </>
             ) : (
               // No skip before iOS asks: an unasked microphone is what brings this screen back.
-              <Button label="Allow microphone" kind="primary" wide onPress={() => { void requestMicrophone(); }} />
+              <Button label="Allow Microphone" kind="primary" wide onPress={() => { void requestMicrophone(); }} />
             )}
           </Page>
         ) : (
@@ -81,32 +82,35 @@ function ModelStep({ app, microphoneOff, onDownload, onDone }: { app: App; micro
   const ready = model.kind === 'ready' && !microphoneOff;
   const busy = app.phase !== 'idle';
   const fraction = model.kind === 'downloading' || model.kind === 'installing' ? model.fraction : null;
-  const detail = model.kind === 'downloading' ? `Downloading, ${Math.round(model.fraction * 100)}%. Keep Shuddhalekhan open until it finishes; you can continue now.`
-    : model.kind === 'installing' ? 'Preparing the model for this iPhone. The first time can take a few minutes.'
+  const detail = model.kind === 'downloading' ? `${Math.round(model.fraction * 100)}% downloaded. Keep the app open until it finishes.`
+    : model.kind === 'installing' ? 'This can take a few minutes.'
       : model.kind === 'ready' ? (microphoneOff
-        ? 'Parakeet is ready. Turn on Microphone for Shuddhalekhan in iOS Settings to start dictating.'
-        : 'Parakeet is ready. Dictation now works without a network.')
+        ? 'Turn on Microphone for Shuddhalekhan in iOS Settings.'
+        : 'Dictation works offline.')
         : model.kind === 'error' ? model.message
-          : 'Download Parakeet to transcribe privately on this iPhone, even without a connection. Or connect a speech provider you already use.';
+          : '';
 
   return (
     <Page
-      symbol="arrow.down.circle"
-      title={ready ? 'Setup complete' : model.kind === 'ready' ? 'Microphone access is off' : 'Choose how to dictate'}
+      symbol={ready ? 'checkmark.circle.fill' : model.kind === 'ready' ? 'mic.slash' : model.kind === 'downloading' || model.kind === 'installing' ? 'arrow.down.circle' : undefined}
+      title={ready ? 'Parakeet Is Ready' : model.kind === 'ready' ? 'Microphone Is Off' : model.kind === 'downloading' ? 'Downloading Parakeet' : model.kind === 'installing' ? 'Preparing Parakeet' : 'Choose How to Dictate'}
       body={detail}
     >
       {fraction !== null ? (
         <Host matchContents={{ vertical: true }} colorScheme="dark">
-          <ProgressView value={fraction} modifiers={[tint(color.blue)]} />
+          <ProgressView value={model.kind === 'downloading' ? model.fraction : null} modifiers={[tint(color.blue), accessibilityLabel(model.kind === 'downloading' ? 'Download progress' : 'Preparing progress')]} />
         </Host>
       ) : null}
-      {ready ? <Button label="Start Dictating" kind="primary" wide onPress={() => onDone()} />
+      {ready ? <Button label="Done" kind="primary" wide onPress={() => onDone()} />
         : fraction !== null || model.kind === 'ready' ? <Button label="Continue" kind="secondary" wide onPress={() => onDone()} />
           : (
-            <View style={kit.group}>
-              <ActionRow title={model.kind === 'error' ? 'Retry download' : 'Download Parakeet'} detail="About 500 MB · Wi-Fi recommended" download disabled={busy} onPress={onDownload} />
-              <ActionRow title="Use a speech provider" detail="Connect an API key or server" onPress={() => onDone('transcription')} />
-            </View>
+            <>
+              <View style={kit.group}>
+                <ActionRow title={model.kind === 'error' ? 'Retry Download' : 'Download Parakeet'} detail="Offline dictation · about 500 MB" download disabled={busy} onPress={onDownload} />
+                <ActionRow title="Use a Speech Provider" detail="An API key or your own server" onPress={() => onDone('transcription')} />
+              </View>
+              <Button label="Not Now" kind="ghost" onPress={() => onDone()} />
+            </>
           )}
     </Page>
   );
@@ -116,17 +120,14 @@ function Page({ title, body, children, symbol }: { symbol?: Parameters<typeof Im
   // Scrolls only when large text sizes outgrow the screen.
   return (
     <ScrollView contentContainerStyle={s.page} alwaysBounceVertical={false}>
-      <Text style={type.headline}>Shuddhalekhan</Text>
       <View style={s.copy}>
-        {symbol ? <View accessibilityElementsHidden style={{ marginBottom: 12 }}>
-          <Host style={{ width: 60, height: 60 }} colorScheme="dark"><Image systemName={symbol} size={54} color={color.blue} /></Host>
-        </View> : <View style={s.wave} accessibilityElementsHidden>
-          {[12, 25, 40, 22, 53, 81, 45, 27, 63, 94, 54, 30, 18, 38, 24, 10].map((height, i) => (
-            <View key={height} style={{ height, width: 6, borderRadius: 3, backgroundColor: color.blue, opacity: 1 - Math.abs(i - 8) / 12 }} />
-          ))}
-        </View>}
+        {symbol ? (
+          <View accessibilityElementsHidden style={{ marginBottom: 12 }}>
+            <Host style={{ width: 60, height: 60 }} colorScheme="dark"><Image systemName={symbol} size={54} color={color.blue} /></Host>
+          </View>
+        ) : null}
         <Text style={type.largeTitle} accessibilityRole="header">{title}</Text>
-        <Text style={[type.body, { color: color.muted }]}>{body}</Text>
+        {body ? <Text style={[type.body, { color: color.muted }]}>{body}</Text> : null}
       </View>
       <View style={s.actions}>{children}</View>
     </ScrollView>
@@ -149,6 +150,5 @@ const s = StyleSheet.create({
   reveal: { flex: 1 },
   page: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 24, justifyContent: 'space-between' },
   copy: { flex: 1, justifyContent: 'center', gap: 14 },
-  wave: { flexDirection: 'row', alignItems: 'center', gap: 6, marginVertical: 30 },
   actions: { gap: 8 },
 });

@@ -44,7 +44,7 @@ export function useDictation() {
       setPreferences(await updateDictationPreferences(patch));
       return true;
     } catch (e) {
-      Alert.alert('Not saved', e instanceof Error ? e.message : 'Could not save this dictation setting.');
+      Alert.alert('Not Saved', e instanceof Error ? e.message : 'Could not save this dictation setting.');
       return false;
     }
   };

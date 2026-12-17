@@ -7,7 +7,7 @@ import {
   Section, SecureField, Text, TextField, Toggle, Toolbar, ToolbarItem, useNativeState,
 } from '@expo/ui/swift-ui';
 import {
-  autocorrectionDisabled, disabled, foregroundStyle, keyboardType, labelStyle, lineLimit, multilineTextAlignment, navigationTitle, pickerStyle,
+  accessibilityLabel, autocorrectionDisabled, disabled, foregroundStyle, keyboardType, labelStyle, lineLimit, multilineTextAlignment, navigationTitle, pickerStyle,
   scrollDismissesKeyboard, tag, textContentType, textInputAutocapitalization, tint,
 } from '@expo/ui/swift-ui/modifiers';
 import { SARVAM_MODELS, SARVAM_MODES } from '@shuddhalekhan/shared/sarvam';
@@ -32,7 +32,7 @@ type Update = (update: (d: MobileSettings) => MobileSettings) => void;
 type Option = { value: string; label: string };
 export type SettingsPage = 'style' | 'vocabulary' | 'transcription' | 'keyboard' | 'typing' | 'agent' | 'shortcuts';
 
-const LAN = "On this iPhone, localhost is the phone itself. Use your computer's LAN IP.";
+const LAN = "Use your computer’s LAN IP, not localhost.";
 const USAGE_URL = 'https://chatgpt.com/settings/usage';
 
 /** Native SwiftUI settings: one draft shared by every drill-down page, committed by Save. */
@@ -52,7 +52,7 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
       await app.saveSettings(draft);
       onClose();
     } catch (e) {
-      Alert.alert('Not saved', settingsError(e));
+      Alert.alert('Not Saved', settingsError(e));
     } finally {
       setSaving(false);
     }
@@ -62,7 +62,7 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
   const changed = JSON.stringify(draft) !== JSON.stringify(app.settings);
   const cancel = () => {
     if (!changed) return onClose();
-    Alert.alert('Discard changes?', 'Your unsaved settings changes will be lost.', [
+    Alert.alert('Discard Changes?', undefined, [
       { text: 'Keep Editing', style: 'cancel' },
       { text: 'Discard Changes', style: 'destructive', onPress: onClose },
     ]);
@@ -71,8 +71,8 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
   const toggleInsecure = (on: boolean) => {
     if (!on) return set('allowInsecureHTTP', false);
     Alert.alert(
-      'Allow unencrypted HTTP?',
-      'Recorded audio, transcripts, API keys, and MCP tokens will travel unencrypted. Anyone on the same network can read them. Only use this on a network you trust.',
+      'Allow Unencrypted HTTP?',
+      'Audio, transcripts, API keys, and tokens are sent unencrypted. Anyone on the network can read them.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Allow HTTP', style: 'destructive', onPress: () => set('allowInsecureHTTP', true) },
@@ -86,7 +86,7 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
     setPath(p => [...p, `mcp:${id}`]);
   };
   const removeServer = (server: MCPServerSettings) =>
-    Alert.alert(`Remove ${server.name || 'this server'}?`, 'Its tools and approval policies are removed when you save.', [
+    Alert.alert(`Remove ${server.name.trim() || 'This Server'}?`, 'Saving removes this server and its tool approvals.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: () => {
         setPath(p => p.filter(page => !page.endsWith(server.id)));
@@ -110,8 +110,8 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
   );
 
   const transcriptionSummary = draft.transcriptionSource === 'on-device'
-    ? 'On this iPhone'
-    : 'Endpoint';
+    ? 'On This iPhone'
+    : transcriptionProviders.find(p => p.value === draft.transcriptionProvider)?.label ?? 'Speech Provider';
 
   return (
     <SafeAreaView edges={['bottom']} style={{ flex: 1, backgroundColor: color.page }}>
@@ -123,42 +123,42 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
             </Section>
             <Section title="Writing">
               <Nav value="style" title="Style" icon="textformat" detail={dictation.preferences ? styleLabel(dictation.preferences.style) : undefined} />
-              <Nav value="vocabulary" title="Vocabulary" icon="plus" detail={dictation.preferences ? vocabularySummary(dictation.preferences) : undefined} />
+              <Nav value="vocabulary" title="Vocabulary" icon="book" detail={dictation.preferences ? vocabularySummary(dictation.preferences) : undefined} />
             </Section>
-            <Section title="Outside the app">
-              <Nav value="keyboard" title="Keyboard" icon="keyboard" detail={app.keyboardSession.active ? 'Active' : 'Setup'} />
+            <Section title="Other Apps">
+              <Nav value="keyboard" title="Keyboard" icon="keyboard" detail={app.keyboardSession.active ? 'Session On' : ''} />
               <Nav value="shortcuts" title="Shortcuts & Controls" icon="bolt" />
             </Section>
             <RecordingSounds unavailable={app.keyboardSession.active || app.keyboardSession.starting || app.phase !== 'idle'} />
-            <Section title="Agent" footer={<Text>Speak a command to an agent. To reply, record in the app while its answer is on screen.</Text>}>
+            <Section title="">
               <Nav value="agent" title="Agent Mode" icon="text.bubble" detail={draft.agentEnabled ? 'On' : 'Off'} />
             </Section>
             {draft.agentEnabled ? (
-              <Section title="MCP servers" footer={<Text>{`HTTP servers only. ${LAN}`}</Text>}>
+              <Section title="MCP Servers">
                 {draft.mcpServers.map(server => (
-                  <Nav key={server.id} value={`mcp:${server.id}`} title={server.name || 'Untitled server'} icon="server.rack" detail={server.enabled ? 'On' : 'Off'} />
+                  <Nav key={server.id} value={`mcp:${server.id}`} title={server.name.trim() || 'Untitled Server'} icon="server.rack" detail={server.enabled ? 'On' : 'Off'} />
                 ))}
                 <Button label="Add Server" systemImage="plus" onPress={addServer} modifiers={[disabled(draft.mcpServers.length >= 10)]} />
               </Section>
             ) : null}
             <Section
               title="Network"
-              footer={<Text>{draft.allowInsecureHTTP ? 'Audio, keys, and tokens can be read by anyone on your network.' : 'Needed for http:// endpoints on your LAN.'}</Text>}
+              footer={draft.allowInsecureHTTP ? <Text>Over HTTP, anyone on your network can read audio, transcripts, keys, and tokens.</Text> : undefined}
             >
               <Toggle label="Allow Unencrypted HTTP" isOn={draft.allowInsecureHTTP} onIsOnChange={toggleInsecure} />
             </Section>
           </Page>
           <NavigationDestination value="transcription">
             <Page actions={actions} title="Transcription">
-              <Section title="Speech recognition" footer={<Text>Used by Dictation and Agent Mode.</Text>}>
+              <Section title="">
                 <Picker
                   label="Source"
                   selection={draft.transcriptionSource}
                   onSelectionChange={v => set('transcriptionSource', v as MobileSettings['transcriptionSource'])}
                   modifiers={[pickerStyle('segmented')]}
                 >
-                  <Text modifiers={[tag('endpoint')]}>Endpoint</Text>
-                  <Text modifiers={[tag('on-device')]}>On this iPhone</Text>
+                  <Text modifiers={[tag('endpoint')]}>Speech Provider</Text>
+                  <Text modifiers={[tag('on-device')]}>On This iPhone</Text>
                 </Picker>
               </Section>
               {draft.transcriptionSource === 'on-device'
@@ -200,17 +200,18 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
 
           <NavigationDestination value="agent">
             <Page actions={actions} title="Agent Mode">
-              <Section title="" footer={<Text>Record a command or send a draft from Home. Tools can ask for approval before they run.</Text>}>
+              <Section title="" footer={draft.agentEnabled ? undefined : <Text>Ask questions or give commands by voice.</Text>}>
                 <Toggle label="Agent Mode" isOn={draft.agentEnabled} onIsOnChange={v => set('agentEnabled', v)} />
               </Section>
               {draft.agentEnabled ? <AgentProvider draft={draft} set={set} setDraft={setDraft} app={app} /> : null}
               {draft.agentEnabled ? (
                 <Section
-                  title="Custom instructions"
-                  footer={<Text>{`Added to Shuddhalekhan's built-in instructions. ${draft.customInstructions.length}/${AGENT_CUSTOM_INSTRUCTIONS_LIMIT}`}</Text>}
+                  title="Custom Instructions"
+                  footer={AGENT_CUSTOM_INSTRUCTIONS_LIMIT - draft.customInstructions.length <= 200
+                    ? <Text>{`${AGENT_CUSTOM_INSTRUCTIONS_LIMIT - draft.customInstructions.length === 1 ? '1 character' : `${AGENT_CUSTOM_INSTRUCTIONS_LIMIT - draft.customInstructions.length} characters`} left`}</Text> : undefined}
                 >
                   <Field
-                    label="Custom instructions"
+                    label="Custom Instructions"
                     placeholder="e.g. Answer in one short paragraph."
                     value={draft.customInstructions}
                     onChange={v => set('customInstructions', v)}
@@ -225,18 +226,18 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
 
           {draft.mcpServers.map(server => (
             <NavigationDestination key={server.id} value={`mcp:${server.id}`}>
-              <Page actions={actions} title={server.name || 'MCP server'}>
+              <Page actions={actions} title={server.name.trim() || 'MCP Server'}>
                 <Section title="">
                   <Toggle label="Enabled" isOn={server.enabled} onIsOnChange={enabled => setServer(server.id, { enabled })} />
                   <Field label="Name" value={server.name} onChange={name => setServer(server.id, { name })} prose />
                 </Section>
-                <Section title="" footer={<Text>Changing the endpoint or token resets this server's tool policies.</Text>}>
+                <Section title="" footer={<Text>Use a Streamable HTTP URL. For a server on your computer, enter its local IP address. Changing the endpoint or token resets tool approvals.</Text>}>
                   <Field label="Endpoint" placeholder="http://192.168.1.20:3000/mcp" url value={server.endpoint}
                     onChange={endpoint => setServer(server.id, { endpoint, toolPolicies: {} })} />
-                  <Field label="Bearer token" placeholder="Optional" secret value={server.token}
+                  <Field label="Bearer Token" placeholder="Optional" secret value={server.token}
                     onChange={token => setServer(server.id, { token, toolPolicies: {} })} />
                 </Section>
-                <Section title="" footer={<Text>New tools ask every time.</Text>}>
+                <Section title="">
                   <Nav value={`tools:${server.id}`} title="Tool Approval" detail={policySummary(server)} />
                 </Section>
                 <Section title="">
@@ -258,7 +259,7 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
 
 const policySummary = (server: MCPServerSettings) => {
   const count = Object.keys(server.toolPolicies ?? {}).length;
-  return count ? `${count} custom` : 'Ask Every Time';
+  return count ? `${count} Custom` : 'Ask Every Time';
 };
 
 // Set title="" on untitled sections so recycled SwiftUI views clear the previous heading.
@@ -266,19 +267,20 @@ function Page({ title, children, actions }: { actions: React.ReactNode; title: s
   return <Toolbar><Form modifiers={[navigationTitle(title), scrollDismissesKeyboard('interactively')]}>{children}</Form>{actions}</Toolbar>;
 }
 
+// Always LabeledContent, so rows with and without a value line up.
 function Nav({ value, title, icon, detail }: { value: string; title: string; icon?: Parameters<typeof Label>[0]['systemImage']; detail?: string }) {
   return (
     <NavigationLink value={value}>
-      {detail === undefined && icon ? <Label title={title} systemImage={icon} /> : <LabeledContent label={icon ? <Label title={title} systemImage={icon} /> : <Text>{title}</Text>}>
+      <LabeledContent label={icon ? <Label title={title} systemImage={icon} /> : <Text>{title}</Text>}>
         <Text>{detail ?? ''}</Text>
-      </LabeledContent>}
+      </LabeledContent>
     </NavigationLink>
   );
 }
 
 function Choice({ label, value, options, onChange, long }: { label: string; value: string; options: Option[]; onChange: (v: string) => void; long?: boolean }) {
   // A saved value missing from the list (e.g. a typed language code) stays visible and selected.
-  const list = options.some(o => o.value === value) ? options : [{ value, label: value }, ...options];
+  const list = options.some(o => o.value === value) ? options : [{ value, label: value || 'Choose…' }, ...options];
   return (
     <Picker label={label} selection={value} onSelectionChange={v => onChange(String(v))} modifiers={[pickerStyle(long ? 'navigationLink' : 'menu')]}>
       {list.map(o => <Text key={o.value} modifiers={[tag(o.value)]}>{o.label}</Text>)}
@@ -305,7 +307,7 @@ function Field({ label, value, onChange, placeholder, secret, url, multiline, pr
   }
   if (multiline) {
     return <TextField text={text} placeholder={placeholder ?? label} axis="vertical" maxLength={maxLength} onTextChange={onChange}
-      modifiers={[...input, lineLimit({ min: 3, max: 10 })]} />;
+      modifiers={[...input, lineLimit({ min: 3, max: 10 }), accessibilityLabel(label)]} />;
   }
   const Input = secret ? SecureField : TextField;
   return (
@@ -329,13 +331,13 @@ function RecordingSounds({ unavailable }: { unavailable: boolean }) {
       await speech?.setRecordingSounds?.(value);
       setEnabled(value);
     } catch {
-      Alert.alert('Not saved', 'Could not change recording sounds.');
+      Alert.alert('Not Saved', 'Could not change recording sounds.');
     } finally {
       setSaving(false);
     }
   };
   return (
-    <Section title="" footer={<Text>Applies immediately to in-app and keyboard recordings.</Text>}>
+    <Section title="">
       <Toggle label="Recording Sounds" isOn={enabled} onIsOnChange={value => { void toggle(value); }} modifiers={[disabled(saving)]} />
       <Button label="Preview Sound" systemImage="speaker.wave.2"
         modifiers={[disabled(!enabled || saving || unavailable)]}
@@ -344,13 +346,13 @@ function RecordingSounds({ unavailable }: { unavailable: boolean }) {
   );
 }
 
-const localLanguages = [{ value: '', label: 'Auto-detect' }, ...parakeetLanguages];
-const remoteLanguages = [{ value: '', label: 'Auto-detect' }, ...speechLanguages];
+const localLanguages = [{ value: '', label: 'Auto-Detect' }, ...parakeetLanguages];
+const remoteLanguages = [{ value: '', label: 'Auto-Detect' }, ...speechLanguages];
 const sarvamModes: Record<(typeof SARVAM_MODES)[number], string> = { transcribe: 'Transcribe', verbatim: 'Verbatim' };
-const scriptLabels: Record<TranscriptScript, string> = { native: 'Native script', roman: 'Roman', codemix: 'Code-mixed' };
-const transcriptionAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'header', label: 'Custom header' }];
-const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }, { value: 'api-key', label: 'API key header' }];
-const reasoning = Object.entries({ default: 'Provider default', none: 'None', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' })
+const scriptLabels: Record<TranscriptScript, string> = { native: 'Native Script', roman: 'Roman', codemix: 'Code-Mixed' };
+const transcriptionAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer Token' }, { value: 'header', label: 'Custom Header' }];
+const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer Token' }, { value: 'api-key', label: 'API Key Header' }];
+const reasoning = Object.entries({ default: 'Default', none: 'None', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max' })
   .map(([value, label]) => ({ value, label }));
 
 // Per-provider fields: only what the selected provider's request uses.
@@ -363,7 +365,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
   const usesDictionary = provider !== 'whisper-live-kit' && (provider !== 'nvidia-speech-nim' || draft.nimDictionary);
   return (
     <>
-      <Section title="Connection" footer={<Text>{preset?.placeholder && provider !== 'azure-speech' ? `Full URL including the path. ${LAN}` : 'Switching provider clears its saved credentials.'}</Text>}>
+      <Section title="Connection" footer={<Text>{preset?.placeholder && provider !== 'azure-speech' ? `Full URL, including the path. ${LAN}` : 'Switching providers clears saved credentials.'}</Text>}>
         <Choice label="Provider" value={provider} options={transcriptionProviders}
           onChange={v => setDraft(d => selectTranscriptionProvider(d, v as MobileSettings['transcriptionProvider']))} />
         {preset?.placeholder ? (
@@ -389,15 +391,15 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
           <Field label="Model" value={draft.transcriptionModel} onChange={v => set('transcriptionModel', v)} placeholder={preset?.model || 'Optional'} />
         ) : null}
         {auth ? <Choice label="Authentication" value={draft.transcriptionAuth} options={auth} onChange={v => set('transcriptionAuth', v as MobileSettings['transcriptionAuth'])} /> : null}
-        {auth && draft.transcriptionAuth === 'header' ? <Field label="Header name" value={draft.transcriptionHeaderName} onChange={v => set('transcriptionHeaderName', v)} /> : null}
-        {keyed || (auth && draft.transcriptionAuth !== 'none') ? <Field label="API key" secret value={draft.transcriptionKey} onChange={v => set('transcriptionKey', v)} /> : null}
+        {auth && draft.transcriptionAuth === 'header' ? <Field label="Header Name" value={draft.transcriptionHeaderName} onChange={v => set('transcriptionHeaderName', v)} /> : null}
+        {keyed || (auth && draft.transcriptionAuth !== 'none') ? <Field label="API Key" secret value={draft.transcriptionKey} onChange={v => set('transcriptionKey', v)} /> : null}
       </Section>
       {provider === 'google-cloud-speech-v2' ? (
-        <Section title="Service account JSON" footer={<Text>Stored in the iOS Keychain. Its private key signs the token request on this iPhone and is never sent.</Text>}>
-          <Field label="Service account JSON" value={draft.googleServiceAccount} onChange={v => set('googleServiceAccount', v)} multiline />
+        <Section title="Service Account JSON" footer={<Text>Kept in the Keychain. The private key never leaves this iPhone.</Text>}>
+          <Field label="Service Account JSON" placeholder="Paste the JSON key" value={draft.googleServiceAccount} onChange={v => set('googleServiceAccount', v)} multiline />
         </Section>
       ) : null}
-      <Section title="Language and script" footer={<Text>Regional variants help Azure, Google, and NVIDIA. Others receive the base language. Roman writes Hindi and Marathi in Latin letters, such as “tu kasa aahes”, for Dictation and Agent Mode.</Text>}>
+      <Section title="Language" footer={draft.transcriptionScript === 'roman' ? <Text>Hindi and Marathi in Latin letters, like “tu kasa aahes”.</Text> : undefined}>
         <Choice label="Language" long value={draft.language} options={provider === 'google-cloud-speech-v2' ? speechLanguages : remoteLanguages} onChange={v => set('language', v)} />
         <Choice label="Output Script" value={draft.transcriptionScript} options={TRANSCRIPT_SCRIPTS.filter(value => provider === 'sarvam' || value !== 'codemix').map(value => ({ value, label: scriptLabels[value] }))}
           onChange={v => set('transcriptionScript', v as MobileSettings['transcriptionScript'])} />
@@ -409,7 +411,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
         ) : null}
       </Section>
       {usesDictionary ? (
-        <Section title="Dictionary" footer={<Text>Sent to your provider as a hint for names and terms. Vocabulary, below, fixes spellings on this iPhone.</Text>}>
+        <Section title="Dictionary" footer={<Text>Sent to your speech provider as spelling hints.</Text>}>
           <Field label="Dictionary" placeholder="Shuddhalekhan, Parakeet, …" value={draft.dictionary} onChange={v => set('dictionary', v)} multiline prose />
         </Section>
       ) : null}
@@ -424,8 +426,8 @@ function AgentProvider({ draft, set, setDraft, app }: { draft: MobileSettings; s
   return (
     <>
       <Section title="" footer={<Text>{provider === 'openai-compatible'
-        ? `Full chat completions URL, e.g. LM Studio at http://<computer IP>:1234/v1/chat/completions. ${LAN}`
-        : 'Switching provider clears its saved key.'}</Text>}>
+        ? `Full chat completions URL. ${LAN}`
+        : 'Switching providers clears saved credentials.'}</Text>}>
         <Choice label="Provider" value={provider} options={agentProviders} onChange={v => setDraft(d => selectAgentProvider(d, v as MobileSettings['agentProvider']))} />
         {native ? (
           <Picker label="API" selection={draft.agentApiMode} onSelectionChange={v => setDraft(d => selectAgentApiMode(d, v as MobileSettings['agentApiMode']))} modifiers={[pickerStyle('menu')]}>
@@ -441,10 +443,10 @@ function AgentProvider({ draft, set, setDraft, app }: { draft: MobileSettings; s
             onChange={v => set('agentAuth', v as MobileSettings['agentAuth'])} />
         ) : null}
         {draft.agentAuth !== 'none' ? (
-          <Field label="API key" secret value={draft.agentKey} onChange={v => set('agentKey', v)} placeholder={provider === 'openai-compatible' ? 'Optional' : undefined} />
+          <Field label="API Key" secret value={draft.agentKey} onChange={v => set('agentKey', v)} placeholder={provider === 'openai-compatible' ? 'Optional' : undefined} />
         ) : null}
       </Section>
-      <Section title="" footer={<Text>A model that rejects the chosen effort fails the run.</Text>}>
+      <Section title="">
         <Choice label="Reasoning" value={draft.agentReasoning} options={reasoning} onChange={v => set('agentReasoning', v as MobileSettings['agentReasoning'])} />
         {native ? <Toggle label="Prompt Caching" isOn={draft.agentCache} onIsOnChange={v => set('agentCache', v)} /> : null}
       </Section>
@@ -466,14 +468,14 @@ function ChatGptProvider({ draft, set, setDraft, app }: { draft: MobileSettings;
     return () => { live = false; };
   }, [signedIn, app.listChatGptModels]);
 
-  const signOut = () => Alert.alert('Sign out of ChatGPT?', 'Agent Mode stops working until you sign in again.', [
+  const signOut = () => Alert.alert('Sign Out of ChatGPT?', 'Agent Mode stops working until you sign in again.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Sign Out', style: 'destructive', onPress: () => { void app.signOutChatGpt(); } },
   ]);
 
   const accountFooter = chatgpt.error ?? (signedIn && !chatgpt.planUsage
-    ? 'This sign-in did not grant plan usage. Sign out, then sign in again and allow it.'
-    : 'Runs use your ChatGPT plan instead of an API key.');
+    ? 'This sign-in didn’t allow plan usage. Sign out, then sign in and allow it.'
+    : 'Uses your ChatGPT plan instead of an API key.');
   return (
     <>
       <Section title="" footer={<Text modifiers={chatgpt.error ? [foregroundStyle(color.red)] : undefined}>{accountFooter}</Text>}>
@@ -485,14 +487,14 @@ function ChatGptProvider({ draft, set, setDraft, app }: { draft: MobileSettings;
         ) : null}
         {signedIn ? (
           <>
-            <LabeledContent label="Account"><Text>{chatgpt.email ?? 'Signed in'}</Text></LabeledContent>
+            <LabeledContent label="Account"><Text>{chatgpt.email ?? 'Signed In'}</Text></LabeledContent>
             <Link label="Manage Usage" destination={USAGE_URL} />
             <Button label="Sign Out" role="destructive" onPress={signOut} />
           </>
         ) : null}
       </Section>
       {signedIn ? (
-        <Section title="" footer={modelsError ? <Text modifiers={[foregroundStyle(color.red)]}>{modelsError}</Text> : <Text>A model that rejects the chosen effort fails the run.</Text>}>
+        <Section title="" footer={modelsError ? <Text modifiers={[foregroundStyle(color.red)]}>{modelsError}</Text> : undefined}>
           {models?.length
             ? <Choice label="Model" value={draft.agentModel} options={models.map(m => ({ value: m.id, label: m.label }))} onChange={v => set('agentModel', v)} />
             : models || modelsError
@@ -505,13 +507,13 @@ function ChatGptProvider({ draft, set, setDraft, app }: { draft: MobileSettings;
   );
 }
 
-const modelName = (language: string) => localModelKey(language) === 'english' ? 'Parakeet v2 (English)' : 'Parakeet v3 (multilingual)';
+const modelName = (language: string) => localModelKey(language) === 'english' ? 'Parakeet v2 (English)' : 'Parakeet v3 (Multilingual)';
 
 // Downloads stay opt-in: every install path asks first.
 function confirmModelInstall(app: App, language: string) {
   Alert.alert(
-    'Download about 0.5 GB?',
-    `Shuddhalekhan downloads ${modelName(language)} and installs it in the app. Use Wi-Fi; cellular data charges may apply. iOS then prepares the model, which can take a few minutes the first time.`,
+    'Download Parakeet?',
+    `${modelName(language)} is about 500 MB. Wi‑Fi is best.`,
     [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Download', onPress: () => { void app.installLocalModel(normalizeLanguage(language)); } },
@@ -526,24 +528,24 @@ function OnDevice({ draft, set, app }: { draft: MobileSettings; set: Set; app: A
   const name = modelName(draft.language);
   const preparing = app.preparingModel;
   const confirmInstall = () => confirmModelInstall(app, draft.language);
-  const languages = 'Parakeet supports 25 European languages, not Hindi or Marathi; use an endpoint for those.';
-  const footer = model.kind === 'unavailable' ? 'Install the updated app to use on-device Parakeet. It requires iOS 17 or later.'
-    : model.kind === 'downloading' ? 'Keep Shuddhalekhan open until the download finishes.'
-      : model.kind === 'installing' ? 'The first time can take a few minutes.'
-        : model.kind === 'ready' ? `Agent Mode still sends the transcript to your agent provider. ${languages}`
+  const languages = 'Hindi and Marathi need a speech provider.';
+  const footer = model.kind === 'unavailable' ? 'Needs the latest app and iOS 17 or later.'
+    : model.kind === 'downloading' ? 'Keep the app open until it finishes.'
+      : model.kind === 'installing' ? 'This can take a few minutes.'
+        : model.kind === 'ready' ? (draft.agentEnabled ? 'Agent Mode still sends transcripts to your agent provider.' : languages)
           : model.kind === 'error' ? model.message
-            : preparing ? 'Wait for the installed model to finish preparing.'
-              : `One-time download of about 0.5 GB. ${languages}`;
+            : preparing ? 'Preparing…'
+              : `About 500 MB. ${languages}`;
 
   return (
-    <Section title="Offline speech" footer={<Text modifiers={model.kind === 'error' ? [foregroundStyle(color.red)] : undefined}>{footer}</Text>}>
+    <Section title="" footer={<Text modifiers={model.kind === 'error' ? [foregroundStyle(color.red)] : undefined}>{footer}</Text>}>
       <Choice label="Language" long value={draft.language} options={localLanguages} onChange={v => set('language', v)} />
       <LabeledContent label="Model">
         <Text>{model.kind === 'ready' ? 'Installed' : model.kind === 'checking' ? 'Checking…' : model.kind === 'unavailable' ? 'Unavailable' : name}</Text>
       </LabeledContent>
       {model.kind === 'downloading' || model.kind === 'installing' ? (
         <ProgressView value={model.kind === 'downloading' ? model.fraction : null}>
-          <Text>{model.kind === 'downloading' ? `Downloading… ${Math.round(model.fraction * 100)}%` : 'Preparing for this iPhone…'}</Text>
+          <Text>{model.kind === 'downloading' ? `Downloading… ${Math.round(model.fraction * 100)}%` : 'Preparing…'}</Text>
         </ProgressView>
       ) : null}
       {model.kind === 'missing' || model.kind === 'error' ? (

@@ -9,6 +9,7 @@ export const ReducedMotionContext = createContext(true);
 export const color = {
   blue: '#64ACFF',
   primary: '#0064D8',
+  agentPrimary: '#AD3F27',
   vermilion: '#FF866C',
   canvas: '#000000',
   page: '#000000',
@@ -47,7 +48,7 @@ export function Button({ label, onPress, kind = 'secondary', small, wide, disabl
 }) {
   const filled = (kind === 'primary' || kind === 'agent') && wide;
   const ink = filled ? color.onSignal : kind === 'destructive' ? color.red : kind === 'agent' ? color.vermilion : kind === 'secondary' ? color.text : color.blue;
-  const backgroundColor = filled ? color.primary
+  const backgroundColor = filled ? (kind === 'agent' ? color.agentPrimary : color.primary)
     : (wide && kind !== 'ghost') || kind === 'secondary' ? color.raised : 'transparent';
   return (
     <Pressable
@@ -75,9 +76,28 @@ export function ActionRow({ title, detail, onPress, disabled, download }: {
         <Text style={type.body}>{title}</Text>
         {detail ? <Text style={type.footnote}>{detail}</Text> : null}
       </View>
-      {download ? <View pointerEvents="none" accessibilityElementsHidden>
-        <Host style={{ width: 24, height: 24 }} colorScheme="dark"><Image systemName="arrow.down.circle" size={21} color={color.blue} /></Host>
-      </View> : <View style={styles.chevron} /> }
+      {download ? <Glyph name="arrow.down.circle" size={21} tint={color.blue} /> : <Glyph name="chevron.right" size={14} tint={color.muted} />}
+    </Pressable>
+  );
+}
+
+type SFSymbol = Parameters<typeof Image>[0]['systemName'];
+
+/** A decorative SF Symbol inside React Native layout; the control around it carries the label. */
+export function Glyph({ name, size, tint }: { name: SFSymbol; size: number; tint: string }) {
+  return (
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Host style={{ width: size + 4, height: size + 4 }} colorScheme="dark"><Image systemName={name} size={size} color={tint} /></Host>
+    </View>
+  );
+}
+
+/** A toolbar button that shows only a symbol, like the gear in a navigation bar. */
+export function IconButton({ symbol, label, onPress, disabled }: { symbol: SFSymbol; label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
+      hitSlop={8} style={({ pressed }) => [styles.icon, { opacity: disabled ? 0.4 : pressed ? 0.5 : 1 }]}>
+      <Glyph name={symbol} size={22} tint={color.blue} />
     </Pressable>
   );
 }
@@ -87,7 +107,7 @@ export function Card({ children, agent }: { children: ReactNode; agent?: boolean
 }
 
 export const styles = StyleSheet.create({
-  chevron: { width: 9, height: 9, borderTopWidth: 2, borderRightWidth: 2, borderColor: color.muted, transform: [{ rotate: '45deg' }] },
+  icon: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   group: { borderRadius: 16, overflow: 'hidden', backgroundColor: color.hairline, gap: StyleSheet.hairlineWidth },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 16, paddingVertical: 12, gap: 12 },
   card: {

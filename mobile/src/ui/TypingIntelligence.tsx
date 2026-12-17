@@ -10,7 +10,7 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 import { getTapLearning, onTapLearning, type DictationPreferences } from '../dictation-preferences';
 import {
-  currentKeys, keyboardAutocorrect, fullEvidenceTaps, keyDiagram, keyRows, tapLearningState,
+  currentKeys, keyboardAutocorrect, keyDiagram, keyRows, tapLearningState,
   type TapLearningKeys, type TapLearningReport, type TapLearningState,
 } from '../tap-learning';
 import { color } from './kit';
@@ -35,63 +35,39 @@ function useTapLearning() {
 }
 
 const status: Record<TapLearningState['kind'], { title: string; detail: string }> = {
-  off: { title: 'Off', detail: 'The keyboard doesn’t learn where you tap, and reads only the standard key centres.' },
-  turningOn: {
-    title: 'Waiting for the keyboard',
-    detail: 'Turns on the next time the keyboard connects to a keyboard session, which needs Allow Full Access. Start a session, then switch to Shuddhalekhan in any app.',
-  },
-  resetPending: {
-    title: 'Reset waiting for the keyboard',
-    detail: 'The keyboard forgets where you tap the next time it connects to a keyboard session, which needs Allow Full Access. Until then, it can still use what it learned.',
-  },
-  sessionOnly: {
-    title: 'Learning until the keyboard closes',
-    detail: 'Without Full Access, the keyboard keeps what it learns in memory and forgets it when iOS closes the keyboard.',
-  },
-  learning: { title: 'Learning', detail: 'Autocorrect keeps using the standard key centres until there is enough to go on.' },
-  standingBy: {
-    title: 'Learned, standing by',
-    detail: 'Autocorrect uses the standard key centres for now: your recent taps fit them better, or the keyboard’s language doesn’t correct by where you tap. It switches to yours when they fit again.',
-  },
-  active: {
-    title: 'In use',
-    detail: 'Autocorrect reads your personal key centres in fields where it corrects. They can change which correction it picks, but it never corrects a word it would leave alone with the standard centres.',
-  },
+  off: { title: 'Off', detail: 'Turning learning off keeps your tap data until you reset it.' },
+  turningOn: { title: 'Waiting for Keyboard', detail: 'Turns on at the next keyboard session with Full Access.' },
+  resetPending: { title: 'Reset Pending', detail: 'Resets at the next keyboard session with Full Access.' },
+  sessionOnly: { title: 'Learning (Temporary)', detail: 'Without Full Access, learned taps are forgotten when the keyboard closes.' },
+  learning: { title: 'Learning', detail: 'Autocorrect uses your taps once it has enough of them.' },
+  standingBy: { title: 'Not in Use', detail: 'Your recent taps fit the standard keys better, or your keyboard language doesn’t use tap learning.' },
+  active: { title: 'In Use', detail: 'Autocorrect reads where you tap. It never corrects a word it would otherwise leave alone.' },
 };
 
-const autocorrectOff = {
-  title: 'Learned, Autocorrect is off',
-  detail: 'The keyboard keeps what it learned. Only autocorrect reads it, so nothing does while Autocorrect is off.',
-};
+const autocorrectOff = { title: 'Autocorrect Off', detail: 'What it learned is kept for when Autocorrect is back on.' };
 
 /** The keyboard reports its profile whether or not Autocorrect, which reads it, is on, and which it is. */
 function statusOf(state: Exclude<TapLearningState, { kind: 'off' }>, autocorrectIsOff: boolean) {
   return autocorrectIsOff && (state.kind === 'active' || state.kind === 'standingBy') ? autocorrectOff : status[state.kind];
 }
 
-const autocorrectPendingNote = ' Autocorrect’s new setting reaches the keyboard the next time it connects to a keyboard session.';
+const autocorrectPendingNote = ' The Autocorrect change applies at the next keyboard session.';
 
 function footer(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
   const note = autocorrectPending ? autocorrectPendingNote : '';
-  return `${footerText(state, autocorrectIsOff)}${note}`;
+  return `${footerText(state, autocorrectIsOff && !autocorrectPending)}${note}`;
 }
 
 function footerText(state: TapLearningState, autocorrectIsOff: boolean) {
   if (state.kind === 'off') {
     // Whether the keyboard still learns is unknown here: the app dropped its report on reset.
-    if (state.resetPending) {
-      return 'The keyboard forgets where you tap the next time it connects to a keyboard session, which needs Allow Full Access, and turns learning off if it hasn’t yet. Until then, it keeps what it learned.';
-    }
-    if (state.pending) return 'Turns off the next time the keyboard connects to a keyboard session. Once off, what it learned stays on the keyboard, unused, until you reset it.';
+    if (state.resetPending) return 'Resets and turns off at the next keyboard session with Full Access.';
+    if (state.pending) return 'Turns off at the next keyboard session. What it learned is kept until you reset it.';
     return status.off.detail;
   }
   if (!autocorrectIsOff || state.kind === 'active' || state.kind === 'standingBy') return statusOf(state, autocorrectIsOff).detail;
-  // Learning's and a pending reset's own notes speak of autocorrect using what it learned.
-  if (state.kind === 'learning' || state.kind === 'resetPending') {
-    const reset = state.kind === 'resetPending' ? ' The keyboard forgets where you tap the next time it connects to a keyboard session, which needs Allow Full Access.' : '';
-    return `Autocorrect is off, so nothing reads what the keyboard learns until you turn it back on.${reset}`;
-  }
-  return `Autocorrect is off, so nothing reads what the keyboard learns until you turn it back on. ${status[state.kind].detail}`;
+  const reset = state.kind === 'resetPending' ? ` ${status.resetPending.detail}` : '';
+  return `Turn on Autocorrect to use learned taps.${state.kind === 'learning' || state.kind === 'resetPending' ? reset : ` ${status[state.kind].detail}`}`;
 }
 
 export function TypingIntelligence({ preferences, update }: { preferences: DictationPreferences; update: Update }) {
@@ -101,7 +77,7 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
   const { off: autocorrectIsOff, pending: autocorrectPending } = keyboardAutocorrect(state, preferences, stored);
   const reset = () => Alert.alert(
     'Reset Tap Learning?',
-    'The keyboard forgets where you tap the next time it connects to a keyboard session, and this page forgets what the keyboard reported now.',
+    'Erases learned key centres when the keyboard next connects with Full Access.',
     [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Reset', style: 'destructive', onPress: () => { void update({ adaptiveTouchResetAt: Date.now() / 1000 }).then(read); } },
@@ -111,40 +87,24 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
   return (
     <>
       <Section
-        title="Learn where I tap"
+        title=""
         footer={<Text>{footer(state, autocorrectIsOff, autocorrectPending)}</Text>}
       >
         <Toggle label="Learn Where I Tap" isOn={preferences.adaptiveTouch ?? false} onIsOnChange={adaptiveTouch => { void update({ adaptiveTouch }); }} />
         {state.kind !== 'off' ? <LabeledContent label="Status"><Text>{statusOf(state, autocorrectIsOff).title}</Text></LabeledContent> : null}
         {state.kind === 'learning' || state.kind === 'sessionOnly' ? <Progress {...state} /> : null}
-        {stored && state.kind !== 'off' ? (
-          <LabeledContent label="Last report">
-            <Text>{new Date(stored.receivedAt * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</Text>
-          </LabeledContent>
-        ) : null}
       </Section>
 
       {keys ? <WhereTapsLand keys={keys} /> : state.kind === 'learning' || state.kind === 'sessionOnly' ? (
-        <Section title="Where your taps land" footer={<Text>Shows here once a letter key has a few learned taps to average and the keyboard has reported them.</Text>}>
-          <Text modifiers={[foregroundStyle(color.muted)]}>Not enough taps on any key yet.</Text>
+        <Section title="Where Your Taps Land">
+          <Text modifiers={[foregroundStyle(color.muted)]}>Not enough taps yet.</Text>
         </Section>
       ) : null}
 
-      <Section
-        title="Privacy"
-        footer={<Text>
-          The keyboard learns only from words it can tell you meant: kept as typed, a suggestion you picked, or a word you fixed. It
-          never learns in password, email, web address, or other fields that turn off autocorrection. It keeps, per key, the weighted
-          average of where your recent taps landed and how many taps that rests on: no letters, words, times, or single taps. With
-          Full Access it saves these on this iPhone, left out of backups; without, it forgets them when iOS closes the keyboard. It
-          sends the same averages to this app over the keyboard session, a connection inside this iPhone, and this app keeps only the
-          latest report, also left out of backups.
-        </Text>}
-      >
-        <Text>What tap learning keeps never leaves this iPhone.</Text>
-      </Section>
-
-      <Section footer={<Text>Erases what the keyboard learned the next time it connects to a keyboard session. Turning learning off keeps it, unused, until you reset.</Text>}>
+      <Section title="" footer={<Text>
+        Only per-key tap averages and counts are kept, on this iPhone and out of backups. The keyboard never learns in password,
+        email, or web address fields.
+      </Text>}>
         <Button label="Reset Tap Learning" role="destructive" onPress={reset} />
       </Section>
     </>
@@ -156,8 +116,8 @@ function Progress({ taps, neededTaps, sessions, neededSessions }: { taps: number
   return (
     <>
       <ProgressView value={fraction} modifiers={[accessibilityLabel('Learning progress')]} />
-      <LabeledContent label="Learned taps"><Text modifiers={[monospacedDigit()]}>{`${Math.min(taps, neededTaps)} of ${neededTaps}`}</Text></LabeledContent>
-      <LabeledContent label="Typing sessions"><Text modifiers={[monospacedDigit()]}>{`${Math.min(sessions, neededSessions)} of ${neededSessions}`}</Text></LabeledContent>
+      <LabeledContent label="Learned Taps"><Text modifiers={[monospacedDigit()]}>{`${Math.min(taps, neededTaps)} of ${neededTaps}`}</Text></LabeledContent>
+      <LabeledContent label="Typing Sessions"><Text modifiers={[monospacedDigit()]}>{`${Math.min(sessions, neededSessions)} of ${neededSessions}`}</Text></LabeledContent>
     </>
   );
 }
@@ -174,15 +134,14 @@ function WhereTapsLand({ keys }: { keys: TapLearningKeys }) {
   const ring = dot + 6;
   return (
     <Section
-      title="Where your taps land"
-      footer={<Text>{`Averages, not a record of each tap. A dot is the weighted average of where your recent taps on that key landed; fainter dots rest on fewer taps (full at ${fullEvidenceTaps}). A ring is the personal centre autocorrect reads while learning is in use. It moves toward the dot in small steps, at most 30% of a key from the standard centre, and on a key with few taps of its own it follows the keys around it.`}</Text>}
+      title="Where Your Taps Land"
     >
       <ZStack
         alignment="topLeading"
         modifiers={[
           frame({ width: diagram.width, height: diagram.height, alignment: 'topLeading' }),
           accessibilityElement('ignore'),
-          accessibilityLabel(`Keyboard diagram: averages for ${learned.length} keys, ${moved.length} with moved centres. Key by key below lists each one.`),
+          accessibilityLabel(`Keyboard diagram: averages for ${learned.length} keys, ${moved.length} with moved centres. Key by Key below lists each one.`),
         ]}
       >
         {diagram.keys.map(k => (
@@ -216,14 +175,14 @@ function WhereTapsLand({ keys }: { keys: TapLearningKeys }) {
         ))}
       </ZStack>
       <HStack spacing={16} modifiers={[accessibilityHidden(true)]}>
-        <Legend shape="dot" label="Average landing" />
-        <Legend shape="ring" label="Personal centre" />
+        <Legend shape="dot" label="Average Tap" />
+        <Legend shape="ring" label="Learned Key Centre" />
       </HStack>
-      <DisclosureGroup label="Key by key">
+      <DisclosureGroup label="Key by Key">
         {keyRows(keys).map(row => (
           <VStack key={row.id} alignment="leading" spacing={2} modifiers={[accessibilityElement('combine')]}>
             <Text>{row.title}</Text>
-            <Text modifiers={[font({ size: 13 }), foregroundStyle(color.muted)]}>{row.detail}</Text>
+            <Text modifiers={[font({ textStyle: 'footnote' }), foregroundStyle(color.muted)]}>{row.detail}</Text>
           </VStack>
         ))}
       </DisclosureGroup>
@@ -237,7 +196,7 @@ function Legend({ shape, label }: { shape: 'dot' | 'ring'; label: string }) {
       <Circle modifiers={shape === 'dot'
         ? [foregroundStyle(color.blue), frame({ width: 8, height: 8 })]
         : [foregroundStyle(clear), frame({ width: 12, height: 12 }), centreRing]} />
-      <Text modifiers={[font({ size: 13 }), foregroundStyle(color.muted)]}>{label}</Text>
+      <Text modifiers={[font({ textStyle: 'footnote' }), foregroundStyle(color.muted)]}>{label}</Text>
     </HStack>
   );
 }

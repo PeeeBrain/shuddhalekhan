@@ -58,7 +58,7 @@ export function onTapLearning(listener: () => void): () => void {
 
 export function vocabularySummary(preferences: DictationPreferences) {
   const count = preferences.vocabulary.length;
-  return preferences.vocabularyEnabled ? `${count} ${count === 1 ? 'term' : 'terms'}` : 'Off';
+  return preferences.vocabularyEnabled ? `${count} ${count === 1 ? 'Term' : 'Terms'}` : 'Off';
 }
 
 export function styleLabel(style: DictationStyle) {
