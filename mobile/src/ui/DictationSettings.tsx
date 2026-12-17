@@ -7,7 +7,7 @@ import {
   accessibilityAddTraits, accessibilityElement, accessibilityHidden, autocorrectionDisabled, disabled, font, foregroundStyle,
   pickerStyle, submitLabel, tag, textInputAutocapitalization,
 } from '@expo/ui/swift-ui/modifiers';
-import type { DictationPreferences, DictationStyle, SessionMinutes } from '../dictation-preferences';
+import { styleLabel, vocabularySummary, type DictationPreferences, type DictationStyle, type SessionMinutes } from '../dictation-preferences';
 import { isParakeetLanguage, languageLabel } from '../languages';
 import { agentCredentialsReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
@@ -25,9 +25,6 @@ const dictationStyles = [
   { value: 'notes', label: 'Notes', description: 'Say “new line”, “new paragraph”, or “bullet” to format as you speak.' },
   { value: 'verbatim', label: 'Verbatim', description: 'Keeps exactly what the recognizer heard, with minimal changes.' },
 ] satisfies { value: Exclude<DictationStyle, 'legacy'>; label: string; description: string }[];
-
-/** Upgraded installs keep their pre-style output ('legacy') until they pick a style. */
-const styleLabel = (style: DictationStyle) => dictationStyles.find(s => s.value === style)?.label ?? 'Original';
 
 const sessionPresets = [5, 10, 15, 30] satisfies SessionMinutes[];
 
@@ -63,11 +60,11 @@ export function DictationOutput({ dictation }: { dictation: Dictation }) {
         </NavigationLink>
         <NavigationLink value="vocabulary">
           <LabeledContent label={<Label title="Vocabulary" systemImage="plus" />}>
-            <Text>{preferences.vocabularyEnabled ? `${preferences.vocabulary.length} terms` : 'Off'}</Text>
+            <Text>{vocabularySummary(preferences)}</Text>
           </LabeledContent>
         </NavigationLink>
       </Section>
-      <Section footer={<Text>{cleanupFooter}</Text>}>
+      <Section title="" footer={<Text>{cleanupFooter}</Text>}>
         <Toggle
           label="Clean Up with Apple Intelligence"
           isOn={preferences.cleanupEnabled}
@@ -83,7 +80,7 @@ export function DictationOutput({ dictation }: { dictation: Dictation }) {
 export function StylePicker({ preferences, update }: { preferences: DictationPreferences; update: Update }) {
   const footer = preferences.style === 'legacy'
     ? 'You are using the original formatting from before styles. Choose one to change how new dictation looks; past results stay as they are.'
-    : 'Applies to your next dictation. You can also change it from the keyboard.';
+    : `${dictationStyles.find(s => s.value === preferences.style)?.description} Applies to your next dictation.`;
   return (
     <Section title={`Current style · ${styleLabel(preferences.style)}`} footer={<Text>{footer}</Text>}>
       <Picker
@@ -96,10 +93,7 @@ export function StylePicker({ preferences, update }: { preferences: DictationPre
         modifiers={[pickerStyle('inline')]}
       >
         {dictationStyles.map(style => (
-          <VStack key={style.value} alignment="leading" spacing={2} modifiers={[tag(style.value)]}>
-            <Text>{style.label}</Text>
-            <Text modifiers={[font({ textStyle: 'footnote' }), foregroundStyle(color.muted)]}>{style.description}</Text>
-          </VStack>
+          <Text key={style.value} modifiers={[tag(style.value)]}>{style.label}</Text>
         ))}
       </Picker>
     </Section>
@@ -136,7 +130,7 @@ export function VocabularyEditor({ preferences, update }: { preferences: Dictati
 
   return (
     <>
-      <Section footer={<Text>Fixes the spelling of names and terms after transcription, on this iPhone. Never sent to a provider, and it doesn't change what the recognizer hears.</Text>}>
+      <Section title="" footer={<Text>Fixes the spelling of names and terms after transcription, on this iPhone. Never sent to a provider, and it doesn't change what the recognizer hears.</Text>}>
         <Toggle label="Use Vocabulary" isOn={preferences.vocabularyEnabled} onIsOnChange={vocabularyEnabled => { void update({ vocabularyEnabled }); }} />
       </Section>
       <Section
@@ -252,6 +246,17 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
 
   return (
     <>
+      <Section
+        title="Setup"
+        footer={<Text>In iOS Settings, open Keyboards and enable Shuddhalekhan and Allow Full Access. Switch to Shuddhalekhan in the practice field to verify access.</Text>}
+      >
+        {checks.map(check => <CheckRow key={check.title} check={check} />)}
+        {microphone === 'undetermined' ? <Button label="Allow Microphone" systemImage="mic" onPress={() => { void requestMicrophone(); }} /> : null}
+        {canInstall ? <ModelDownload retry={app.localModel.kind === 'error'} preparing={app.preparingModel} onPress={onInstallModel} /> : null}
+        {app.settings.agentEnabled && !agentReady ? <NavigationLink value="agent"><Text>Set Up Agent Mode</Text></NavigationLink> : null}
+        <Link label="Open iOS Settings" destination="app-settings:" />
+      </Section>
+
       {session.active || model.state === 'ok' ? (
         <Section title="Keyboard session">
           {session.active ? (
@@ -273,15 +278,13 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
         {/* The app stays in front while practising, so re-read the keyboard checks when the field loses focus. */}
         <TextField text={practice} placeholder="Try the keyboard here" onFocusChange={focused => { if (!focused) refresh(); }} />
       </Section>
-      <Section
-        title="Setup"
-        footer={<Text>In iOS Settings, open Keyboards and enable Shuddhalekhan and Allow Full Access. Start a session to verify both.</Text>}
-      >
-        {checks.map(check => <CheckRow key={check.title} check={check} />)}
-        {microphone === 'undetermined' ? <Button label="Allow Microphone" systemImage="mic" onPress={() => { void requestMicrophone(); }} /> : null}
-        {canInstall ? <ModelDownload retry={app.localModel.kind === 'error'} preparing={app.preparingModel} onPress={onInstallModel} /> : null}
-        {app.settings.agentEnabled && !agentReady ? <NavigationLink value="agent"><Text>Set Up Agent Mode</Text></NavigationLink> : null}
-        <Link label="Open iOS Settings" destination="app-settings:" />
+      <Section title="Test dictation" footer={<Text>{trouble}</Text>}>
+        <Steps steps={[
+          session.active ? 'Your keyboard session is on.' : model.state === 'ok' ? 'Start a keyboard session above.' : 'Download the model, then start a keyboard session.',
+          'Tap the practice field above.',
+          'Hold the globe key and choose Shuddhalekhan.',
+          'Tap the mic. When Listening appears, speak and tap ✓. Or hold the mic and release to finish.',
+        ]} />
       </Section>
 
       {preferences?.autocorrect !== undefined ? (
@@ -311,14 +314,6 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
         </Section>
       ) : null}
 
-      <Section title="Test dictation" footer={<Text>{trouble}</Text>}>
-        <Steps steps={[
-          session.active ? 'Your keyboard session is on.' : model.state === 'ok' ? 'Start a keyboard session above.' : 'Download the model, then start a keyboard session.',
-          'Tap the practice field at the top.',
-          'Hold the globe key and choose Shuddhalekhan.',
-          'Tap the mic. When Listening appears, speak and tap ✓. Or hold the mic and release to finish.',
-        ]} />
-      </Section>
       <Section title="While you type">
         <Text>Slide from Dictate to change writing style during a session. Tap ✕ to discard a recording.</Text>
         <Text>On iOS 26 or later, try Dictate without a session. The first use may download a separate speech model over Wi-Fi or cellular. Keep the keyboard open until it is ready.</Text>

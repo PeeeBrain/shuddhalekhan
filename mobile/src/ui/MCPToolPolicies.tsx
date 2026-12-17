@@ -56,7 +56,7 @@ export function MCPToolPolicies({ server, allowHTTP, onChange }: {
 
   return (
     <Form modifiers={[navigationTitle('Tool Approval'), searchable(search, { prompt: 'Search tools', onChange: setQuery })]}>
-      <Section footer={<Text modifiers={discovery.phase === 'failed' ? [foregroundStyle(color.red)] : undefined}>
+      <Section title="" footer={<Text modifiers={discovery.phase === 'failed' ? [foregroundStyle(color.red)] : undefined}>
         {discovery.phase === 'failed' ? discovery.error : 'Discovery lists tools without running them. Changes apply when you save.'}
       </Text>}>
         {discovery.phase === 'loading'
@@ -65,7 +65,7 @@ export function MCPToolPolicies({ server, allowHTTP, onChange }: {
             onPress={() => { void discover(); }} modifiers={[disabled(!server.endpoint.trim())]} />}
       </Section>
       {shown.length ? shown.map(name => (
-        <Section key={name} footer={tools.get(name)?.description ? <Text>{tools.get(name)?.description ?? ''}</Text> : undefined}>
+        <Section key={name} title="" footer={tools.get(name)?.description ? <Text>{tools.get(name)?.description ?? ''}</Text> : undefined}>
           <Picker label={name} selection={toolApprovalPolicy(server, name)} onSelectionChange={v => setPolicy(name, String(v))} modifiers={[pickerStyle('menu')]}>
             <Text modifiers={[tag('alwaysAsk')]}>Ask Every Time</Text>
             <Text modifiers={[tag('alwaysAllow')]}>Always Allow</Text>
@@ -73,7 +73,7 @@ export function MCPToolPolicies({ server, allowHTTP, onChange }: {
           </Picker>
         </Section>
       )) : discovery.phase === 'ready' || query.trim() ? (
-        <Section><Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
+        <Section title=""><Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
           {query.trim() ? 'No matching tools.' : 'This server advertises no tools.'}
         </Text></Section>
       ) : null}

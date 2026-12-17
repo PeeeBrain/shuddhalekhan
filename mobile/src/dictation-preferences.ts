@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { speech } from './native-speech';
-import { preferencesSchema, type DictationPreferences } from './dictation-preference-schema';
+import { preferencesSchema, type DictationPreferences, type DictationStyle } from './dictation-preference-schema';
 import { tapLearningSchema, type TapLearningReport } from './tap-learning';
 
 export type { DictationPreferences, DictationStyle, SessionMinutes } from './dictation-preference-schema';
@@ -54,4 +54,13 @@ export function onTapLearning(listener: () => void): () => void {
   if (!speech?.getTapLearning) return () => {};
   const subscription = speech.addListener('onTapLearning', listener);
   return () => subscription.remove();
+}
+
+export function vocabularySummary(preferences: DictationPreferences) {
+  const count = preferences.vocabulary.length;
+  return preferences.vocabularyEnabled ? `${count} ${count === 1 ? 'term' : 'terms'}` : 'Off';
+}
+
+export function styleLabel(style: DictationStyle) {
+  return style === 'legacy' ? 'Original' : style.charAt(0).toUpperCase() + style.slice(1);
 }

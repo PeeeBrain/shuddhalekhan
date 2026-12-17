@@ -31,6 +31,17 @@ export default function App() {
 
 function Main() {
   const app = useMobileApp();
+  const [picked, setPicked] = useState(app.intent);
+  // Loading also happens on Settings save. Only a new operation or result takes over the selected tab.
+  useEffect(() => {
+    if (app.phase !== 'idle' && app.phase !== 'loading') setPicked(app.intent);
+  }, [app.phase, app.intent]);
+  useEffect(() => {
+    if (app.runId) setPicked('agent');
+  }, [app.runId]);
+  useEffect(() => {
+    if (app.status === 'Dictation ready to copy.') setPicked('dictation');
+  }, [app.status, app.transcript]);
   // null = Home; otherwise Settings, opened at an optional page.
   const [settings, setSettings] = useState<{ page?: SettingsPage } | null>(null);
   const [reviewingApproval, setReviewingApproval] = useState<string | null>(null);
@@ -44,7 +55,7 @@ function Main() {
     void getDictationReadiness().then(r => setOnboarding(prev => prev ?? r.microphone === 'undetermined'), () => setOnboarding(prev => prev ?? false));
   }, []);
   useEffect(() => { if (app.keyboardSession.active) setOnboarding(false); }, [app.keyboardSession.active]);
-  useEffect(() => { if (app.activityOpenCount) { setSettings(null); setOnboarding(false); } }, [app.activityOpenCount]);
+  useEffect(() => { if (app.activityOpenCount) { setPicked('agent'); setSettings(null); setOnboarding(false); } }, [app.activityOpenCount]);
   // The Control Center tile dictates on Home, so leave Settings when it opens the app.
   useEffect(() => { if (app.controlDictationOpenCount) { setSettings(null); setOnboarding(false); } }, [app.controlDictationOpenCount]);
 
@@ -53,7 +64,7 @@ function Main() {
       {onboarding === null ? null : onboarding ? <Onboarding app={app} onDone={page => { setOnboarding(false); if (page) setSettings({ page }); }} /> : settings ? (
         <SettingsScreen app={app} initialPage={settings.page} onClose={() => setSettings(null)} />
       ) : (
-        <HomeScreen app={app} onOpenSettings={page => setSettings({ page })} onReviewApproval={() => setReviewingApproval(app.approval?.approvalId ?? null)} />
+        <HomeScreen app={app} picked={picked} setPicked={setPicked} onOpenSettings={page => setSettings({ page })} onReviewApproval={() => setReviewingApproval(app.approval?.approvalId ?? null)} />
       )}
       <ApprovalSheet approval={app.approval && (!app.approvalNotified || reviewingApproval === app.approval.approvalId || app.approvalReviewId === app.approval.approvalId) ? app.approval : null} onResolve={app.resolveApproval} />
     </>
