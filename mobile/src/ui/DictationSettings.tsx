@@ -302,7 +302,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
       ) : null}
 
       {preferences ? (
-        <Section title="" footer={<Text>The mic stays open during a session. Only audio between Dictate and ✓ is transcribed.</Text>}>
+        <Section title="" footer={<Text>The mic stays on during a session. Only audio you record from the keyboard is transcribed.</Text>}>
           <Picker
             label="Session Length"
             selection={preferences.sessionMinutes}
@@ -331,7 +331,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
 export function ShortcutsHelp() {
   return (
     <>
-      <Section title="Control Center" footer={<Text>Requires iOS 18 or later and Parakeet. Opens Shuddhalekhan and dictates on Home.</Text>}>
+      <Section title="Control Center" footer={<Text>Requires iOS 18 or later and Parakeet. On Home, tap Stop, then Copy.</Text>}>
         <Steps steps={[
           'Swipe down from the top-right corner of the screen.',
           'Tap + at the top left.',

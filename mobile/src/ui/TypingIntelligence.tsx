@@ -81,7 +81,7 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
   const { off: autocorrectIsOff, pending: autocorrectPending } = keyboardAutocorrect(state, preferences, stored);
   const reset = () => Alert.alert(
     'Reset Tap Learning?',
-    'Erases learned key centres when the keyboard next connects with Full Access.',
+    'Clears your tap learning at the next keyboard session with Full Access.',
     [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Reset', style: 'destructive', onPress: () => { void update({ adaptiveTouchResetAt: Date.now() / 1000 }).then(read); } },

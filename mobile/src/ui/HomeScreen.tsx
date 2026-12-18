@@ -191,7 +191,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
           {line && !error && !buttonStatus.has(line) && line !== busyLabel[phase] ? <Text style={[type.footnote, home.status]} accessibilityLiveRegion="polite">{line}</Text>
             : phase === 'recording' ? <Text style={[type.footnote, home.status]}>Recording…</Text> : null}
           {idle && configured && !denied && !editing ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={`Transcription, ${languageLabel(settings.language)}, ${source}`} onPress={() => onOpenSettings('transcription')} style={({ pressed }) => [home.source, pressed && { opacity: 0.55 }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Change Transcription Settings" accessibilityValue={{ text: `${languageLabel(settings.language)}, ${source}` }} onPress={() => onOpenSettings('transcription')} style={({ pressed }) => [home.source, pressed && { opacity: 0.55 }]}>
               <Text style={type.footnote}>{languageLabel(settings.language)} · {source}</Text>
               <Text style={[type.footnote, { color: color.blue }]}>Change</Text>
             </Pressable>
@@ -293,7 +293,8 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
             accessibilityRole="button"
             accessibilityLabel={action}
             accessibilityValue={recording ? { text: ending ? `Stops in ${Math.max(0, left)} seconds` : `${m} minutes ${s} seconds` } : undefined}
-            accessibilityHint={recording || busy || loading ? undefined
+            accessibilityHint={recording ? agent ? 'Sends your command to the agent.' : 'Adds the transcription to your draft.'
+              : busy || loading ? undefined
               : `Records up to ${limit % 60 === 0 ? `${limit / 60} minutes` : `${limit} seconds`}${app.keyboardSession.active ? ' and ends the keyboard session' : ''}`}
             accessibilityState={{ disabled: off, busy: (busy && phase !== 'awaitingApproval') || loading }}
             style={({ pressed }) => [home.button, shape, { backgroundColor: busy || loading ? color.raised : recording ? '#C62C31' : agent ? color.agentPrimary : color.primary, opacity: pressed || (off && !busy && !loading) ? 0.55 : 1 }]}

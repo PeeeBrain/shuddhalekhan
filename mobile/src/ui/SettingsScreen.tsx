@@ -237,7 +237,7 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
                   <Field label="Bearer Token" placeholder="Optional" secret value={server.token}
                     onChange={token => setServer(server.id, { token, toolPolicies: {} })} />
                 </Section>
-                <Section title="">
+                <Section title="" footer={<Text>New tools ask every time.</Text>}>
                   <Nav value={`tools:${server.id}`} title="Tool Approval" detail={policySummary(server)} />
                 </Section>
                 <Section title="">
@@ -368,6 +368,7 @@ function languageFooter(provider: string, language: string, script: TranscriptSc
 }
 const transcriptionAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer Token' }, { value: 'header', label: 'Custom Header' }];
 const agentAuth = [{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer Token' }, { value: 'api-key', label: 'API Key Header' }];
+const rejectsLevel = 'If your model rejects this level, choose Default.';
 const reasoning = Object.entries({ default: 'Default', none: 'None', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max' })
   .map(([value, label]) => ({ value, label }));
 
@@ -463,7 +464,7 @@ function AgentProvider({ draft, set, setDraft, app }: { draft: MobileSettings; s
           <Field label="API Key" secret value={draft.agentKey} onChange={v => set('agentKey', v)} placeholder={provider === 'openai-compatible' ? 'Optional' : undefined} />
         ) : null}
       </Section>
-      <Section title="">
+      <Section title="" footer={draft.agentReasoning !== 'default' ? <Text>{rejectsLevel}</Text> : undefined}>
         <Choice label="Reasoning" value={draft.agentReasoning} options={reasoning} onChange={v => set('agentReasoning', v as MobileSettings['agentReasoning'])} />
         {native ? <Toggle label="Prompt Caching" isOn={draft.agentCache} onIsOnChange={v => set('agentCache', v)} /> : null}
       </Section>
@@ -511,7 +512,7 @@ function ChatGptProvider({ draft, set, setDraft, app }: { draft: MobileSettings;
         ) : null}
       </Section>
       {signedIn ? (
-        <Section title="" footer={modelsError ? <Text modifiers={[foregroundStyle(color.red)]}>{modelsError}</Text> : undefined}>
+        <Section title="" footer={modelsError ? <Text modifiers={[foregroundStyle(color.red)]}>{modelsError}</Text> : draft.agentReasoning !== 'default' ? <Text>{rejectsLevel}</Text> : undefined}>
           {models?.length
             ? <Choice label="Model" value={draft.agentModel} options={models.map(m => ({ value: m.id, label: m.label }))} onChange={v => set('agentModel', v)} />
             : models || modelsError
