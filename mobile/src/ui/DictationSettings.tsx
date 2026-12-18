@@ -116,7 +116,7 @@ export function VocabularyEditor({ preferences, update }: { preferences: Dictati
     const term = cleanTerm(value ?? '');
     await update({ vocabulary: index === null ? [...terms, term] : terms.map((t, i) => (i === index ? term : t)) });
   };
-  const add = () => Alert.prompt('Add Term', 'Up to 64 characters, spelled the way you want it written.', [
+  const add = () => Alert.prompt('Add Term', 'Up to 64 characters.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Add', isPreferred: true, onPress: value => { void save(value, null); } },
   ], 'plain-text');

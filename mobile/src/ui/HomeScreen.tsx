@@ -97,7 +97,12 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
     <SafeAreaView style={home.screen}>
       <View style={home.header}>
         <View style={home.side}>
-          {editing && app.keyboardSession.active ? <Button label="Stop Session" kind="destructive" small onPress={() => { void app.stopKeyboardSession(); }} /> : null}
+          {editing && app.keyboardSession.active ? (
+            <>
+              <Button label="Stop Session" kind="destructive" small onPress={() => { void app.stopKeyboardSession(); }} />
+              <SessionClock seconds={app.keyboardSession.remainingSeconds} />
+            </>
+          ) : null}
         </View>
         {showsAgent && !editing ? (
           <Host matchContents colorScheme="dark">
@@ -343,6 +348,17 @@ function RecordControl({ app, intent, configured, onReviewApproval }: { app: App
 }
 
 // Native owns the session; this only starts, shows, and stops it. The countdown keeps the open mic obvious.
+// While the draft is being edited the session card is hidden; this keeps the open microphone visible.
+function SessionClock({ seconds }: { seconds: number }) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return (
+    <Text style={[type.footnote, home.clock, seconds <= 60 && { color: color.ochre }]} accessibilityLabel={`Microphone on, ${count(m, 'minute')} ${count(s, 'second')} left`}>
+      Mic On · {m}:{String(s).padStart(2, '0')}
+    </Text>
+  );
+}
+
 function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: boolean; minutes: number; onSetUp: () => void }) {
   const session = app.keyboardSession;
 
@@ -420,7 +436,7 @@ function localModelHint(model: App['localModel']): string {
 function Bubble({ text }: { text: string }) {
   return (
     <View style={home.bubble}>
-      <Text style={type.body} selectable accessibilityLabel={`You said: ${text}`}>{text}</Text>
+      <Text style={type.body} selectable accessibilityLabel={`Your command: ${text}`}>{text}</Text>
     </View>
   );
 }
@@ -479,6 +495,7 @@ const home = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.page },
   header: { gap: 8, flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 12 },
   side: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  clock: { marginLeft: 8, fontVariant: ['tabular-nums'] },
   content: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 20, gap: 12 },
   tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   stepsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },

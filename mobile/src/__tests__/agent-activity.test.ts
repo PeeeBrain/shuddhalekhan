@@ -219,15 +219,23 @@ test('Clear still targets the saved answer after a failed deletion followed by D
   expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null, savedAnswerKept: false });
 });
 
-test('cancelling an Agent recording says no tool could have started', async () => {
-  const { port } = activityPort();
-  const controller = controllerFor('http://127.0.0.1:1', port);
-  await controller.initialize();
-  await controller.startRecording('agent');
-  expect(controller.getSnapshot().phase).toBe('recording');
-  controller.cancel();
-  await when(controller, () => controller.getSnapshot().phase === 'idle');
-  expect(controller.getSnapshot().status).toBe('Command cancelled.');
+test('cancelling while the model is still thinking says no tool could have started', async () => {
+  const entered = Promise.withResolvers<void>();
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() { entered.resolve(); return new Promise<Response>(() => {}); } });
+  const { port, updates } = activityPort();
+  const controller = controllerFor(`http://127.0.0.1:${server.port}/chat`, port);
+  try {
+    await controller.initialize();
+    await controller.startRecording('agent');
+    const run = controller.stopRecording();
+    await entered.promise;
+    expect(controller.getSnapshot().phase).toBe('running');
+    controller.cancel();
+    expect(controller.getSnapshot().status).toBe('Cancelling…');
+    await run;
+    expect(controller.getSnapshot().status).toBe('Command cancelled.');
+    expect(updates.at(-1)).toMatchObject({ phase: 'cancelled', status: '' });
+  } finally { await server.stop(true); }
 });
 
 test('a later run that removes the saved answer drops the still-saved card', async () => {

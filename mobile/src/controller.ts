@@ -47,6 +47,8 @@ export type Recorder = {
 export class MobileController {
   private state: State = { settings: defaultSettings, phase: 'loading', intent: 'dictation', draft: '', draftBeforeTake: null, transcript: '', response: '', status: 'Loading settings…', error: null, approval: null, recordingStartedAt: null, runId: null, activityNotice: null, activityOpenCount: 0, approvalNotified: false, approvalReviewId: null, canReply: false, savedAnswerKept: false, turns: [], steps: [] };
   private listeners = new Set<() => void>();
+  // Set once an MCP tool call begins; only then can cancelling leave a tool running.
+  private toolStarted = false;
   private operation: { kind: 'working' | 'finishing'; controller: AbortController; captureFailure?: Error; captureClosed?: boolean; takeKept?: boolean; localOnly?: boolean; dictation?: { preferences: DictationPreferences; language: string } } | null = null;
   private approvalDecision: ((approved: boolean) => void) | null = null;
   private initialization: Promise<void> | null = null;
@@ -288,6 +290,7 @@ export class MobileController {
     if (this.backgrounded) await this.enterBackground();
     active.signal.throwIfAborted();
     admitted?.();
+    this.toolStarted = false;
     const result = await runAgent({ transcript, settings: this.state.settings, signal: active.signal, fetch: this.ports.fetch,
       getChatGptAccessToken: this.ports.chatgpt?.getAccessToken, history: this.history,
       onStatus: (status, steps) => {
@@ -295,6 +298,7 @@ export class MobileController {
         // Native rejects an update past the maximum it was started with.
         const completedSteps = Math.min(steps, maximumSteps);
         this.completedSteps = completedSteps;
+        if (status.startsWith('Using ')) this.toolStarted = true;
         this.update({ status });
         void this.publish({ runId, phase: 'running', status, completedSteps });
       },
@@ -433,7 +437,7 @@ export class MobileController {
     const resolve = this.approvalDecision;
     this.approvalDecision = null;
     resolve?.(false);
-    this.update({ status: this.state.phase === 'running' || this.state.phase === 'awaitingApproval' ? 'Cancelling… A tool already started may still finish.' : 'Cancelling…' });
+    this.update({ status: this.toolStarted ? 'Cancelling… A tool already started may still finish.' : 'Cancelling…' });
     // Permission/preparation and network operations release their own work before another run starts.
     if (this.state.phase === 'recording') void this.finish(this.operation.controller);
   };
@@ -462,21 +466,21 @@ export class MobileController {
       await this.ports.recorder.playCue?.('error', active.signal).catch(() => {});
     }
     if (this.operation !== operation) return;
+    const toolStarted = this.toolStarted;
+    this.toolStarted = false;
     if (this.state.intent === 'agent' && this.state.runId) {
       const base = { runId: this.state.runId, completedSteps: this.completedSteps };
       await this.publish(this.interrupted ? { ...base, phase: 'interrupted', status: 'Tools already started may still finish.' }
-        : active.signal.aborted ? { ...base, phase: 'cancelled', status: 'Tools already started may still finish.' }
+        : active.signal.aborted ? { ...base, phase: 'cancelled', status: toolStarted ? 'Tools already started may still finish.' : '' }
         : error ? { ...base, phase: 'failed', status: 'Open Shuddhalekhan for details.' }
         : { ...base, phase: 'completed', status: '', response: this.state.response.slice(0, 200_000) });
     }
-    // Tools can only have started once the agent was running.
-    const agentRan = this.state.phase === 'running' || this.state.phase === 'awaitingApproval';
     this.operation = null;
     this.keyboardRun = false;
     this.approvalDecision = null;
     this.update({ phase: 'idle', approval: null, approvalNotified: false,
       status: this.state.intent === 'dictation' ? (operation.takeKept ? 'Done.' : active.signal.aborted ? 'Take discarded.' : error ? 'Dictation failed.' : 'Done.')
-        : this.interrupted ? 'Interrupted. Tools already started may still finish. Start a new command when ready.' : active.signal.aborted ? (agentRan ? 'Cancelled. Tools already started may still finish.' : 'Command cancelled.') : error ? 'Could not complete the command.' : 'Done.',
+        : this.interrupted ? 'Interrupted. Tools already started may still finish. Start a new command when ready.' : active.signal.aborted ? (toolStarted ? 'Cancelled. Tools already started may still finish.' : 'Command cancelled.') : error ? 'Could not complete the command.' : 'Done.',
       error: active.signal.aborted ? null : error ? settingsError(error) : null,
     });
   }
