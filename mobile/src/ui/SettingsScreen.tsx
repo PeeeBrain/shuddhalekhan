@@ -340,7 +340,7 @@ function RecordingSounds({ unavailable }: { unavailable: boolean }) {
     }
   };
   return (
-    <Section title="">
+    <Section title="" footer={<Text>Applies immediately.</Text>}>
       <Toggle label="Recording Sounds" isOn={enabled} onIsOnChange={value => { void toggle(value); }} modifiers={[disabled(saving)]} />
       <Button label="Preview Sound" systemImage="speaker.wave.2"
         modifiers={[disabled(!enabled || saving || unavailable)]}

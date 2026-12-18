@@ -21,6 +21,8 @@ type State = {
   approvalReviewId: string | null;
   /** The answer on screen can be replied to: the next agent command continues its conversation. */
   canReply: boolean;
+  /** A saved answer whose removal failed after it left the screen; Clear on the Agent segment retries it. */
+  savedAnswerKept: boolean;
   /** Earlier exchanges of the conversation on screen, oldest first; `transcript` and `response` are the latest. */
   turns: Array<{ command: string; response: string }>;
   /** What the agent said and which tools it called before `response`. */
@@ -42,7 +44,7 @@ export type Recorder = {
 
 /** Owns single-flight work independently of React renders and native permission dialogs. */
 export class MobileController {
-  private state: State = { settings: defaultSettings, phase: 'loading', intent: 'dictation', draft: '', draftBeforeTake: null, transcript: '', response: '', status: 'Loading settings…', error: null, approval: null, recordingStartedAt: null, runId: null, activityNotice: null, activityOpenCount: 0, approvalNotified: false, approvalReviewId: null, canReply: false, turns: [], steps: [] };
+  private state: State = { settings: defaultSettings, phase: 'loading', intent: 'dictation', draft: '', draftBeforeTake: null, transcript: '', response: '', status: 'Loading settings…', error: null, approval: null, recordingStartedAt: null, runId: null, activityNotice: null, activityOpenCount: 0, approvalNotified: false, approvalReviewId: null, canReply: false, savedAnswerKept: false, turns: [], steps: [] };
   private listeners = new Set<() => void>();
   private operation: { kind: 'working' | 'finishing'; controller: AbortController; captureFailure?: Error; captureClosed?: boolean; takeKept?: boolean; localOnly?: boolean; dictation?: { preferences: DictationPreferences; language: string } } | null = null;
   private approvalDecision: ((approved: boolean) => void) | null = null;
@@ -145,7 +147,7 @@ export class MobileController {
           await this.ports.activity?.clear(previousRunId);
           if (this.savedRunId === previousRunId) this.savedRunId = null;
         }
-        catch { this.update({ activityNotice: 'Couldn’t remove the saved Agent answer.' }); }
+        catch { this.update({ activityNotice: 'Couldn’t remove the saved Agent answer.', savedAnswerKept: true }); }
       }
       active.signal.throwIfAborted();
       const granted = await this.ports.recorder.requestPermission();
@@ -364,7 +366,7 @@ export class MobileController {
   private publish(update: AgentActivityUpdate): Promise<void> {
     if (!this.activityStarted) return Promise.resolve();
     this.activityUpdates = this.activityUpdates.then(() => this.ports.activity?.update(update)).catch(() => {
-      this.update({ activityNotice: 'Live Activity could not update. Open Shuddhalekhan for the current status.' });
+      this.update({ activityNotice: 'The agent’s Live Activity couldn’t update.' });
     });
     return this.activityUpdates;
   }
@@ -499,7 +501,7 @@ export class MobileController {
     if (this.state.phase !== 'idle' || this.operation) return;
     this.setConversation(null);
     this.history = [];
-    this.update({ transcript: '', response: '', steps: [], runId: null, error: null, activityNotice: null, status: 'Ready to record.', turns: [] });
+    this.update({ transcript: '', response: '', steps: [], runId: null, error: null, activityNotice: null, status: 'Ready to record.', turns: [], savedAnswerKept: false });
   };
   dismissError = () => { if (this.state.phase !== 'loading') this.update({ error: null }); };
 }

@@ -22,7 +22,7 @@ type SFSymbol = Parameters<typeof Label>[0]['systemImage'];
 const dictationStyles = [
   { value: 'polished', label: 'Polished', description: 'Removes “um” and adds punctuation.' },
   { value: 'casual', label: 'Casual', description: 'Usually drops the final period.' },
-  { value: 'notes', label: 'Notes', description: 'Say “new line” or “bullet” to format.' },
+  { value: 'notes', label: 'Notes', description: 'Say “new line”, “new paragraph”, or “bullet”.' },
   { value: 'verbatim', label: 'Verbatim', description: 'Keeps filler words unless Apple Intelligence cleanup is on.' },
 ] satisfies { value: Exclude<DictationStyle, 'legacy'>; label: string; description: string }[];
 
@@ -284,7 +284,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
                         : microphone === 'denied' ? 'Allow Microphone in iOS Settings, then start a keyboard session.' : 'Start a keyboard session above.',
           'Tap the field below.',
           'Hold the globe key and choose Shuddhalekhan.',
-          'Tap Dictate. When you hear or see “Listening”, speak, then tap Done (✓). Or hold Dictate and release to finish.',
+          'Tap Dictate. Speak when you hear or see “Listening”, then tap ✓ to stop and insert. Or hold Dictate and release to finish.',
         ]} />
         {/* The app stays in front while practising, so re-read the keyboard checks when the field loses focus. */}
         <TextField text={practice} placeholder="Try the keyboard here" onFocusChange={focused => { if (!focused) refresh(); }} />

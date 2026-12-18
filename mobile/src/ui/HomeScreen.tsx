@@ -53,7 +53,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [picked]);
   const idle = phase === 'idle';
   // While a run is in flight the hook's intent is the truth; the picker only matters at rest.
-  const hasAnswer = app.intent === 'agent' && !!(transcript || response || app.turns.length);
+  const hasAnswer = (app.intent === 'agent' && !!(transcript || response || app.turns.length)) || app.savedAnswerKept;
   // A saved answer keeps the Agent segment after Agent Mode is turned off, so it can still be read, copied, or cleared.
   const showsAgent = settings.agentEnabled || hasAnswer;
   const intent: Intent = idle ? (showsAgent ? picked : 'dictation') : app.intent;
@@ -174,6 +174,8 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
               ) : null}
               {idle && !editing && app.draft.trim() ? <Text style={type.footnote}>Drafts aren’t kept after the app closes.</Text> : null}
             </>
+          ) : hasAnswer && app.intent !== 'agent' ? (
+            <Card agent><Text style={type.footnote}>The previous answer is still saved.</Text></Card>
           ) : hasAnswer ? (
             <Card agent>
               {app.turns.map((turn, index) => (

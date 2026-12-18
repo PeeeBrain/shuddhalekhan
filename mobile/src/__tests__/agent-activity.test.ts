@@ -213,10 +213,10 @@ test('Clear still targets the saved answer after a failed deletion followed by D
   await controller.initialize();
   await controller.startRecording('dictation');
   await controller.stopRecording();
-  expect(controller.getSnapshot().transcript).toBe('A private spoken command.');
+  expect(controller.getSnapshot()).toMatchObject({ transcript: 'A private spoken command.', savedAnswerKept: true });
   await controller.clearResults();
   expect(cleared).toEqual(['saved-run', 'saved-run']);
-  expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null });
+  expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null, savedAnswerKept: false });
 });
 
 for (const settingsAvailable of [true, false]) test(`restoring a saved answer when settings ${settingsAvailable ? 'load' : 'fail'} makes no network call`, async () => {
