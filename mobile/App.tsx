@@ -38,8 +38,9 @@ function Main() {
     if (app.phase !== 'idle' && app.phase !== 'loading') setPicked(app.intent);
   }, [app.phase, app.intent]);
   useEffect(() => {
-    if (app.runId) setPicked('agent');
-  }, [app.runId]);
+    // A recovered run with nothing to show leaves Home on Draft.
+    if (app.runId && app.response) setPicked('agent');
+  }, [app.runId, app.response]);
   useEffect(() => {
     if (app.status === 'Added to draft.') setPicked('dictation');
   }, [app.status, app.transcript, app.draft]);

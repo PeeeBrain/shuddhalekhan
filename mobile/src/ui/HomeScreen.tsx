@@ -7,6 +7,7 @@ import { disabled as nativeDisabled, frame, pickerStyle, tag } from '@expo/ui/sw
 import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import { styleLabel, vocabularySummary } from '../dictation-preferences';
 import { isParakeetLanguage, languageLabel } from '../languages';
+import { SAVED_ANSWER_KEPT } from '../controller';
 import { agentCredentialsReady, transcriptionProviders, transcriptionReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
 import type { AgentStep } from '@shuddhalekhan/shared/agent-loop';
@@ -140,7 +141,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             </Card>
           ) : null}
 
-          {app.activityNotice ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
+          {app.activityNotice && !(onlySavedAnswer && !writing && app.activityNotice === SAVED_ANSWER_KEPT) ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
 
           {app.approval ? (
             <Card agent>
@@ -178,7 +179,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
               {idle && !editing && app.draft.trim() ? <Text style={type.footnote}>Drafts aren’t kept after the app closes.</Text> : null}
             </>
           ) : onlySavedAnswer ? (
-            <Card agent><Text style={type.footnote}>The previous answer is still saved.</Text></Card>
+            <Card agent><Text style={type.footnote}>The previous answer is still saved. Tap Clear to remove it.</Text></Card>
           ) : hasAnswer ? (
             <Card agent>
               {app.turns.map((turn, index) => (

@@ -246,13 +246,13 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
       <Section
         title="Setup"
         footer={readiness?.keyboard === 'verified' && readiness.fullAccess === 'verified' ? undefined
-          : <Text>{`In iOS Settings, go to General › Keyboard › Keyboards, add Shuddhalekhan, and turn on Allow Full Access.${readiness ? ' Then switch to it in Try It and leave the field. The checks show Verified briefly.' : ''}`}</Text>}
+          : <Text>{`Add Shuddhalekhan in Settings › General › Keyboard › Keyboards. Then open Shuddhalekhan Settings › Keyboards and turn on Allow Full Access.${readiness ? ' Then switch to it in Try It and leave the field. The checks show Verified briefly.' : ''}`}</Text>}
       >
         {checks.map(check => <CheckRow key={check.title} check={check} />)}
         {microphone === 'undetermined' ? <Button label="Allow Microphone" systemImage="mic" onPress={() => { void requestMicrophone(); }} /> : null}
         {canInstall ? <ModelDownload retry={app.localModel.kind === 'error'} preparing={app.preparingModel} onPress={onInstallModel} /> : null}
         {app.settings.agentEnabled && !agentReady ? <NavigationLink value="agent"><Text>Set Up Agent Mode</Text></NavigationLink> : null}
-        <Link label="Open iOS Settings" destination="app-settings:" />
+        <Link label="Open Shuddhalekhan Settings" destination="app-settings:" />
       </Section>
 
       {session.active || model.state === 'ok' ? (

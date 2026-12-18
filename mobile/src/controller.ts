@@ -11,7 +11,7 @@ import type { KeyboardSessionEvent } from './keyboard-session';
 import { recordingLimitSeconds } from './providers';
 import type { DictationPreferences } from './dictation-preference-schema';
 
-const SAVED_ANSWER_KEPT = 'Couldn’t remove the saved Agent answer.';
+export const SAVED_ANSWER_KEPT = 'Couldn’t remove the saved Agent answer.';
 export type RecordingIntent = 'dictation' | 'agent';
 type Phase = 'loading' | 'idle' | 'requestingPermission' | 'recording' | 'transcribing' | 'finishing' | 'running' | 'awaitingApproval';
 type State = {
