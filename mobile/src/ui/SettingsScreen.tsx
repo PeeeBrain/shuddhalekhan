@@ -72,7 +72,7 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
     if (!on) return set('allowInsecureHTTP', false);
     Alert.alert(
       'Allow Unencrypted HTTP?',
-      'Audio, transcripts, API keys, and tokens are sent unencrypted. Anyone on the network can read them.',
+      'Audio, transcripts, API keys, and tokens sent over HTTP are unencrypted. Anyone on the network can read them.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Allow HTTP', style: 'destructive', onPress: () => set('allowInsecureHTTP', true) },
@@ -423,7 +423,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
           onChange={v => set('transcriptionScript', v as MobileSettings['transcriptionScript'])} />
         {provider === 'nvidia-speech-nim' ? (
           <>
-            <Toggle label="Automatic Language" isOn={draft.nimAutoLanguage} onIsOnChange={v => set('nimAutoLanguage', v)} />
+            <Toggle label="Allow Auto-Detect" isOn={draft.nimAutoLanguage} onIsOnChange={v => set('nimAutoLanguage', v)} />
             <Toggle label="Send Dictionary as Speech Hints" isOn={draft.nimDictionary} onIsOnChange={v => set('nimDictionary', v)} />
           </>
         ) : null}
@@ -547,7 +547,8 @@ function OnDevice({ draft, set, app }: { draft: MobileSettings; set: Set; app: A
   const preparing = app.preparingModel;
   const confirmInstall = () => confirmModelInstall(app, draft.language);
   const languages = 'Hindi and Marathi need a speech provider.';
-  const footer = model.kind === 'unavailable' ? 'Needs the latest app and iOS 17 or later.'
+  const footer = draft.language && !isParakeetLanguage(draft.language) ? `Parakeet doesn’t support ${languageLabel(draft.language)}. Choose another language or use a speech provider.`
+    : model.kind === 'unavailable' ? 'Needs the latest app and iOS 17 or later.'
     : model.kind === 'downloading' ? 'Keep the app open until it finishes.'
       : model.kind === 'installing' ? 'This can take a few minutes.'
         : model.kind === 'ready' ? (isParakeetLanguage(draft.language) && draft.agentEnabled ? 'Agent Mode still sends transcripts to your agent provider.' : languages)

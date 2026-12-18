@@ -2,7 +2,7 @@ import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { Alert, Animated, Easing, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Host, Image, ProgressView } from '@expo/ui/swift-ui';
-import { accessibilityLabel, tint } from '@expo/ui/swift-ui/modifiers';
+import { accessibilityHidden, accessibilityLabel, tint } from '@expo/ui/swift-ui/modifiers';
 import { isParakeetLanguage, normalizeLanguage } from '../languages';
 import { transcriptionReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
@@ -44,6 +44,13 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
       setStarting(false);
     }
   };
+  // A failed download already switched the source to On This iPhone; switch back so Transcription opens on Speech Provider.
+  const chooseProvider = async () => {
+    if (settings.transcriptionSource === 'on-device' && localModel.kind !== 'ready') {
+      await app.saveSettings({ ...settings, transcriptionSource: 'endpoint' }).catch(() => undefined);
+    }
+    onDone('transcription');
+  };
 
   return (
     <SafeAreaView style={s.screen}>
@@ -75,14 +82,14 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
             )}
           </Page>
         ) : (
-          <ModelStep app={app} starting={starting} microphoneOff={microphone === 'denied'} onDownload={() => { void download(); }} onDone={onDone} />
+          <ModelStep app={app} starting={starting} microphoneOff={microphone === 'denied'} onDownload={() => { void download(); }} onDone={onDone} onProvider={() => { void chooseProvider(); }} />
         )}
       </Reveal>
     </SafeAreaView>
   );
 }
 
-function ModelStep({ app, starting, microphoneOff, onDownload, onDone }: { app: App; starting: boolean; microphoneOff: boolean; onDownload: () => void; onDone: (page?: SettingsPage) => void }) {
+function ModelStep({ app, starting, microphoneOff, onDownload, onDone, onProvider }: { app: App; starting: boolean; microphoneOff: boolean; onDownload: () => void; onProvider: () => void; onDone: (page?: SettingsPage) => void }) {
   const model = app.localModel;
   const ready = model.kind === 'ready' && !microphoneOff;
   const busy = app.phase !== 'idle' || starting;
@@ -103,7 +110,7 @@ function ModelStep({ app, starting, microphoneOff, onDownload, onDone }: { app: 
     >
       {fraction !== null ? (
         <Host matchContents={{ vertical: true }} colorScheme="dark">
-          <ProgressView value={model.kind === 'downloading' ? model.fraction : null} modifiers={[tint(color.blue), accessibilityLabel(model.kind === 'downloading' ? 'Download progress' : 'Preparing progress')]} />
+          <ProgressView value={model.kind === 'downloading' ? model.fraction : null} modifiers={[tint(color.blue), model.kind === 'downloading' ? accessibilityLabel('Download progress') : accessibilityHidden(true)]} />
         </Host>
       ) : null}
       {ready ? <Button label="Done" kind="primary" wide onPress={() => onDone()} />
@@ -112,7 +119,7 @@ function ModelStep({ app, starting, microphoneOff, onDownload, onDone }: { app: 
             <>
               <View style={kit.group}>
                 <ActionRow title={model.kind === 'error' ? 'Retry Download' : 'Download Parakeet'} detail="Offline dictation · about 500 MB" download disabled={busy} onPress={onDownload} />
-                <ActionRow title="Use a Speech Provider" detail="An API key or your own server" disabled={starting} onPress={() => onDone('transcription')} />
+                <ActionRow title="Use a Speech Provider" detail="An API key or your own server" disabled={starting} onPress={onProvider} />
               </View>
               <Button label="Not Now" kind="ghost" disabled={starting} onPress={() => onDone()} />
             </>

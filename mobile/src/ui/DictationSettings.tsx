@@ -120,7 +120,7 @@ export function VocabularyEditor({ preferences, update }: { preferences: Dictati
   ], 'plain-text');
   const edit = (term: string) => {
     const index = terms.indexOf(term);
-    Alert.prompt('Edit Term', undefined, [
+    Alert.prompt('Edit Term', 'Up to 64 characters.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: () => { void update({ vocabulary: terms.filter((_, i) => i !== index) }); } },
       { text: 'Save', isPreferred: true, onPress: value => { void save(value, index); } },
@@ -291,7 +291,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
       </Section>
 
       {preferences?.autocorrect !== undefined ? (
-        <Section title="Typing" footer={<Text>Applies at the next keyboard session.</Text>}>
+        <Section title="Typing" footer={<Text>Changes apply once the keyboard picks them up.</Text>}>
           <Toggle label="Autocorrect" isOn={preferences.autocorrect} onIsOnChange={autocorrect => { void update({ autocorrect }); }} />
           {tapLearning ? (
             <NavigationLink value="typing">

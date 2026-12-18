@@ -36,8 +36,8 @@ function useTapLearning() {
 
 const status: Record<TapLearningState['kind'], { title: string; detail: string }> = {
   off: { title: 'Off', detail: 'Turning learning off keeps your tap data until you reset it.' },
-  turningOn: { title: 'Waiting for Keyboard', detail: 'Turns on at the next keyboard session with Full Access.' },
-  resetPending: { title: 'Reset Pending', detail: 'Resets at the next keyboard session with Full Access.' },
+  turningOn: { title: 'Waiting for Keyboard', detail: 'Turns on once the keyboard picks it up with Full Access.' },
+  resetPending: { title: 'Reset Pending', detail: 'Resets once the keyboard picks it up with Full Access.' },
   sessionOnly: { title: 'Learning (Temporary)', detail: 'Without Full Access, learned taps are forgotten when the keyboard closes.' },
   learning: { title: 'Learning', detail: 'Autocorrect uses your taps once it has enough of them.' },
   standingBy: { title: 'Not in Use', detail: 'Your recent taps fit the standard keys better, or your keyboard language doesn’t use tap learning.' },
@@ -51,10 +51,10 @@ function statusOf(state: Exclude<TapLearningState, { kind: 'off' }>, autocorrect
   return autocorrectIsOff && (state.kind === 'active' || state.kind === 'standingBy') ? autocorrectOff : status[state.kind];
 }
 
-const autocorrectPendingNote = ' The Autocorrect change applies at the next keyboard session.';
+const autocorrectPendingNote = ' The Autocorrect change applies once the keyboard picks it up.';
 
 function footer(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
-  if (autocorrectIsOff && autocorrectPending && state.kind === 'learning') return 'Autocorrect turns on at the next keyboard session.';
+  if (autocorrectIsOff && autocorrectPending && state.kind === 'learning') return 'Autocorrect turns on once the keyboard picks it up.';
   const note = autocorrectPending ? autocorrectPendingNote : '';
   return `${footerText(state, autocorrectIsOff, autocorrectPending)}${note}`;
 }
@@ -63,8 +63,8 @@ function footer(state: TapLearningState, autocorrectIsOff: boolean, autocorrectP
 function footerText(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
   if (state.kind === 'off') {
     // Whether the keyboard still learns is unknown here: the app dropped its report on reset.
-    if (state.resetPending) return 'Resets and turns off at the next keyboard session with Full Access.';
-    if (state.pending) return 'Turns off at the next keyboard session. What it learned is kept until you reset it.';
+    if (state.resetPending) return 'Resets and turns off once the keyboard picks it up with Full Access.';
+    if (state.pending) return 'Turns off once the keyboard picks it up. What it learned is kept until you reset it.';
     return status.off.detail;
   }
   if (!autocorrectIsOff || state.kind === 'active' || state.kind === 'standingBy') return statusOf(state, autocorrectIsOff).detail;
@@ -81,7 +81,7 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
   const { off: autocorrectIsOff, pending: autocorrectPending } = keyboardAutocorrect(state, preferences, stored);
   const reset = () => Alert.alert(
     'Reset Tap Learning?',
-    'Clears your tap learning at the next keyboard session with Full Access.',
+    'Clears learned taps once the keyboard picks it up with Full Access.',
     [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Reset', style: 'destructive', onPress: () => { void update({ adaptiveTouchResetAt: Date.now() / 1000 }).then(read); } },
@@ -137,9 +137,7 @@ function WhereTapsLand({ keys }: { keys: TapLearningKeys }) {
   const dot = Math.max(6, Math.min(10, diagram.keys[0].frame.width / 4));
   const ring = dot + 6;
   return (
-    <Section
-      title="Where Your Taps Land"
-    >
+    <Section title="Where Your Taps Land" footer={<Text>Fainter dots mean fewer taps.</Text>}>
       <ZStack
         alignment="topLeading"
         modifiers={[
