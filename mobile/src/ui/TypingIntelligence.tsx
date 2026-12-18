@@ -99,11 +99,7 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
         {state.kind === 'learning' || state.kind === 'sessionOnly' ? <Progress {...state} /> : null}
       </Section>
 
-      {keys ? <WhereTapsLand keys={keys} /> : state.kind === 'learning' || state.kind === 'sessionOnly' ? (
-        <Section title="Where Your Taps Land">
-          <Text modifiers={[foregroundStyle(color.muted)]}>Not enough taps yet.</Text>
-        </Section>
-      ) : null}
+      {keys ? <WhereTapsLand keys={keys} /> : null}
 
       <Section title="" footer={<Text>
         Only per-key tap averages and counts are kept, on this iPhone and out of backups. The keyboard never learns in password,
@@ -202,4 +198,3 @@ function Legend({ shape, label }: { shape: 'dot' | 'ring'; label: string }) {
     </HStack>
   );
 }
-

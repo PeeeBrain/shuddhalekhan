@@ -420,7 +420,8 @@ export class MobileController {
   };
 
   cancel = () => {
-    if (!this.operation || this.operation.controller.signal.aborted) return;
+    // Once the take is in the draft there is nothing left to cancel; cleanup finishes on its own.
+    if (!this.operation || this.operation.controller.signal.aborted || this.operation.takeKept) return;
     this.operation.controller.abort();
     const resolve = this.approvalDecision;
     this.approvalDecision = null;

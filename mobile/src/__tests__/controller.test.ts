@@ -77,6 +77,30 @@ describe('mobile command lifecycle', () => {
     expect(uploads).toBe(0);
   });
 
+  test('a late Cancel after the take reaches the draft does not claim to discard it', async () => {
+    const native = recorder();
+    let release!: () => void;
+    let controller!: MobileController;
+    controller = new MobileController({
+      recorder: { ...native.port, discard: () => controller.getSnapshot().draft ? new Promise<void>(resolve => { release = resolve; }) : Promise.resolve() },
+      fetch,
+      loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'on-device' }),
+      saveSettings: async value => value,
+      transcribeOnDevice: async () => 'Kept take.',
+    });
+    await controller.initialize();
+    await controller.startRecording('dictation');
+    const stopped = controller.stopRecording();
+    await when(controller, () => controller.getSnapshot().draft === 'Kept take.');
+    await when(controller, () => release !== undefined);
+    controller.cancel();
+    expect(controller.getSnapshot().status).not.toStartWith('Cancelling');
+    release();
+    await stopped;
+    await when(controller, () => controller.getSnapshot().phase === 'idle');
+    expect(controller.getSnapshot()).toMatchObject({ draft: 'Kept take.', status: 'Done.' });
+  });
+
   test('an interruption detected at file closure discards partial audio without a cue or transcription', async () => {
     const native = recorder();
     let cues = 0;

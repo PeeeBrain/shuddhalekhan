@@ -46,8 +46,9 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
   const scroll = useRef<ScrollViewInstance>(null);
   useEffect(() => {
     if (phase !== 'idle') { Keyboard.dismiss(); setEditing(false); }
-    scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [phase, picked]);
+  }, [phase]);
+  // Each mode starts at its top; a run in progress keeps the reader where they are.
+  useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [picked]);
   const idle = phase === 'idle';
   // While a run is in flight the hook's intent is the truth; the picker only matters at rest.
   const intent: Intent = idle ? (settings.agentEnabled ? picked : 'dictation') : app.intent;
@@ -118,7 +119,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
                 { text: 'Clear', style: 'destructive', onPress: app.clearResults },
               ])} /> : null}
           </View>
-          {error ? (
+          {error && (phase === 'loading' || !idle || intent === app.intent) ? (
             <Card>
               <Text style={[type.body, { color: color.red }]} selectable accessibilityRole="alert">{error}</Text>
               {phase !== 'loading' ? <Button label="Dismiss" kind="ghost" small onPress={app.dismissError} /> : (
@@ -196,7 +197,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
           {idle && !editing && !denied && !configured && onDevice ? (
             <Text style={[type.footnote, home.status]}>{localModelHint(app.localModel)}</Text>
           ) : null}
-          {app.keyboardSession.active && idle && !editing ? <KeyboardSession app={app} denied={denied} minutes={preferences?.sessionMinutes ?? 10} onSetUp={() => onOpenSettings('keyboard')} /> : null}
+          {app.keyboardSession.active && !editing ? <KeyboardSession app={app} denied={denied} minutes={preferences?.sessionMinutes ?? 10} onSetUp={() => onOpenSettings('keyboard')} /> : null}
           {line && !error && !buttonStatus.has(line) && line !== busyLabel[phase] ? <Text style={[type.footnote, home.status]} accessibilityLiveRegion="polite">{line}</Text>
             : phase === 'recording' ? <Text style={[type.footnote, home.status]}>Recording…</Text> : null}
           {idle && configured && !denied && !editing ? (
