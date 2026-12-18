@@ -122,7 +122,7 @@ export function VocabularyEditor({ preferences, update }: { preferences: Dictati
     const index = terms.indexOf(term);
     Alert.prompt('Edit Term', 'Up to 64 characters.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => { if (terms.length === 1) setQuery(''); void update({ vocabulary: terms.filter((_, i) => i !== index) }); } },
+      { text: 'Remove', style: 'destructive', onPress: () => { if (terms.length === 1) { setQuery(''); search.set(''); } void update({ vocabulary: terms.filter((_, i) => i !== index) }); } },
       { text: 'Save', isPreferred: true, onPress: value => { void save(value, index); } },
     ], 'plain-text', term);
   };

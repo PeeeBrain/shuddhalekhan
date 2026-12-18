@@ -12,6 +12,7 @@ import { useKeyboardSession } from './useKeyboardSession';
 import { getDictationPreferences } from './dictation-preferences';
 import { checkedLocalLanguage, speech } from './native-speech';
 import { agentCredentialsReady, recordingLimits } from './providers';
+import { isParakeetLanguage, languageLabel } from './languages';
 import { agentActivity, onAgentApprovalAction, onAgentRunStopped } from './native-agent-activity';
 
 class RecordingBusyError extends Error {
@@ -235,6 +236,10 @@ export function useMobileApp() {
       if (state.phase !== 'idle') return;
       if ((await speech.getKeyboardSession()).endsAt !== 0) {
         Alert.alert('Keyboard Session Is Running', 'Stop the keyboard session before starting Dictation from Control Center.');
+        return;
+      }
+      if (!isParakeetLanguage(state.settings.language)) {
+        Alert.alert(`Parakeet Doesn’t Support ${languageLabel(state.settings.language)}`, 'Choose a supported language in Settings › Transcription to use Control Center.');
         return;
       }
       if (await speech.getModelState(checkedLocalLanguage(state.settings.language)) !== 'ready') {

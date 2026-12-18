@@ -61,13 +61,15 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
   const source = onDevice ? 'On This iPhone' : transcriptionProviders.find(p => p.value === settings.transcriptionProvider)?.label;
   const writing = intent === 'dictation';
   const hasAnswer = app.intent === 'agent' && !!(transcript || response || app.turns.length);
-  const line = (status && !restStatus.has(status) ? status : '') || busyLabel[phase] || '';
+  const current = (status && !restStatus.has(status) ? status : '') || busyLabel[phase] || '';
+  // Idle status belongs to the mode that set it: switching Draft and Agent hides it but doesn't announce it again.
+  const line = !idle || intent === app.intent ? current : '';
   // iOS ignores accessibilityLiveRegion, so VoiceOver hears changes only when announced. One announcement per
   // change (an error wins), and none for what was already on screen when Home mounted.
   // "Done." stays off screen but is still spoken, so a finished run is never silent. Nothing is spoken while
   // the microphone is opening or recording: it would hear it, and the button already says what is happening.
   const micOpen = phase === 'requestingPermission' || phase === 'recording';
-  const spoken = micOpen ? '' : error || line || (status === 'Done.' ? status : '');
+  const spoken = micOpen ? '' : error || current || (status === 'Done.' ? status : '');
   const mounted = useRef(false);
   useEffect(() => {
     if (mounted.current && spoken) AccessibilityInfo.announceForAccessibility(spoken);
@@ -397,8 +399,8 @@ function localModelHint(model: App['localModel']): string {
 /** A spoken Agent command, shown as the user's side of the conversation. */
 function Bubble({ text }: { text: string }) {
   return (
-    <View style={home.bubble} accessibilityLabel={`You said: ${text}`}>
-      <Text style={type.body} selectable>{text}</Text>
+    <View style={home.bubble}>
+      <Text style={type.body} selectable accessibilityLabel={`You said: ${text}`}>{text}</Text>
     </View>
   );
 }

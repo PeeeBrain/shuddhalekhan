@@ -335,7 +335,7 @@ final class KeyboardViewController: UIInputViewController {
       if channel != nil && !receivedState { return show(Self.connecting) }
       // An expired session finishing its last utterance still holds the microphone.
       if self.session?.isBusy == true { return show("Finishing the last take. Try again shortly.") }
-      guard hasFullAccess else { return show("Turn on Allow Full Access in Settings → Keyboards.") }
+      guard hasFullAccess else { return show("Turn on Allow Full Access in \(FullAccessHintView.path).") }
       if mode == .dictate, startLocally() { return }
       if model.notice != Self.downloadNotice { show(Self.noSession) }
       return
@@ -534,7 +534,7 @@ final class KeyboardViewController: UIInputViewController {
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.noticeDuration, execute: work)
   }
 
-  private static let downloadNotice = "Downloading speech model (several hundred MB). Keep keyboard open…"
+  private static let downloadNotice = "Downloading the speech model (several hundred MB). Keep the keyboard open…"
 
   private func clearNotice() {
     noticeWork?.cancel()
