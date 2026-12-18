@@ -18,9 +18,9 @@ final class AgentNotifications: NSObject, UNUserNotificationCenterDelegate {
   func configure() {
     center.delegate = self
     let actions = [
-      UNNotificationAction(identifier: "approve", title: "Approve once", options: [.foreground, .authenticationRequired]),
+      UNNotificationAction(identifier: "approve", title: "Approve Once", options: [.foreground, .authenticationRequired]),
       UNNotificationAction(identifier: "deny", title: "Deny", options: [.foreground, .authenticationRequired, .destructive]),
-      UNNotificationAction(identifier: "review", title: "Review arguments", options: [.foreground, .authenticationRequired]),
+      UNNotificationAction(identifier: "review", title: "Review Arguments", options: [.foreground, .authenticationRequired]),
     ]
     center.setNotificationCategories([UNNotificationCategory(identifier: "agent-approval", actions: actions, intentIdentifiers: [],
       hiddenPreviewsBodyPlaceholder: "A tool request is waiting for your decision.", options: [])])

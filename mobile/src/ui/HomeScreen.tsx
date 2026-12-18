@@ -142,7 +142,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             </Card>
           ) : null}
 
-          {writing ? (
+          {phase === 'loading' && error ? null : writing ? (
             <>
               {idle ? (
                 <View style={home.tools}>
@@ -160,7 +160,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
               {idle && app.draft.trim() ? (
                 <View style={kit.buttons}>
                   <CopyShare text={app.draft} />
-                  {settings.agentEnabled ? <Button label={agentReady ? 'Send to Agent' : 'Set Up Agent Mode'} small kind="agent" onPress={agentReady ? app.sendDraft : () => onOpenSettings('agent')} /> : null}
+                  {settings.agentEnabled ? <Button label={agentReady ? 'Send to Agent' : 'Set Up Agent Mode'} small kind="agent" onPress={agentReady ? app.sendDraft : () => { Keyboard.dismiss(); onOpenSettings('agent'); }} /> : null}
                   {app.draftBeforeTake !== null ? (
                     <Button label="Undo Dictation" kind="ghost" small onPress={() => {
                       if (app.draftBeforeTake !== null) app.editDraft(app.draftBeforeTake);
@@ -207,7 +207,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             </Pressable>
           ) : null}
           {idle && (!configured || denied) ? (
-            <Button label={denied ? 'Allow Microphone in Settings' : 'Set Up Transcription'} wide kind="primary" onPress={() => denied ? void Linking.openSettings() : onOpenSettings('transcription')} />
+            <Button label={denied ? 'Allow Microphone in Settings' : 'Set Up Transcription'} wide kind="primary" onPress={() => { if (denied) void Linking.openSettings(); else { Keyboard.dismiss(); onOpenSettings('transcription'); } }} />
           ) : idle && !writing && !agentReady ? (
             <Button label="Set Up Agent Mode" wide kind="agent" onPress={() => onOpenSettings('agent')} />
           ) : <RecordControl app={app} intent={intent} configured={configured} />}

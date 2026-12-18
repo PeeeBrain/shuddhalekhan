@@ -139,7 +139,7 @@ function WhereTapsLand({ keys }: { keys: TapLearningKeys }) {
         modifiers={[
           frame({ width: diagram.width, height: diagram.height, alignment: 'topLeading' }),
           accessibilityElement('ignore'),
-          accessibilityLabel(`Keyboard diagram: averages for ${learned.length} keys, ${moved.length} with moved centres. Key by Key below lists each one.`),
+          accessibilityLabel(`Keyboard diagram: averages for ${learned.length} ${learned.length === 1 ? 'key' : 'keys'}, ${moved.length} with moved centres. Key by Key below lists each one.`),
         ]}
       >
         {diagram.keys.map(k => (
