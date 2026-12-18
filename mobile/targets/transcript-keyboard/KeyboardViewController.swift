@@ -10,7 +10,7 @@ import UIKit
 final class KeyboardViewController: UIInputViewController {
   private static let ackTimeout: TimeInterval = 3
   private static let connecting = "Connecting to Shuddhalekhan…"
-  private static let noSession = "Open Shuddhalekhan → Keyboard → Start Keyboard Session."
+  private static let noSession = "In Shuddhalekhan, go to Settings › Keyboard and tap Start Keyboard Session."
   private static let noticeDuration: TimeInterval = 8
   /// iOS shows an empty panel until a keyboard's first frame, and goes back to the previous keyboard when one is slow
   /// to draw (Hex's TestFlight build 56), so the text checker and lexicon wait this long after it appears.

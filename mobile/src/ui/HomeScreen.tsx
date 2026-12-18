@@ -77,7 +77,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
   const notice = micOpen ? '' : app.activityNotice;
   const noticeMounted = useRef(false);
   useEffect(() => {
-    if (noticeMounted.current && notice) AccessibilityInfo.announceForAccessibility(notice);
+    if (noticeMounted.current && notice) AccessibilityInfo.announceForAccessibilityWithOptions(notice, { queue: true });
     noticeMounted.current = true;
   }, [notice]);
 
@@ -350,7 +350,7 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
   const ready = supported && app.localModel.kind === 'ready';
   const model = app.localModel;
   const detail = !supported ? `Parakeet doesn’t support ${languageLabel(app.settings.language)}.`
-    : model.kind === 'unavailable' ? 'Update Shuddhalekhan to use Parakeet.'
+    : model.kind === 'unavailable' ? 'Needs an app update.'
       : model.kind === 'downloading' || model.kind === 'installing' || model.kind === 'checking' ? 'Available when Parakeet is ready.'
           : !ready ? 'Needs the on-device Parakeet model.'
             : app.preparingModel ? 'Preparing Parakeet…'

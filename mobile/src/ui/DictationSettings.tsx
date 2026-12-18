@@ -187,7 +187,7 @@ function Steps({ steps }: { steps: string[] }) {
 
 function modelCheck(app: App): Check {
   const base = { title: 'Speech Model' } as const;
-  if (!isParakeetLanguage(app.settings.language)) return { ...base, status: `No ${languageLabel(app.settings.language)}`, state: 'problem' };
+  if (!isParakeetLanguage(app.settings.language)) return { ...base, status: `Parakeet doesn’t support ${languageLabel(app.settings.language)}`, state: 'problem' };
   const model = app.localModel;
   if (app.preparingModel && model.kind !== 'ready') return { ...base, status: 'Preparing…', state: 'unknown' };
   switch (model.kind) {
@@ -331,7 +331,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
 export function ShortcutsHelp() {
   return (
     <>
-      <Section title="Control Center" footer={<Text>Requires iOS 18 or later and Parakeet. On Home, tap Stop, then Copy.</Text>}>
+      <Section title="Control Center" footer={<Text>Requires iOS 18 or later and Parakeet. On Home, tap Stop. The text is added to your draft.</Text>}>
         <Steps steps={[
           'Swipe down from the top-right corner of the screen.',
           'Tap + at the top left.',
@@ -348,7 +348,7 @@ export function ShortcutsHelp() {
           'Under App Shortcuts, tap Shuddhalekhan.',
           'Tap Dictate. Speak when it says Recording dictation.',
           'Run Dictate again, or tap Stop on the Lock Screen or in the expanded Dynamic Island.',
-          'Paste the result. If it wasn’t copied, open Shuddhalekhan and tap Copy.',
+          'Paste the result. If it wasn’t copied, open Shuddhalekhan. It’s added to your draft.',
         ]} />
       </Section>
 
