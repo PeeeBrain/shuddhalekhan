@@ -78,6 +78,16 @@ describe('Managed Local GPU setup', () => {
     for (const part of new Set([...parakeet.cuda, granite.cpu, whisper.cpu, parakeet.cpu, LOCAL_FORMATTING_MODEL])) await rm(directory(part), { recursive: true, force: true });
   });
 
+  it('removes GPU libraries left behind when the model file a GPU setup runs is deleted', async () => {
+    // Only this model's GPU setup used the runtime, and deleting its CPU file breaks that setup.
+    for (const part of whisper.cuda) await place(part);
+    configureManagedLocal({ root, onStateChanged: () => {} });
+    expect((await getManagedLocalModelManager({ model: 'whisper-tiny', backend: 'cuda' }).getState()).kind).toBe('ready');
+
+    await deleteManagedLocalModel({ model: 'whisper-tiny', backend: 'cpu' });
+    expect((await Promise.all(whisper.cuda.map(installed))).includes(true)).toBe(false);
+  });
+
   it('cancels a catalogue download right away instead of waiting for it to finish', async () => {
     let started!: () => void;
     const streaming = new Promise<void>((resolve) => { started = resolve; });
@@ -115,8 +125,10 @@ describe('Managed Local GPU setup', () => {
       const gpu = getManagedLocalModelManager({ model: 'whisper-tiny', backend: 'cuda' });
       const outcomes = [cpu.install(), gpu.install()].map(install => install.then(() => null, (error: unknown) => error));
       while (requests === 0) await new Promise(resolve => setTimeout(resolve, 5));
-      await cpu.cancel();
+      // The CPU install keeps the shared file downloading, but the cancelled GPU setup must stop showing progress.
       await gpu.cancel();
+      expect((await gpu.getInstallState()).kind).toBe('missing');
+      await cpu.cancel();
       const [cpuOutcome, gpuOutcome] = await Promise.all(outcomes);
       expect(cpuOutcome).toBeInstanceOf(InstallCancelled);
       expect(gpuOutcome).toBeInstanceOf(InstallCancelled);

@@ -104,9 +104,23 @@ export function configureManagedLocal({
     const formatting = model.formatting ? [part(LOCAL_FORMATTING_MODEL)] : [];
     formatting.forEach(item => cpuParts.add(item));
     // Assigned in place: cancel and delete compare targets by identity.
-    targets.set(`${model.key}:cpu`, Object.assign(modelTarget(model.cpu.id, model.cpu.name, model.cpu.languages, [cpu, ...formatting], false), {
+    const target = modelTarget(model.cpu.id, model.cpu.name, model.cpu.languages, [cpu, ...formatting], false);
+    const deleteCpu = target.delete;
+    targets.set(`${model.key}:cpu`, Object.assign(target, {
       // Existing installs remain usable until the user explicitly downloads formatting support.
       getState: cpu.getState, getLegacy: cpu.getLegacy, deleteLegacy: cpu.deleteLegacy,
+      async delete() {
+        await deleteCpu();
+        // A transcribe.cpp GPU setup runs this same model file, so it can no longer be deleted on its own:
+        // remove its GPU libraries here unless another installed setup still uses them.
+        const gpu = targets.get(`${model.key}:cuda`);
+        if (!gpu?.parts.includes(cpu)) return;
+        for (const part of gpu.parts.filter(item => !cpuParts.has(item))) {
+          const others = [...targets.values()].filter(other => other !== gpu && other.parts.includes(part));
+          const used = await Promise.all(others.map(async other => (await other.getInstallState()).kind === 'ready'));
+          if (!used.includes(true)) await part.delete();
+        }
+      },
     }));
   }
   for (const model of LOCAL_MODELS) {
@@ -124,7 +138,8 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
     const error = states.find(state => state.kind === 'error');
     if (error) return { ...error, modelId: id };
     if (states.every(state => state.kind === 'ready') && states[0].kind === 'ready') return { kind: 'ready', modelId: id, path: states[0].path };
-    if (!pending) return { kind: 'missing', modelId: id };
+    // A cancelled install may still be waiting on a part another install shares; it is no longer downloading.
+    if (!pending || cancelled) return { kind: 'missing', modelId: id };
     if (states.some(state => state.kind === 'installing')) return { kind: 'installing', modelId: id };
     // One progress bar across the parts this install started with.
     const progress = pending.map(part => {
@@ -149,14 +164,16 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
     deleteLegacy: async () => {},
     installing: () => active && !cancelled ? parts : [],
     install() {
+      // Downloading again resumes an install that was cancelled while it waited on a shared part.
+      cancelled = false;
       return active ??= (async () => {
-        cancelled = false;
         const states = await Promise.all(parts.map(part => part.getInstallState()));
         pending = parts.filter((_, index) => states[index].kind !== 'ready');
         for (const part of pending) {
           if (cancelled) throw new InstallCancelled();
           await part.install();
         }
+        if (cancelled) throw new InstallCancelled();
       })().finally(() => { active = null; pending = null; });
     },
     async cancel() {
