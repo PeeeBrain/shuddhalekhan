@@ -291,7 +291,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
       </Section>
 
       {preferences?.autocorrect !== undefined ? (
-        <Section title="Typing" footer={<Text>Changes apply once the keyboard picks them up.</Text>}>
+        <Section title="Typing" footer={<Text>Changes apply when you switch to Shuddhalekhan during a keyboard session with Full Access.</Text>}>
           <Toggle label="Autocorrect" isOn={preferences.autocorrect} onIsOnChange={autocorrect => { void update({ autocorrect }); }} />
           {tapLearning ? (
             <NavigationLink value="typing">

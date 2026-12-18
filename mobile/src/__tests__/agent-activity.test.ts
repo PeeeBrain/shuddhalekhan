@@ -239,7 +239,7 @@ for (const settingsAvailable of [true, false]) test(`restoring a saved answer wh
     expect(cleared).toBe(true);
     expect(controller.getSnapshot()).toMatchObject({ response: '', runId: null });
   } else {
-    expect(controller.getSnapshot().error).toContain('have not been replaced');
+    expect(controller.getSnapshot().error).toContain('saved settings are intact');
   }
 });
 

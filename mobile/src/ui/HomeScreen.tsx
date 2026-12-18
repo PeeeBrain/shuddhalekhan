@@ -22,6 +22,7 @@ const busyLabel: Partial<Record<App['phase'], string>> = {
   loading: 'Loading settings…',
   requestingPermission: 'Waiting for microphone permission…',
   transcribing: 'Transcribing…',
+  finishing: 'Finishing…',
   running: 'Agent is working…',
   awaitingApproval: 'Waiting for your approval…',
 };
@@ -30,6 +31,7 @@ const busyButton: Partial<Record<App['phase'], string>> = {
   loading: 'Loading…',
   requestingPermission: 'Starting…',
   transcribing: 'Transcribing…',
+  finishing: 'Finishing…',
   running: 'Working…',
   awaitingApproval: 'Awaiting Approval',
 };
@@ -138,7 +140,6 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             <Card agent>
               <Text style={type.headline}>{humanizeName(app.approval.toolName)}</Text>
               <Text style={type.footnote}>From {app.approval.serverName}</Text>
-              <Button label="Review Request" kind="agent" wide onPress={onReviewApproval} />
             </Card>
           ) : null}
 
@@ -210,7 +211,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             <Button label={denied ? 'Allow Microphone in Settings' : 'Set Up Transcription'} wide kind="primary" onPress={() => { if (denied) void Linking.openSettings(); else { Keyboard.dismiss(); onOpenSettings('transcription'); } }} />
           ) : idle && !writing && !agentReady ? (
             <Button label="Set Up Agent Mode" wide kind="agent" onPress={() => onOpenSettings('agent')} />
-          ) : <RecordControl app={app} intent={intent} configured={configured} />}
+          ) : <RecordControl app={app} intent={intent} configured={configured} onReviewApproval={onReviewApproval} />}
         </View>}
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -224,7 +225,7 @@ const easeOut = Easing.out(Easing.exp);
  * Motion is transform and opacity only, on the native driver. While recording, a halo in the mode's
  * shape follows the microphone level; under Reduce Motion it holds still.
  */
-function RecordControl({ app, intent, configured }: { app: App; intent: Intent; configured: boolean }) {
+function RecordControl({ app, intent, configured, onReviewApproval }: { app: App; intent: Intent; configured: boolean; onReviewApproval: () => void }) {
   const reduceMotion = useContext(ReducedMotionContext);
   const { phase } = app;
   const agent = intent === 'agent';
@@ -232,9 +233,11 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
   const shape = { borderRadius: 17 };
   const recording = phase === 'recording';
   const busy = !recording && phase !== 'idle' && phase !== 'loading';
+  // A pending approval turns the control into its Review action, so it is always reachable from the dock.
+  const reviewing = !!app.approval;
   const loading = phase === 'loading';
   const mode = recording ? 'recording' : busy ? 'busy' : 'idle';
-  const action = recording ? agent ? 'Stop and Send' : 'Stop' : phase === 'loading' ? 'Loading…' : busy ? busyButton[phase] ?? '' : agent ? app.canReply ? 'Record Reply' : 'Ask Agent' : app.draft ? 'Dictate More' : 'Dictate';
+  const action = reviewing ? 'Review Request' : recording ? agent ? 'Stop and Send' : 'Stop' : phase === 'loading' ? 'Loading…' : busy ? busyButton[phase] ?? '' : agent ? app.canReply ? 'Record Reply' : 'Ask Agent' : app.draft ? 'Dictate More' : 'Dictate';
 
   const [press] = useState(() => new Animated.Value(1));
   const [settle] = useState(() => new Animated.Value(1));
@@ -273,7 +276,7 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
   }, [recording, reduceMotion, level]);
 
   // A keyboard session gives up the microphone to a tap here, but not mid-utterance.
-  const off = !recording && (phase !== 'idle' || !configured || app.keyboardSession.busy || app.keyboardSession.starting);
+  const off = !recording && !reviewing && (phase !== 'idle' || !configured || app.keyboardSession.busy || app.keyboardSession.starting);
   const limit = app.recordingLimit;
   const m = Math.floor(app.elapsedSeconds / 60);
   const s = String(app.elapsedSeconds % 60).padStart(2, '0');
@@ -283,7 +286,7 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
 
   return (
     <View style={home.transport}>
-      {recording || busy ? <Button label="Cancel" onPress={app.cancel} /> : null}
+      {recording || (busy && phase !== 'finishing') ? <Button label="Cancel" onPress={app.cancel} /> : null}
       <View style={home.record}>
         {recording ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, shape, { backgroundColor: tint }, halo]} /> : null}
         <Animated.View style={{ width: '100%', transform: [{ scale }] }}>
@@ -293,6 +296,7 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
               const landed = pressedWhileRecording.current;
               pressedWhileRecording.current = null;
               if (landed !== null && landed !== recording) return;
+              if (reviewing) return onReviewApproval();
               void (recording ? app.stopRecording() : app.startRecording(intent));
             }}
             // Touch start, not press-in: press-in fires again when a held finger slides back over the button.
@@ -303,17 +307,18 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
             accessibilityRole="button"
             accessibilityLabel={action}
             accessibilityValue={recording ? { text: ending ? `Stops in ${count(Math.max(0, left), 'second')}` : `${count(Number(m), 'minute')} ${count(Number(s), 'second')}` } : undefined}
-            accessibilityHint={recording ? agent ? 'Sends your command to the agent.' : 'Adds the transcription to your draft.'
+            accessibilityHint={reviewing ? 'Shows what the tool will do.' : recording ? agent ? 'Sends your command to the agent.' : 'Adds the transcription to your draft.'
               : busy || loading ? undefined
               : `Records up to ${limit % 60 === 0 ? `${limit / 60} minutes` : `${limit} seconds`}${app.keyboardSession.active ? ' and ends the keyboard session' : ''}`}
             accessibilityState={{ disabled: off, busy: (busy && phase !== 'awaitingApproval') || loading }}
-            style={({ pressed }) => [home.button, shape, { backgroundColor: busy || loading ? color.raised : agent ? color.agentPrimary : color.primary, opacity: pressed || (off && !busy && !loading) ? 0.55 : 1 }]}
+            style={({ pressed }) => [home.button, shape, { backgroundColor: (busy && !reviewing) || loading ? color.raised : agent ? color.agentPrimary : color.primary, opacity: pressed || (off && !busy && !loading) ? 0.55 : 1 }]}
           >
             {recording ? <Glyph name="stop.fill" size={18} tint={color.onSignal} />
+              : reviewing ? <Glyph name="checkmark.shield" size={18} tint={color.onSignal} />
               : phase === 'awaitingApproval' ? null
                 : busy || loading ? <ActivityIndicator color={tint} />
                 : <Glyph name="waveform" size={20} tint={color.onSignal} />}
-            <Text style={[type.headline, { color: busy || loading ? tint : color.onSignal, flexShrink: 1 }]}>
+            <Text style={[type.headline, { color: (busy && !reviewing) || loading ? tint : color.onSignal, flexShrink: 1 }]}>
               {action}
             </Text>
             {recording ? <Text style={[type.headline, home.timer, { color: color.onSignal, flexShrink: 1 }]}>{ending ? `Stops in ${Math.max(0, left)} s` : `${m}:${s}`}</Text> : null}

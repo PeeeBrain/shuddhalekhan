@@ -12,7 +12,7 @@ import { recordingLimitSeconds } from './providers';
 import type { DictationPreferences } from './dictation-preference-schema';
 
 export type RecordingIntent = 'dictation' | 'agent';
-type Phase = 'loading' | 'idle' | 'requestingPermission' | 'recording' | 'transcribing' | 'running' | 'awaitingApproval';
+type Phase = 'loading' | 'idle' | 'requestingPermission' | 'recording' | 'transcribing' | 'finishing' | 'running' | 'awaitingApproval';
 type State = {
   settings: MobileSettings; phase: Phase; intent: RecordingIntent; draft: string; draftBeforeTake: string | null; transcript: string; response: string;
   status: string; error: string | null; approval: PendingApproval | null; recordingStartedAt: number | null;
@@ -90,7 +90,7 @@ export class MobileController {
   private async load() {
     let settingsLoaded = false;
     try { this.update({ settings: await this.ports.loadSettings() }); settingsLoaded = true; }
-    catch { this.update({ error: 'Saved settings could not be loaded. Close and reopen the app, or reset settings to configure it again. Your saved settings have not been replaced.', status: 'Settings unavailable.' }); }
+    catch { this.update({ error: 'Couldn’t load your settings. Reopen Shuddhalekhan to try again. Your saved settings are intact.', status: 'Settings unavailable.' }); }
     let status = 'Ready to record.';
     try {
       const recovered = await this.ports.activity?.recover();
@@ -201,7 +201,8 @@ export class MobileController {
       // Recognition can start immediately. Keep the recording route until the Stop cue finishes.
       if (stopCue) await stopCue;
       active.signal.throwIfAborted();
-      this.update(this.state.intent === 'dictation' ? { transcript, ...this.appendTake(transcript) } : { transcript });
+      // A kept take only waits on audio cleanup: 'finishing' tells Home there is nothing left to cancel.
+      this.update(this.state.intent === 'dictation' ? { transcript, ...this.appendTake(transcript), phase: 'finishing', status: 'Finishing…' } : { transcript });
       // Once the take is in the draft, a late Cancel or a failed cache cleanup must not report it as discarded.
       operation.takeKept = this.state.intent === 'dictation';
       if (this.state.intent === 'agent') {
@@ -224,7 +225,7 @@ export class MobileController {
     this.setConversation(null);
     this.update({
       intent: 'dictation', ...this.appendTake(transcript), transcript, response: '', turns: [], steps: [],
-      status: 'Dictation ready to copy.', error: null, runId: null,
+      status: 'Added to draft.', error: null, runId: null,
     });
     return true;
   };

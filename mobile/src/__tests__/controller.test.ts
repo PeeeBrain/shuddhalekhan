@@ -93,6 +93,7 @@ describe('mobile command lifecycle', () => {
     const stopped = controller.stopRecording();
     await when(controller, () => controller.getSnapshot().draft === 'Kept take.');
     await when(controller, () => release !== undefined);
+    expect(controller.getSnapshot().phase).toBe('finishing');
     controller.cancel();
     expect(controller.getSnapshot().status).not.toStartWith('Cancelling');
     release();
@@ -294,7 +295,7 @@ describe('mobile command lifecycle', () => {
     await expect(controller.saveSettings(defaultSettings)).rejects.toThrow();
     expect(native.calls.starts).toBe(0);
     expect(writes).toBe(0);
-    expect(controller.getSnapshot().error).toContain('have not been replaced');
+    expect(controller.getSnapshot().error).toContain('saved settings are intact');
     await controller.resetSettings();
     expect(writes).toBe(1);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'idle', settings: defaultSettings, error: null });
