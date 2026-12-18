@@ -11,6 +11,7 @@ import type { KeyboardSessionEvent } from './keyboard-session';
 import { recordingLimitSeconds } from './providers';
 import type { DictationPreferences } from './dictation-preference-schema';
 
+const SAVED_ANSWER_KEPT = 'Couldn’t remove the saved Agent answer.';
 export type RecordingIntent = 'dictation' | 'agent';
 type Phase = 'loading' | 'idle' | 'requestingPermission' | 'recording' | 'transcribing' | 'finishing' | 'running' | 'awaitingApproval';
 type State = {
@@ -149,7 +150,7 @@ export class MobileController {
           await this.ports.activity?.clear(previousRunId);
           if (this.savedRunId === previousRunId) { this.savedRunId = null; this.update({ savedAnswerKept: false }); }
         }
-        catch { this.update({ activityNotice: 'Couldn’t remove the saved Agent answer.', savedAnswerKept: true }); }
+        catch { this.update({ activityNotice: SAVED_ANSWER_KEPT, savedAnswerKept: true }); }
       }
       active.signal.throwIfAborted();
       const granted = await this.ports.recorder.requestPermission();
@@ -276,7 +277,7 @@ export class MobileController {
     try {
       const started = await this.ports.activity?.start(maximumSteps);
       // Native storage holds one run, so the new run has replaced an answer that couldn't be removed.
-      if (started) { runId = started.runId; this.savedRunId = runId; this.activityStarted = true; if (this.state.savedAnswerKept) this.update({ savedAnswerKept: false }); }
+      if (started) { runId = started.runId; this.savedRunId = runId; this.activityStarted = true; if (this.state.savedAnswerKept) this.update({ savedAnswerKept: false, ...(this.state.activityNotice === SAVED_ANSWER_KEPT ? { activityNotice: null } : {}) }); }
     } catch {
       if (this.keyboardRun) throw new Error('The agent could not start. Open Shuddhalekhan and try again.');
       this.update({ activityNotice: 'Live Activity unavailable. Keep Shuddhalekhan open to finish this run.' });

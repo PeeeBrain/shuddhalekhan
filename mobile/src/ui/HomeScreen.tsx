@@ -53,7 +53,10 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [picked]);
   const idle = phase === 'idle';
   // While a run is in flight the hook's intent is the truth; the picker only matters at rest.
-  const hasAnswer = (app.intent === 'agent' && !!(transcript || response || app.turns.length)) || app.savedAnswerKept;
+  const agentResult = app.intent === 'agent' && !!(transcript || response || app.turns.length);
+  // Only the saved answer whose removal failed is left: Home offers to remove it, with nothing else to show.
+  const onlySavedAnswer = app.savedAnswerKept && !agentResult;
+  const hasAnswer = agentResult || app.savedAnswerKept;
   // A saved answer keeps the Agent segment after Agent Mode is turned off, so it can still be read, copied, or cleared.
   const showsAgent = settings.agentEnabled || hasAnswer;
   const intent: Intent = idle ? (showsAgent ? picked : 'dictation') : app.intent;
@@ -119,7 +122,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
                 { text: 'Clear', style: 'destructive', onPress: () => app.editDraft('') },
               ])} /> : null}
             {!writing && idle && hasAnswer ? <Button label="Clear" kind="destructive" onPress={() =>
-              Alert.alert('Clear This Conversation?', undefined, [
+              Alert.alert(onlySavedAnswer ? 'Remove Saved Answer?' : 'Clear This Conversation?', undefined, [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Clear', style: 'destructive', onPress: app.clearResults },
               ])} /> : null}
@@ -174,7 +177,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
               ) : null}
               {idle && !editing && app.draft.trim() ? <Text style={type.footnote}>Drafts aren’t kept after the app closes.</Text> : null}
             </>
-          ) : hasAnswer && app.intent !== 'agent' ? (
+          ) : onlySavedAnswer ? (
             <Card agent><Text style={type.footnote}>The previous answer is still saved.</Text></Card>
           ) : hasAnswer ? (
             <Card agent>

@@ -326,6 +326,8 @@ final class VoiceRecordingPanel: UIView {
         // to look and no checkmark before the microphone is live, while ✕ still cancels.
         doneButton.isPrimary = true
         doneButton.isEnabled = !showsSpinner
+        // The status label is the one progress element; ✓ returns to VoiceOver once it can be tapped.
+        doneButton.isAccessibilityElement = !showsSpinner
         doneButton.accessibilityLabel = switch phase {
         case .starting: "Starting"
         case .transcribing: "Transcribing"

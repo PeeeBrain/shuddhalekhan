@@ -246,7 +246,7 @@ test('an Agent run that replaces the saved answer drops the still-saved card', a
   expect(controller.getSnapshot().savedAnswerKept).toBe(true);
   await controller.startRecording('agent');
   await controller.stopRecording();
-  expect(controller.getSnapshot().savedAnswerKept).toBe(false);
+  expect(controller.getSnapshot()).toMatchObject({ savedAnswerKept: false, activityNotice: null });
 });
 
 for (const settingsAvailable of [true, false]) test(`restoring a saved answer when settings ${settingsAvailable ? 'load' : 'fail'} makes no network call`, async () => {
