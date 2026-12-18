@@ -7,6 +7,8 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
+
 - On Windows and Linux, Managed Local can now run any of 55 offline speech models, not just Parakeet and Granite. Settings › Transcription lists Whisper, Moonshine, Canary, Qwen3-ASR, SenseVoice and more with their languages, accuracy grade, speed and download size; search, filter by language, sort by size, accuracy or speed, or show only downloaded models. Download switches to the model once it is ready, a download in progress can be cancelled, and multilingual models transcribe the spoken language you choose.
 - On iOS, Home switches between Dictation and Agent with a native segmented control and opens Settings from a gear, under a large Draft or Agent title. Settings, onboarding and the keyboard pages say less: short footers, no repeated explanations.
 - On iOS, swipe typing reads hurried, loose swipes better. When even the best match lies well off your path, the keyboard leans more on which word fits the sentence, and a swipe that starts between keys can now start on any of the five nearest. Neat swipes are read about as accurately as before.
