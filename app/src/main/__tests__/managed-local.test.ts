@@ -88,6 +88,31 @@ describe('Managed Local GPU setup', () => {
     expect((await Promise.all(whisper.cuda.map(installed))).includes(true)).toBe(false);
   });
 
+  it('keeps GPU libraries another GPU setup is still installing when a model file is deleted', async () => {
+    for (const part of whisper.cuda) await place(part);
+    let requests = 0;
+    fetchHandler = async (_url, init) => new Response(new ReadableStream({
+      start(controller) {
+        requests++;
+        controller.enqueue(new Uint8Array(8));
+        init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+      },
+    }));
+    try {
+      configureManagedLocal({ root, onStateChanged: () => {} });
+      const gpu = getManagedLocalModelManager({ model: 'granite', backend: 'cuda' });
+      const outcome = gpu.install().then(() => null, (error: unknown) => error);
+      while (requests === 0) await new Promise(resolve => setTimeout(resolve, 5));
+
+      await deleteManagedLocalModel({ model: 'whisper-tiny', backend: 'cpu' });
+      const runtime = whisper.cuda.filter(part => part !== whisper.cpu);
+      expect((await Promise.all(runtime.map(installed))).includes(false)).toBe(false);
+      await gpu.cancel();
+      expect(await outcome).toBeInstanceOf(InstallCancelled);
+      for (const part of runtime) await rm(directory(part), { recursive: true, force: true });
+    } finally { fetchHandler = async () => { throw new Error('No network in tests.'); }; }
+  }, 5000);
+
   it('cancels a catalogue download right away instead of waiting for it to finish', async () => {
     let started!: () => void;
     const streaming = new Promise<void>((resolve) => { started = resolve; });

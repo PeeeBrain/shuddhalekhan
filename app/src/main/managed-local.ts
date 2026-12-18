@@ -117,7 +117,7 @@ export function configureManagedLocal({
         if (!gpu?.parts.includes(cpu)) return;
         for (const part of gpu.parts.filter(item => !cpuParts.has(item))) {
           const others = [...targets.values()].filter(other => other !== gpu && other.parts.includes(part));
-          const used = await Promise.all(others.map(async other => (await other.getInstallState()).kind === 'ready'));
+          const used = await Promise.all(others.map(async other => other.installing().includes(part) || (await other.getInstallState()).kind === 'ready'));
           if (!used.includes(true)) await part.delete();
         }
       },
