@@ -278,11 +278,11 @@ function Nav({ value, title, icon, detail }: { value: string; title: string; ico
   );
 }
 
-function Choice({ label, value, options, onChange, long }: { label: string; value: string; options: Option[]; onChange: (v: string) => void; long?: boolean }) {
+function Choice({ label, value, options, onChange, long, labelFor = v => v }: { label: string; value: string; options: Option[]; onChange: (v: string) => void; long?: boolean; labelFor?: (v: string) => string }) {
   // A saved value missing from the list (e.g. a typed language code) stays visible and selected.
   // An empty one is a prompt, not a choice.
   const prompt = !value && !options.some(o => o.value === value);
-  const list = options.some(o => o.value === value) ? options : [{ value, label: value || `Choose ${label}` }, ...options];
+  const list = options.some(o => o.value === value) ? options : [{ value, label: value ? labelFor(value) : `Choose ${label}` }, ...options];
   return (
     <Picker label={label} selection={value} onSelectionChange={v => onChange(String(v))} modifiers={[pickerStyle(long ? 'navigationLink' : 'menu')]}>
       {list.map(o => <Text key={o.value} modifiers={[tag(o.value), ...(prompt && !o.value ? [disabled(true)] : [])]}>{o.label}</Text>)}
@@ -414,7 +414,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
         </Section>
       ) : null}
       <Section title="Language" footer={languageFooter(provider, draft.language, draft.transcriptionScript) ? <Text>{languageFooter(provider, draft.language, draft.transcriptionScript)}</Text> : undefined}>
-        <Choice label="Language" long value={draft.language} options={provider === 'google-cloud-speech-v2' ? speechLanguages : remoteLanguages} onChange={v => set('language', v)} />
+        <Choice label="Language" long value={draft.language} options={provider === 'google-cloud-speech-v2' ? speechLanguages : remoteLanguages} labelFor={languageLabel} onChange={v => set('language', v)} />
         <Choice label="Output Script" value={draft.transcriptionScript} options={TRANSCRIPT_SCRIPTS.filter(value => provider === 'sarvam' || value !== 'codemix').map(value => ({ value, label: scriptLabels[value] }))}
           onChange={v => set('transcriptionScript', v as MobileSettings['transcriptionScript'])} />
         {provider === 'nvidia-speech-nim' ? (
@@ -553,7 +553,7 @@ function OnDevice({ draft, set, app }: { draft: MobileSettings; set: Set; app: A
 
   return (
     <Section title="" footer={<Text modifiers={model.kind === 'error' ? [foregroundStyle(color.red)] : undefined}>{footer}</Text>}>
-      <Choice label="Language" long value={draft.language} options={localLanguages} onChange={v => set('language', v)} />
+      <Choice label="Language" long value={draft.language} options={localLanguages} labelFor={languageLabel} onChange={v => set('language', v)} />
       <LabeledContent label="Model">
         <Text>{model.kind === 'ready' ? 'Installed' : model.kind === 'checking' ? 'Checking…' : model.kind === 'unavailable' ? 'Unavailable' : name}</Text>
       </LabeledContent>

@@ -341,7 +341,8 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
   const ready = supported && app.localModel.kind === 'ready';
   const detail = session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')}`
     : app.preparingModel ? 'Preparing Parakeet…'
-      : ready ? `Dictate in other apps for ${minutes} minutes.`
+      : ready && denied ? 'Needs microphone access.'
+        : ready ? `Dictate in other apps for ${minutes} minutes.`
         : supported ? 'Needs the on-device Parakeet model.'
           : `Parakeet doesn’t support ${languageLabel(app.settings.language)}.`;
   if (!ready) return (
