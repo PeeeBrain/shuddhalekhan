@@ -59,7 +59,7 @@ export const mobileSettingsSchema = z.object({
   const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   let endpoint = '';
   if (settings.transcriptionSource === 'on-device') {
-    if (!isParakeetLanguage(settings.language)) issue('language', 'Parakeet does not support this language. Choose a supported language or use an endpoint.');
+    if (!isParakeetLanguage(settings.language)) issue('language', 'Parakeet doesn’t support this language. Choose another language or switch to Speech Provider.');
   } else {
     const provider = settings.transcriptionProvider;
     if (provider === 'azure-speech' && !settings.transcriptionEndpoint && !/^[a-z0-9-]+$/i.test(settings.azureRegion)) issue('azureRegion', 'Enter your Azure Speech resource endpoint or region.');

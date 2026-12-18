@@ -145,7 +145,7 @@ export class MobileController {
           await this.ports.activity?.clear(previousRunId);
           if (this.savedRunId === previousRunId) this.savedRunId = null;
         }
-        catch { this.update({ activityNotice: 'Could not clear the previous agent result.' }); }
+        catch { this.update({ activityNotice: 'Couldn’t remove the saved Agent answer.' }); }
       }
       active.signal.throwIfAborted();
       const granted = await this.ports.recorder.requestPermission();

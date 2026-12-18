@@ -82,8 +82,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
     mounted.current = true;
   }, [spoken]);
   // Notices (an expired approval, background work stopped) are announced once each, apart from progress.
-  // Every notice is about an Agent run, so it shows and is spoken only in Agent Mode.
-  const notice = micOpen || intent !== 'agent' ? '' : app.activityNotice;
+  const notice = micOpen ? '' : app.activityNotice;
   const noticeMounted = useRef(false);
   useEffect(() => {
     if (noticeMounted.current && notice) AccessibilityInfo.announceForAccessibilityWithOptions(notice, { queue: true });
@@ -138,7 +137,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             </Card>
           ) : null}
 
-          {intent === 'agent' && app.activityNotice ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
+          {app.activityNotice ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
 
           {app.approval ? (
             <Card agent>

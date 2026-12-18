@@ -39,6 +39,6 @@ type NativeSpeech = {
 export const speech = requireOptionalNativeModule<NativeSpeech>('ShuddhalekhanSpeech');
 
 export function checkedLocalLanguage(language: string): string {
-  if (!isParakeetLanguage(language)) throw new Error('Parakeet does not support this language. Choose a supported language or use an endpoint.');
+  if (!isParakeetLanguage(language)) throw new Error('Parakeet doesn’t support this language. Choose another language or switch to Speech Provider.');
   return languageBase(language);
 }
