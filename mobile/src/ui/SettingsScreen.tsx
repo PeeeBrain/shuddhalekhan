@@ -171,7 +171,7 @@ export function SettingsScreen({ app, initialPage, initialDraft, onClose }: { ap
 
           <NavigationDestination value="style">
             <Page actions={actions} title="Style">
-              {dictation.preferences ? <StylePicker preferences={dictation.preferences} update={dictation.update} language={app.settings.language} /> : null}
+              {dictation.preferences ? <StylePicker preferences={dictation.preferences} update={dictation.update} language={draft.language} /> : null}
             </Page>
           </NavigationDestination>
 
@@ -445,8 +445,8 @@ function AgentProvider({ draft, set, setDraft, app }: { draft: MobileSettings; s
   return (
     <>
       <Section title="" footer={<Text>{provider === 'openai-compatible'
-        ? `Full chat completions URL. ${LAN} Switching providers clears saved credentials.`
-        : 'Switching providers clears saved credentials.'}</Text>}>
+        ? `Full chat completions URL. ${LAN} Switching providers clears the saved key.`
+        : 'Switching providers clears the saved key.'}</Text>}>
         <Choice label="Provider" value={provider} options={agentProviders} onChange={v => setDraft(d => selectAgentProvider(d, v as MobileSettings['agentProvider']))} />
         {native ? (
           <Picker label="API" selection={draft.agentApiMode} onSelectionChange={v => setDraft(d => selectAgentApiMode(d, v as MobileSettings['agentApiMode']))} modifiers={[pickerStyle('menu')]}>
