@@ -284,7 +284,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
                         : microphone === 'denied' ? 'Allow Microphone in iOS Settings.' : 'Start a keyboard session above.',
           'Tap the field below.',
           'Hold the globe key and choose Shuddhalekhan.',
-          'Tap the mic. When Listening appears, speak, then tap ✓.',
+          'Tap the mic. When Listening appears, speak, then tap ✓. Or hold the mic and release to finish.',
         ]} />
         {/* The app stays in front while practising, so re-read the keyboard checks when the field loses focus. */}
         <TextField text={practice} placeholder="Try the keyboard here" onFocusChange={focused => { if (!focused) refresh(); }} />
@@ -320,7 +320,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
       <Section title="Tips">
         <Text>Slide from Dictate to change style.</Text>
         <Text>Tap ✕ to discard a recording.</Text>
-        <Text>On iOS 26 or later, Dictate works without a session. The first use may download a separate speech model over Wi‑Fi or cellular. Keep the keyboard open until it’s ready.</Text>
+        <Text>On iOS 26 or later, Dictate can work without a session. The first use may download a separate speech model over Wi‑Fi or cellular. Keep the keyboard open until it’s ready.</Text>
       </Section>
     </>
   );
@@ -331,7 +331,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
 export function ShortcutsHelp() {
   return (
     <>
-      <Section title="Control Center" footer={<Text>iOS 18 or later. Opens Shuddhalekhan and dictates on Home.</Text>}>
+      <Section title="Control Center" footer={<Text>Requires iOS 18 or later and Parakeet. Opens Shuddhalekhan and dictates on Home.</Text>}>
         <Steps steps={[
           'Swipe down from the top-right corner of the screen.',
           'Tap + at the top left.',
@@ -367,7 +367,7 @@ export function ShortcutsHelp() {
           'Open iOS Settings and tap Action Button.',
           'Swipe sideways to Shortcut.',
           'Tap Choose a Shortcut and tap Dictate.',
-          'Press the Action Button to start, and press it again to finish.',
+          'Press and hold the Action Button to start. Press and hold again to finish.',
         ]} />
       </Section>
 

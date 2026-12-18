@@ -31,12 +31,17 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
   // Granting the prompt moves on by itself; a refusal stays to explain where the switch lives.
   useEffect(() => { if (step === 'microphone' && microphone === 'granted') afterMicrophone(); });
 
+  // Saving the source can take a moment; the other choices wait so a skip can't race the download.
+  const [starting, setStarting] = useState(false);
   const download = async () => {
+    setStarting(true);
     try {
       if (settings.transcriptionSource !== 'on-device') await app.saveSettings({ ...settings, transcriptionSource: 'on-device' });
       void app.installLocalModel(normalizeLanguage(settings.language));
     } catch (e) {
       Alert.alert('Download Didn’t Start', e instanceof Error ? e.message : 'Try again from Settings.');
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -70,17 +75,17 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
             )}
           </Page>
         ) : (
-          <ModelStep app={app} microphoneOff={microphone === 'denied'} onDownload={() => { void download(); }} onDone={onDone} />
+          <ModelStep app={app} starting={starting} microphoneOff={microphone === 'denied'} onDownload={() => { void download(); }} onDone={onDone} />
         )}
       </Reveal>
     </SafeAreaView>
   );
 }
 
-function ModelStep({ app, microphoneOff, onDownload, onDone }: { app: App; microphoneOff: boolean; onDownload: () => void; onDone: (page?: SettingsPage) => void }) {
+function ModelStep({ app, starting, microphoneOff, onDownload, onDone }: { app: App; starting: boolean; microphoneOff: boolean; onDownload: () => void; onDone: (page?: SettingsPage) => void }) {
   const model = app.localModel;
   const ready = model.kind === 'ready' && !microphoneOff;
-  const busy = app.phase !== 'idle';
+  const busy = app.phase !== 'idle' || starting;
   const fraction = model.kind === 'downloading' || model.kind === 'installing' ? model.fraction : null;
   const detail = model.kind === 'downloading' ? `${Math.round(model.fraction * 100)}% downloaded. Keep the app open until it finishes.`
     : model.kind === 'installing' ? 'This can take a few minutes.'
@@ -107,9 +112,9 @@ function ModelStep({ app, microphoneOff, onDownload, onDone }: { app: App; micro
             <>
               <View style={kit.group}>
                 <ActionRow title={model.kind === 'error' ? 'Retry Download' : 'Download Parakeet'} detail="Offline dictation · about 500 MB" download disabled={busy} onPress={onDownload} />
-                <ActionRow title="Use a Speech Provider" detail="An API key or your own server" onPress={() => onDone('transcription')} />
+                <ActionRow title="Use a Speech Provider" detail="An API key or your own server" disabled={starting} onPress={() => onDone('transcription')} />
               </View>
-              <Button label="Not Now" kind="ghost" onPress={() => onDone()} />
+              <Button label="Not Now" kind="ghost" disabled={starting} onPress={() => onDone()} />
             </>
           )}
     </Page>

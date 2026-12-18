@@ -358,7 +358,7 @@ function languageFooter(provider: string, language: string, script: TranscriptSc
   const base = languageBase(language);
   const regional = base !== normalizeLanguage(language) && !['azure-speech', 'google-cloud-speech-v2', 'nvidia-speech-nim'].includes(provider);
   const notes = [
-    regional ? `This provider uses ${languageLabel(base)} for every ${languageLabel(base)} region.` : '',
+    regional ? `This provider uses ${languageLabel(base)} without a regional setting.` : '',
     script === 'roman' ? 'Hindi and Marathi in Latin letters, like “tu kasa aahes”.' : '',
   ];
   return notes.filter(Boolean).join(' ');
