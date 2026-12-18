@@ -22,6 +22,7 @@ assets/*.ico
 config.yaml
 *.yaml
 !default_config.yaml
+!.claude/code-review/eval/*.yaml
 *.exe
 
 # Coverage / caches
