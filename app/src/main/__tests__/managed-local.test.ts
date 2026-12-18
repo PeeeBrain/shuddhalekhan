@@ -99,4 +99,27 @@ describe('Managed Local GPU setup', () => {
       expect((await target.getInstallState()).kind).toBe('missing');
     } finally { fetchHandler = async () => { throw new Error('No network in tests.'); }; }
   }, 5000);
+
+  it('stops a shared download when every install waiting for it is cancelled', async () => {
+    let requests = 0;
+    fetchHandler = async (_url, init) => new Response(new ReadableStream({
+      start(controller) {
+        requests++;
+        controller.enqueue(new Uint8Array(8));
+        init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+      },
+    }));
+    try {
+      // The GPU setup starts with the same model file the CPU setup is downloading.
+      const cpu = getManagedLocalModelManager({ model: 'whisper-tiny', backend: 'cpu' });
+      const gpu = getManagedLocalModelManager({ model: 'whisper-tiny', backend: 'cuda' });
+      const outcomes = [cpu.install(), gpu.install()].map(install => install.then(() => null, (error: unknown) => error));
+      while (requests === 0) await new Promise(resolve => setTimeout(resolve, 5));
+      await cpu.cancel();
+      await gpu.cancel();
+      const [cpuOutcome, gpuOutcome] = await Promise.all(outcomes);
+      expect(cpuOutcome).toBeInstanceOf(InstallCancelled);
+      expect(gpuOutcome).toBeInstanceOf(InstallCancelled);
+    } finally { fetchHandler = async () => { throw new Error('No network in tests.'); }; }
+  }, 5000);
 });

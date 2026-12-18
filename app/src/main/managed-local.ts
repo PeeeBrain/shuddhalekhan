@@ -20,7 +20,7 @@ type ModelManager = ReturnType<typeof createManagedLocalModelManager>;
 type Target = Pick<ModelManager, 'getState' | 'getInstallState' | 'getLegacy' | 'install' | 'cancel' | 'delete' | 'deleteLegacy'> & {
   manifest: Pick<ManagedLocalModelManifest, 'id' | 'name' | 'languages' | 'downloadBytes' | 'installedBytes'>;
   parts: ModelManager[];
-  /** Every part of an install in progress, including ones already on disk it will use. */
+  /** Every part of an install in progress, including ones already on disk it will use; empty once cancelled. */
   installing(): readonly ModelManager[];
 };
 
@@ -147,7 +147,7 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
     },
     getLegacy: async () => null,
     deleteLegacy: async () => {},
-    installing: () => active ? parts : [],
+    installing: () => active && !cancelled ? parts : [],
     install() {
       return active ??= (async () => {
         cancelled = false;
@@ -164,11 +164,13 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
       if (!running) return;
       // Parts that finished stay installed; a later install downloads only what is still missing.
       // A part another install is also waiting for keeps downloading for that install.
+      // Such an install stops after that part instead of holding this call open until then.
       cancelled = true;
       const others = [...targets.values()].filter(other => other !== target);
-      await Promise.all((pending ?? []).filter(part => !others.some(other => other.installing().includes(part)))
-        .map(part => part.cancel()));
-      await running.catch(() => {});
+      const shared = (part: ModelManager) => others.some(other => other.installing().includes(part));
+      const waiting = pending ?? [];
+      await Promise.all(waiting.filter(part => !shared(part)).map(part => part.cancel()));
+      if (!waiting.some(shared)) await running.catch(() => {});
     },
     async delete() {
       // A GPU setup downloads the CPU model file first, so it may be installing parts this delete removes.

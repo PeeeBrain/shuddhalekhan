@@ -624,7 +624,8 @@ function describeNormalization(requested: AppConfig, saved: AppConfig): string |
   const notes: string[] = [];
   if (requested.task !== saved.task) notes.push(`Task is now Transcribe because ${engine} doesn't translate.`);
   if (requested.script !== saved.script) notes.push(`Output script is now Roman because ${engine} doesn't write code-mixed text.`);
-  if (requested.language !== saved.language) {
+  // hi-IN saved as hi is the same language, not a change worth a notice.
+  if (requested.language.split('-')[0] !== saved.language.split('-')[0]) {
     notes.push(`Spoken language is now ${languageLabel(saved.language)} because ${engine} doesn't support ${languageLabel(requested.language)}.`);
   }
   return notes.join(' ') || null;

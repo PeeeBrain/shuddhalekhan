@@ -70,7 +70,7 @@ export async function createLocalRecognizer(runtime: LocalRuntime, numThreads: n
   // A hint the model cannot take (Auto-detect, or a single-language model) is left out so the model decides.
   // Settings stores ISO base codes; some models name regional ones (Nemotron's hi-IN).
   const nativeLanguage = (code: string) => model.capabilities.languages.find(item => item === code)
-    ?? model.capabilities.languages.find(item => item.split('-')[0] === code);
+    ?? model.capabilities.languages.find(item => item.split('-')[0] === code.split('-')[0]);
   return {
     format: format(),
     createStream(_dictionary, language) {
