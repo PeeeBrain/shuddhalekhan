@@ -295,11 +295,12 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
             accessibilityValue={recording ? { text: ending ? `Stops in ${Math.max(0, left)} seconds` : `${m} minutes ${s} seconds` } : undefined}
             accessibilityHint={recording || busy || loading ? undefined
               : `Records up to ${limit % 60 === 0 ? `${limit / 60} minutes` : `${limit} seconds`}${app.keyboardSession.active ? ' and ends the keyboard session' : ''}`}
-            accessibilityState={{ disabled: off, busy: busy || loading }}
+            accessibilityState={{ disabled: off, busy: (busy && phase !== 'awaitingApproval') || loading }}
             style={({ pressed }) => [home.button, shape, { backgroundColor: busy || loading ? color.raised : recording ? '#C62C31' : agent ? color.agentPrimary : color.primary, opacity: pressed || (off && !busy && !loading) ? 0.55 : 1 }]}
           >
             {recording ? <Glyph name="stop.fill" size={18} tint={color.onSignal} />
-              : busy || loading ? <ActivityIndicator color={tint} />
+              : phase === 'awaitingApproval' ? null
+                : busy || loading ? <ActivityIndicator color={tint} />
                 : <Glyph name="waveform" size={20} tint={color.onSignal} />}
             <Text style={[type.headline, { color: busy || loading ? tint : color.onSignal, flexShrink: 1 }]}>
               {action}
@@ -339,9 +340,9 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
   }
   const supported = isParakeetLanguage(app.settings.language);
   const ready = supported && app.localModel.kind === 'ready';
-  const detail = session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')}`
-    : app.preparingModel ? 'Preparing Parakeet…'
-      : ready && denied ? 'Needs microphone access.'
+  const detail = ready && denied ? 'Needs microphone access.'
+    : session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')}`
+      : app.preparingModel ? 'Preparing Parakeet…'
         : ready ? `Dictate in other apps for ${minutes} minutes.`
         : supported ? 'Needs the on-device Parakeet model.'
           : `Parakeet doesn’t support ${languageLabel(app.settings.language)}.`;

@@ -71,7 +71,7 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
               </>
             ) : (
               // No skip before iOS asks: an unasked microphone is what brings this screen back.
-              <Button label="Allow Microphone" kind="primary" wide onPress={() => { void requestMicrophone(); }} />
+              <Button label="Continue" kind="primary" wide onPress={() => { void requestMicrophone(); }} />
             )}
           </Page>
         ) : (

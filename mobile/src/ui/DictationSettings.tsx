@@ -49,7 +49,7 @@ export function DictationOutput({ dictation }: { dictation: Dictation }) {
   if (!preferences) return null;
   const cleanupAvailable = readiness?.cleanup === 'available';
   const cleanupFooter = !readiness ? 'Checking Apple Intelligence…'
-    : cleanupAvailable ? 'Fixes misheard words on this iPhone.'
+    : cleanupAvailable ? 'Tidies punctuation and leading filler on this iPhone.'
       : readiness.cleanupReason ? readiness.cleanupReason.replace(/\.?$/, '.') : 'Needs Apple Intelligence on iOS 26 or later.';
   return (
     <>
@@ -278,10 +278,10 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
             : !isParakeetLanguage(app.settings.language) ? 'Choose a Parakeet language in Transcription.'
               : app.localModel.kind === 'unavailable' ? 'Update Shuddhalekhan to use Parakeet.'
                 : model.state === 'unknown' ? 'Wait for Parakeet, then start a keyboard session.'
-                  : app.localModel.kind === 'error' ? 'Tap Retry Download above.'
-                    : model.state !== 'ok' ? 'Tap Download Parakeet above.'
-                      : microphone === 'undetermined' ? 'Tap Allow Microphone above.'
-                        : microphone === 'denied' ? 'Allow Microphone in iOS Settings.' : 'Start a keyboard session above.',
+                  : app.localModel.kind === 'error' ? 'Tap Retry Download above, then start a keyboard session.'
+                    : model.state !== 'ok' ? 'Tap Download Parakeet above, then start a keyboard session.'
+                      : microphone === 'undetermined' ? 'Tap Allow Microphone above, then start a keyboard session.'
+                        : microphone === 'denied' ? 'Allow Microphone in iOS Settings, then start a keyboard session.' : 'Start a keyboard session above.',
           'Tap the field below.',
           'Hold the globe key and choose Shuddhalekhan.',
           'Tap the mic. When Listening appears, speak, then tap ✓. Or hold the mic and release to finish.',
