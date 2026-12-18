@@ -63,8 +63,8 @@ function footer(state: TapLearningState, autocorrectIsOff: boolean, autocorrectP
 function footerText(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
   if (state.kind === 'off') {
     // Whether the keyboard still learns is unknown here: the app dropped its report on reset.
-    if (state.resetPending) return 'Resets and turns off once the keyboard picks it up with Full Access.';
-    if (state.pending) return 'Turns off once the keyboard picks it up. What it learned is kept until you reset it.';
+    if (state.resetPending) return 'Switch to Shuddhalekhan during a keyboard session with Full Access to finish resetting and turning off.';
+    if (state.pending) return 'Switch to Shuddhalekhan during a keyboard session to turn off. What it learned is kept until you reset it.';
     return status.off.detail;
   }
   if (!autocorrectIsOff || state.kind === 'active' || state.kind === 'standingBy') return statusOf(state, autocorrectIsOff).detail;
@@ -81,7 +81,7 @@ export function TypingIntelligence({ preferences, update }: { preferences: Dicta
   const { off: autocorrectIsOff, pending: autocorrectPending } = keyboardAutocorrect(state, preferences, stored);
   const reset = () => Alert.alert(
     'Reset Tap Learning?',
-    'Clears learned taps once the keyboard picks it up with Full Access.',
+    'Clears learned taps the next time you switch to Shuddhalekhan during a keyboard session with Full Access.',
     [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Reset', style: 'destructive', onPress: () => { void update({ adaptiveTouchResetAt: Date.now() / 1000 }).then(read); } },

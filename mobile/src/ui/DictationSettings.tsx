@@ -23,7 +23,7 @@ const dictationStyles = [
   { value: 'polished', label: 'Polished', description: 'In English, removes filler like “um” and adds capitals and punctuation.' },
   { value: 'casual', label: 'Casual', description: 'Usually drops the final period in English.' },
   { value: 'notes', label: 'Notes', description: 'In English, say “new line”, “new paragraph”, or “bullet” to format.' },
-  { value: 'verbatim', label: 'Verbatim', description: 'Keeps filler words and punctuation before optional cleanup.' },
+  { value: 'verbatim', label: 'Verbatim', description: 'Keeps filler words and punctuation unless Apple Intelligence cleanup is on.' },
 ] satisfies { value: Exclude<DictationStyle, 'legacy'>; label: string; description: string }[];
 
 const sessionPresets = [5, 10, 15, 30] satisfies SessionMinutes[];
@@ -122,7 +122,7 @@ export function VocabularyEditor({ preferences, update }: { preferences: Dictati
     const index = terms.indexOf(term);
     Alert.prompt('Edit Term', 'Up to 64 characters.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => { void update({ vocabulary: terms.filter((_, i) => i !== index) }); } },
+      { text: 'Remove', style: 'destructive', onPress: () => { if (terms.length === 1) setQuery(''); void update({ vocabulary: terms.filter((_, i) => i !== index) }); } },
       { text: 'Save', isPreferred: true, onPress: value => { void save(value, index); } },
     ], 'plain-text', term);
   };

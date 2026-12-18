@@ -299,7 +299,7 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
             disabled={off}
             accessibilityRole="button"
             accessibilityLabel={action}
-            accessibilityValue={recording ? { text: ending ? `Stops in ${Math.max(0, left)} seconds` : `${m} minutes ${s} seconds` } : undefined}
+            accessibilityValue={recording ? { text: ending ? `Stops in ${count(Math.max(0, left), 'second')}` : `${count(Number(m), 'minute')} ${count(Number(s), 'second')}` } : undefined}
             accessibilityHint={recording ? agent ? 'Sends your command to the agent.' : 'Adds the transcription to your draft.'
               : busy || loading ? undefined
               : `Records up to ${limit % 60 === 0 ? `${limit / 60} minutes` : `${limit} seconds`}${app.keyboardSession.active ? ' and ends the keyboard session' : ''}`}
@@ -338,7 +338,7 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
               {session.remainingSeconds === 0 && session.busy ? 'Finishing…' : 'Switch apps to dictate. Recording here ends the session.'}
             </Text>
           </View>
-          <Text style={[type.title, home.timer, { color: session.remainingSeconds <= 60 ? color.ochre : color.blue }]} accessibilityLabel={`${m} minutes ${s} seconds left`}>
+          <Text style={[type.title, home.timer, { color: session.remainingSeconds <= 60 ? color.ochre : color.blue }]} accessibilityLabel={`${count(m, 'minute')} ${count(Number(s), 'second')} left`}>
             {m}:{s}
           </Text>
           <Button label="Stop" kind="destructive" small onPress={() => { void app.stopKeyboardSession(); }} />
@@ -351,8 +351,9 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
   const model = app.localModel;
   const detail = !supported ? `Parakeet doesn’t support ${languageLabel(app.settings.language)}.`
     : model.kind === 'unavailable' ? 'Update Shuddhalekhan to use Parakeet.'
-      : model.kind === 'downloading' || model.kind === 'installing' || model.kind === 'checking' || app.preparingModel ? 'Available when Parakeet is ready.'
+      : model.kind === 'downloading' || model.kind === 'installing' || model.kind === 'checking' ? 'Available when Parakeet is ready.'
           : !ready ? 'Needs the on-device Parakeet model.'
+            : app.preparingModel ? 'Preparing Parakeet…'
             : denied ? 'Needs microphone access.'
               : session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')}`
                 : `Dictate in other apps for ${minutes} minutes.`;
@@ -378,6 +379,8 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
     </View>
   );
 }
+
+const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
 function localModelHint(model: App['localModel']): string {
   switch (model.kind) {
