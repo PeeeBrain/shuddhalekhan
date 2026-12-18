@@ -18,6 +18,8 @@ const send = vi.fn();
 const isDestroyed = vi.fn(() => false);
 const setConfig = vi.fn();
 const disableComputerUse = vi.fn();
+const helperStatus = vi.fn(() => ({ state: 'absent' }));
+const cancelHelperUpdate = vi.fn(async () => undefined);
 const getLastSeenReleaseNotesVersion = vi.fn(() => null);
 const setLastSeenReleaseNotesVersion = vi.fn();
 const mergeDiscoveredTools = vi.fn();
@@ -217,11 +219,12 @@ mock.module('../config', () => ({
   getLastSeenReleaseNotesVersion,
   setLastSeenReleaseNotesVersion,
 }));
-// The real installer is Linux-only and would touch the profile's helper.
+// Keep startup checks and downloads out of the real profile.
 mock.module('../computer-use', () => ({
   createComputerUseInstaller: () => ({
-    executable: () => undefined, status: async () => ({ state: 'absent' }), install: async () => ({ state: 'absent' }),
-    cancelInstall: async () => undefined,
+    update: async () => ({ state: 'installed' }),
+    executable: () => undefined, status: helperStatus, install: async () => ({ state: 'absent' }),
+    cancelInstall: cancelHelperUpdate,
     uninstall: async (cleanup: () => Promise<void>) => { await cleanup(); return { state: 'absent' }; },
   }),
 }));
@@ -512,6 +515,24 @@ describe('main process IPC orchestration', () => {
     expect(agentStartRun).toHaveBeenCalledWith(expect.any(String), 'Do the task.', config, 'private-plan-token', expect.any(Object), undefined);
     expect(JSON.stringify(send.mock.calls)).not.toContain('private-');
     expect(simulatePaste).not.toHaveBeenCalled();
+  });
+
+  it('settles a startup update before handing the installed executable to a command', async () => {
+    getConfig.mockReturnValue({ ...baseConfig, agent: { ...baseConfig.agent, enabled: true, computerUse: { enabled: true, toolPolicies: {} } } });
+    helperStatus.mockReturnValueOnce({ state: 'installing', receivedBytes: 0, totalBytes: 0, version: '1.2.3' });
+    let finish!: () => void;
+    const cancelled = new Promise<void>(resolve => {
+      cancelHelperUpdate.mockImplementationOnce(() => new Promise<undefined>(done => {
+        finish = () => done(undefined);
+        resolve();
+      }));
+    });
+    const run = sessionOptions.onResult({ text: 'Read my window.', intent: 'agent', targetSnapshot: defaultTargetSnapshot });
+    await cancelled;
+    expect(agentStartRun).not.toHaveBeenCalled();
+    finish();
+    await run;
+    expect(agentStartRun).toHaveBeenCalledTimes(1);
   });
 
   it('starts a run with the settings saved during a pending token refresh', async () => {

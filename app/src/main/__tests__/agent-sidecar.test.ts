@@ -194,7 +194,7 @@ describe('AgentSidecarManager', () => {
 
   it('sends the main-owned executable only when enabled and waits for native cleanup before uninstall can continue', async () => {
     const { AgentSidecarManager } = await importManager('computer-use-close');
-    const computerUseExecutable = join(process.cwd(), 'agent-desktop');
+    const computerUseExecutable = join(process.cwd(), 'cua-driver');
     const manager = new AgentSidecarManager(() => undefined, {
       jobPort: new FakeJobPort(),
       computerUseExecutable: () => computerUseExecutable,
