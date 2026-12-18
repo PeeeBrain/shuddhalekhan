@@ -38,7 +38,7 @@ const busyButton: Partial<Record<App['phase'], string>> = {
 // Statuses that only restate "nothing is happening" stay off screen.
 const restStatus = new Set(['Ready to record.', 'Done.']);
 // Generic progress the record button already shows; the dock keeps specific activity like "Using …" and warnings.
-const buttonStatus = new Set(['Loading settings…', 'Requesting microphone access…', 'Preparing the microphone…', 'Recording dictation…',
+const buttonStatus = new Set(['Cancelling…', 'Loading settings…', 'Requesting microphone access…', 'Preparing the microphone…', 'Recording dictation…',
   'Recording agent command…', 'Transcribing…', 'Starting agent…', 'Waiting for the agent…', 'Waiting for your tool approval…', 'Agent finished.']);
 
 export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApproval }: { app: App; picked: Intent; setPicked: (intent: Intent) => void; onOpenSettings: (page?: SettingsPage) => void; onReviewApproval: () => void }) {
@@ -134,7 +134,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             </Card>
           ) : null}
 
-          {app.activityNotice ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
+          {app.activityNotice && (!idle || intent === 'agent') ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
 
           {app.approval ? (
             <Card agent>
@@ -200,7 +200,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
           ) : null}
           {app.keyboardSession.active && !editing ? <KeyboardSession app={app} denied={denied} minutes={preferences?.sessionMinutes ?? 10} onSetUp={() => onOpenSettings('keyboard')} /> : null}
           {line && !error && !buttonStatus.has(line) && line !== busyLabel[phase] ? <Text style={[type.footnote, home.status]} accessibilityLiveRegion="polite">{line}</Text>
-            : phase === 'recording' ? <Text style={[type.footnote, home.status]}>Recording…</Text> : null}
+            : phase === 'recording' && !status.startsWith('Cancelling') ? <Text style={[type.footnote, home.status]}>Recording…</Text> : null}
           {idle && configured && !denied && !editing ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Change Transcription Settings" accessibilityValue={{ text: `${languageLabel(settings.language)}, ${source}` }} onPress={() => onOpenSettings('transcription')} style={({ pressed }) => [home.source, pressed && { opacity: 0.55 }]}>
               <Text style={type.footnote}>{languageLabel(settings.language)} · {source}</Text>
@@ -231,13 +231,15 @@ function RecordControl({ app, intent, configured, onReviewApproval }: { app: App
   const agent = intent === 'agent';
   const tint = agent ? color.vermilion : color.blue;
   const shape = { borderRadius: 17 };
-  const recording = phase === 'recording';
+  // After Cancel, one disabled Cancelling… control stands in until cleanup settles.
+  const cancelling = phase !== 'idle' && app.status.startsWith('Cancelling');
+  const recording = phase === 'recording' && !cancelling;
   const busy = !recording && phase !== 'idle' && phase !== 'loading';
   // A pending approval turns the control into its Review action, so it is always reachable from the dock.
-  const reviewing = !!app.approval;
+  const reviewing = !!app.approval && !cancelling;
   const loading = phase === 'loading';
   const mode = recording ? 'recording' : busy ? 'busy' : 'idle';
-  const action = reviewing ? 'Review Request' : recording ? agent ? 'Stop and Send' : 'Stop' : phase === 'loading' ? 'Loading…' : busy ? busyButton[phase] ?? '' : agent ? app.canReply ? 'Record Reply' : 'Ask Agent' : app.draft ? 'Dictate More' : 'Dictate';
+  const action = cancelling ? 'Cancelling…' : reviewing ? 'Review Request' : recording ? agent ? 'Stop and Send' : 'Stop' : phase === 'loading' ? 'Loading…' : busy ? busyButton[phase] ?? '' : agent ? app.canReply ? 'Record Reply' : 'Ask Agent' : app.draft ? 'Dictate More' : 'Dictate';
 
   const [press] = useState(() => new Animated.Value(1));
   const [settle] = useState(() => new Animated.Value(1));
@@ -286,7 +288,7 @@ function RecordControl({ app, intent, configured, onReviewApproval }: { app: App
 
   return (
     <View style={home.transport}>
-      {recording || (busy && phase !== 'finishing') ? <Button label="Cancel" onPress={app.cancel} /> : null}
+      {recording || (busy && !cancelling && phase !== 'finishing') ? <Button label="Cancel" onPress={app.cancel} /> : null}
       <View style={home.record}>
         {recording ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, shape, { backgroundColor: tint }, halo]} /> : null}
         <Animated.View style={{ width: '100%', transform: [{ scale }] }}>

@@ -348,7 +348,7 @@ export function ShortcutsHelp() {
           'Under App Shortcuts, tap Shuddhalekhan.',
           'Tap Dictate. Speak when it says Recording dictation.',
           'Run Dictate again, or tap Stop on the Lock Screen or in the expanded Dynamic Island.',
-          'Paste the result. If it wasn’t copied, open Shuddhalekhan. It’s added to your draft.',
+          'Paste the result. If it wasn’t copied, open Shuddhalekhan and select the new text in your draft to copy it.',
         ]} />
       </Section>
 
