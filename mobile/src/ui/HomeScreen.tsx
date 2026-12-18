@@ -67,7 +67,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
   // "Done." stays off screen but is still spoken, so a finished run is never silent. Nothing is spoken while
   // the microphone is opening or recording: it would hear it, and the button already says what is happening.
   const micOpen = phase === 'requestingPermission' || phase === 'recording';
-  const spoken = micOpen ? '' : error || line || (status === 'Done.' ? status : '');
+  const spoken = micOpen ? '' : error || app.activityNotice || line || (status === 'Done.' ? status : '');
   const mounted = useRef(false);
   useEffect(() => {
     if (mounted.current && spoken) AccessibilityInfo.announceForAccessibility(spoken);
@@ -341,12 +341,15 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
   }
   const supported = isParakeetLanguage(app.settings.language);
   const ready = supported && app.localModel.kind === 'ready';
-  const detail = ready && denied ? 'Needs microphone access.'
-    : session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')}`
-      : app.preparingModel ? 'Preparing Parakeet…'
-        : ready ? `Dictate in other apps for ${minutes} minutes.`
-        : supported ? 'Needs the on-device Parakeet model.'
-          : `Parakeet doesn’t support ${languageLabel(app.settings.language)}.`;
+  const model = app.localModel;
+  const detail = !supported ? `Parakeet doesn’t support ${languageLabel(app.settings.language)}.`
+    : model.kind === 'unavailable' ? 'Update Shuddhalekhan to use Parakeet.'
+      : model.kind === 'downloading' ? `Downloading Parakeet… ${Math.round(model.fraction * 100)}%`
+        : model.kind === 'installing' || app.preparingModel ? 'Preparing Parakeet…'
+          : !ready ? 'Needs the on-device Parakeet model.'
+            : denied ? 'Needs microphone access.'
+              : session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')}`
+                : `Dictate in other apps for ${minutes} minutes.`;
   if (!ready) return (
     <View style={kit.group}>
       <ActionRow title="Set Up Keyboard" detail={detail} onPress={onSetUp} disabled={app.phase !== 'idle'} />

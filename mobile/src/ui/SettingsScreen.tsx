@@ -567,7 +567,7 @@ function OnDevice({ draft, set, app }: { draft: MobileSettings; set: Set; app: A
           <Text>{model.kind === 'downloading' ? `Downloading… ${Math.round(model.fraction * 100)}%` : 'Preparing…'}</Text>
         </ProgressView>
       ) : null}
-      {model.kind === 'missing' || model.kind === 'error' ? (
+      {isParakeetLanguage(draft.language) && (model.kind === 'missing' || model.kind === 'error') ? (
         <ModelDownload retry={model.kind === 'error'} preparing={preparing} onPress={confirmInstall} />
       ) : null}
     </Section>
