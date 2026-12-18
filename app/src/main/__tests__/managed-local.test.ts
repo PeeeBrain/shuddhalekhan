@@ -3,11 +3,16 @@ import { access, mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { LOCAL_MODELS, LOCAL_FORMATTING_MODEL } from '../managed-local-catalog';
-import type { ManagedLocalModelManifest } from '../managed-local-model';
+import { InstallCancelled, type ManagedLocalModelManifest } from '../managed-local-model';
 import { mockConfigModule } from '../../test/config-mock';
 import { installElectronMock } from '../../test/electron-mock';
 
 installElectronMock();
+// Model managers bind `fetch` when the registry is configured; tests swap the handler, never reach the network.
+const realFetch = globalThis.fetch;
+let fetchHandler: (url: string, init: RequestInit) => Promise<Response> = async () => { throw new Error('No network in tests.'); };
+globalThis.fetch = ((url: string, init: RequestInit) => fetchHandler(url, init)) as typeof fetch;
+afterAll(() => { globalThis.fetch = realFetch; });
 mockConfigModule({ getConfig: () => ({ dictionary: [] }) });
 // Main's orchestration tests initialize their own registry; this fixture owns a separate model root.
 const { configureManagedLocal, deleteManagedLocalModel, getManagedLocalModelManager } = await import(`../managed-local?test=${Date.now()}`);
@@ -72,4 +77,26 @@ describe('Managed Local GPU setup', () => {
     expect(await installed(granite.cpu)).toBe(true);
     for (const part of new Set([...parakeet.cuda, granite.cpu, whisper.cpu, parakeet.cpu, LOCAL_FORMATTING_MODEL])) await rm(directory(part), { recursive: true, force: true });
   });
+
+  it('cancels a catalogue download right away instead of waiting for it to finish', async () => {
+    let started!: () => void;
+    const streaming = new Promise<void>((resolve) => { started = resolve; });
+    // One chunk, then the server stalls until the request is aborted.
+    fetchHandler = async (_url, init) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(8));
+        started();
+        init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+      },
+    }));
+    try {
+      configureManagedLocal({ root, onStateChanged: () => {} });
+      const target = getManagedLocalModelManager({ model: 'whisper-tiny', backend: 'cpu' });
+      const outcome = target.install().then(() => null, (error: unknown) => error);
+      await streaming;
+      await target.cancel();
+      expect(await outcome).toBeInstanceOf(InstallCancelled);
+      expect((await target.getInstallState()).kind).toBe('missing');
+    } finally { fetchHandler = async () => { throw new Error('No network in tests.'); }; }
+  }, 5000);
 });

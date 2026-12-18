@@ -876,6 +876,8 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
               optional
               installLabel="Install"
               deleteLabel="Delete GPU files"
+              deleteNote={selection.model === 'parakeet' ? undefined
+                : 'Every local model except Parakeet shares these GPU files, so they all lose GPU support.'}
               busy={busy}
               onInstall={() => void runAction({ model: selection.model, backend: 'cuda' }, 'install')}
               onCancel={() => void runAction({ model: selection.model, backend: 'cuda' }, 'cancel')}
@@ -950,7 +952,8 @@ function RuntimeStatus({ runtime }: { runtime: ManagedLocalModelSnapshot['runtim
   );
 }
 
-function ArtifactRow({ title, modelName, artifact, optional = false, installLabel, deleteLabel, busy, onInstall, onCancel, onDelete }: {
+function ArtifactRow({ title, modelName, artifact, optional = false, installLabel, deleteLabel, deleteNote, busy, onInstall, onCancel, onDelete }: {
+  deleteNote?: string;
   title: string;
   modelName: string;
   artifact: ManagedLocalArtifact;
@@ -990,7 +993,7 @@ function ArtifactRow({ title, modelName, artifact, optional = false, installLabe
         <ConfirmButton disabled={busy}
           confirm={{
             title: `${deleteLabel} for ${modelName}?`,
-            description: `Using ${optional ? 'the GPU' : 'this model'} again means downloading these files again.`,
+            description: [deleteNote, `Using ${optional ? 'the GPU' : 'this model'} again means downloading these files again.`].filter(Boolean).join(' '),
             confirmLabel: 'Delete',
           }}
           onConfirm={onDelete}>{deleteLabel}</ConfirmButton>

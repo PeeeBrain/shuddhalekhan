@@ -182,9 +182,13 @@ function ModelRow({ model, entry, size, language, selected, busy, languageLabel,
               onConfirm={() => onDelete(model.key)}><Trash2 aria-hidden /></ConfirmButton>
           </>
         ) : (
+          <>
+          {/* A built-in may run on GPU-only or pre-formatter files, which the CPU setup state does not count. */}
+          {model.builtIn && !selected ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onUse(model.key)}>Use</Button> : null}
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => onDownload(model.key)}>
             {state.kind === 'error' ? state.action === 'resume' ? 'Resume' : 'Retry' : 'Download'}
           </Button>
+          </>
         )}
       </div>
     </li>

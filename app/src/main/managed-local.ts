@@ -20,7 +20,7 @@ type ModelManager = ReturnType<typeof createManagedLocalModelManager>;
 type Target = Pick<ModelManager, 'getState' | 'getInstallState' | 'getLegacy' | 'install' | 'cancel' | 'delete' | 'deleteLegacy'> & {
   manifest: Pick<ManagedLocalModelManifest, 'id' | 'name' | 'languages' | 'downloadBytes' | 'installedBytes'>;
   parts: ModelManager[];
-  /** Parts an install in progress still has to finish. */
+  /** Every part of an install in progress, including ones already on disk it will use. */
   installing(): readonly ModelManager[];
 };
 
@@ -103,11 +103,11 @@ export function configureManagedLocal({
     cpuParts.add(cpu);
     const formatting = model.formatting ? [part(LOCAL_FORMATTING_MODEL)] : [];
     formatting.forEach(item => cpuParts.add(item));
-    targets.set(`${model.key}:cpu`, {
-      ...modelTarget(model.cpu.id, model.cpu.name, model.cpu.languages, [cpu, ...formatting], false),
+    // Assigned in place: cancel and delete compare targets by identity.
+    targets.set(`${model.key}:cpu`, Object.assign(modelTarget(model.cpu.id, model.cpu.name, model.cpu.languages, [cpu, ...formatting], false), {
       // Existing installs remain usable until the user explicitly downloads formatting support.
       getState: cpu.getState, getLegacy: cpu.getLegacy, deleteLegacy: cpu.deleteLegacy,
-    });
+    }));
   }
   for (const model of LOCAL_MODELS) {
     targets.set(`${model.key}:cuda`, modelTarget(`${model.key}-cuda`, `${model.cpu.name} GPU`, model.cpu.languages,
@@ -147,7 +147,7 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
     },
     getLegacy: async () => null,
     deleteLegacy: async () => {},
-    installing: () => pending ?? [],
+    installing: () => active ? parts : [],
     install() {
       return active ??= (async () => {
         cancelled = false;
@@ -160,14 +160,15 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
       })().finally(() => { active = null; pending = null; });
     },
     async cancel() {
-      if (!active) return;
+      const running = active;
+      if (!running) return;
       // Parts that finished stay installed; a later install downloads only what is still missing.
       // A part another install is also waiting for keeps downloading for that install.
       cancelled = true;
       const others = [...targets.values()].filter(other => other !== target);
       await Promise.all((pending ?? []).filter(part => !others.some(other => other.installing().includes(part)))
         .map(part => part.cancel()));
-      await active.catch(() => {});
+      await running.catch(() => {});
     },
     async delete() {
       // A GPU setup downloads the CPU model file first, so it may be installing parts this delete removes.
