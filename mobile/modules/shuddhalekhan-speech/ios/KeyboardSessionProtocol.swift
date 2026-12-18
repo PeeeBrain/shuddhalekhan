@@ -22,6 +22,73 @@ enum KeyboardSession {
   struct Request: Codable, Sendable {
     let token: String
     let command: Command?
+    var tapLearning: TapLearning? = nil
+  }
+
+  /// Requests stay small; a tap learning report with every key slot fits.
+  static let maxRequestBytes = 4_000
+
+  /// What Learn Where I Tap has learned, for Settings › Keyboard › Typing Intelligence. The keyboard
+  /// sends it when it connects to a keyboard session, after a setting from the app changes it, and
+  /// when it hides. Counts and per-key averages for the keyboard size last shown; never single taps,
+  /// letters typed or times.
+  struct TapLearning: Codable, Equatable, Sendable {
+    var enabled: Bool
+    /// Kept in the keyboard's container (Full Access); false keeps it in memory until the keyboard closes.
+    var saved: Bool
+    /// The Reset Tap Learning this was learned after (`DictationPreferences.adaptiveTouchResetAt`), 0 for none.
+    var resetAt: Double
+    /// Labelled taps and keyboard sessions behind this profile, and what it needs before autocorrect uses it.
+    var taps: Int
+    var sessions: Int
+    var neededTaps: Int
+    var neededSessions: Int
+    /// Has the taps and sessions; `active` is whether autocorrect uses it now (it stands by while
+    /// recent taps fit the standard keys better).
+    var ready: Bool
+    var active: Bool
+    /// Settings › Keyboard › Autocorrect as the keyboard last applied it: the app's may not have reached it yet.
+    var autocorrect: Bool
+    var keys: Keys?
+
+    /// The letter keys in layout order. Positions are thousandths of the letter keys' span; offsets
+    /// from a key's centre are hundredths of a keycap, right and down positive.
+    struct Keys: Codable, Equatable, Sendable {
+      var letters: [String]
+      var rows: [Int]
+      var x: [Int]
+      var width: [Int]
+      /// Row pitch and key height.
+      var pitch: Int
+      var height: Int
+      /// The average point recent labelled taps landed, and how many taps it weighs (effective count):
+      /// all 0 until a key has `minLandTaps`, so no report shows where one tap or a few landed.
+      var landX: [Int]
+      var landY: [Int]
+      var landTaps: [Int]
+      /// The personal centre autocorrect reads while `active`, at most 30 hundredths from the key's.
+      var centreX: [Int]
+      var centreY: [Int]
+    }
+
+    static let maxKeys = 40
+    static let minLandTaps = 5
+
+    var isValid: Bool {
+      guard resetAt.isFinite, resetAt >= 0, [taps, sessions].allSatisfy({ (0...10_000_000).contains($0) }),
+            [neededTaps, neededSessions].allSatisfy({ (1...10_000).contains($0) }) else { return false }
+      guard let keys else { return true }
+      let n = keys.letters.count
+      let lengths = [keys.rows, keys.x, keys.width, keys.landX, keys.landY, keys.landTaps, keys.centreX, keys.centreY].map(\.count)
+      func within(_ values: [Int], _ range: ClosedRange<Int>) -> Bool { values.allSatisfy(range.contains) }
+      return (1...Self.maxKeys).contains(n) && lengths.allSatisfy({ $0 == n })
+        && keys.letters.allSatisfy({ $0.count == 1 && $0.utf8.count <= 4 })
+        && within(keys.rows, 0...5) && within(keys.x, 0...1_000) && within(keys.width, 1...1_000)
+        && (1...1_000).contains(keys.pitch) && (1...keys.pitch).contains(keys.height)
+        && within(keys.landX, -200...200) && within(keys.landY, -200...200) && within(keys.landTaps, 0...10_000_000)
+        && keys.landTaps.indices.allSatisfy({ keys.landTaps[$0] >= Self.minLandTaps || (keys.landTaps[$0] == 0 && keys.landX[$0] == 0 && keys.landY[$0] == 0) })
+        && within(keys.centreX, -30...30) && within(keys.centreY, -30...30)
+    }
   }
 
   static func decodeBridge(_ data: Data, now: Int64) -> Bridge? {
@@ -31,8 +98,8 @@ enum KeyboardSession {
   }
 
   static func decodeRequest(_ data: Data, token: String, now: Int64) -> Request? {
-    guard data.count <= 2_000, let request = try? JSONDecoder().decode(Request.self, from: data),
-          request.token == token else { return nil }
+    guard data.count <= maxRequestBytes, let request = try? JSONDecoder().decode(Request.self, from: data),
+          request.token == token, request.tapLearning?.isValid ?? true else { return nil }
     if let command = request.command {
       guard let encoded = encode(command), decodeCommand(encoded, now: now) != nil else { return nil }
     }
@@ -63,6 +130,13 @@ enum KeyboardSession {
     /// The session's Parakeet language (`ParakeetConfiguration.language`), which the keyboard keeps for dictating
     /// without a session (`KeyboardLocalDictation`).
     var language: String? = nil
+    /// Settings › Keyboard › Autocorrect. The keyboard has no App Group to read the app's
+    /// settings, so it saves this in its own `FullKeyboardSettings` whenever a session sends it.
+    var autocorrect: Bool? = nil
+    /// Settings › Keyboard › Learn Where I Tap and Reset Tap Learning, saved by the keyboard
+    /// like `autocorrect` (`AdaptiveTouchSettings`).
+    var adaptiveTouch: Bool? = nil
+    var adaptiveTouchResetAt: Double? = nil
 
     static let ended = State(sessionEndsAt: 0, requestId: nil, mode: nil, agentReady: false,
       phase: .idle, text: nil, error: nil, level: nil)
@@ -73,7 +147,7 @@ enum KeyboardSession {
               error: String? = nil, level: Float? = nil) -> State {
       State(sessionEndsAt: sessionEndsAt, requestId: requestId, mode: requestId == nil ? nil : mode ?? self.mode,
         agentReady: agentReady, phase: phase, text: text, error: error, level: phase == .recording ? level : nil, style: style,
-        language: language)
+        language: language, autocorrect: autocorrect, adaptiveTouch: adaptiveTouch, adaptiveTouchResetAt: adaptiveTouchResetAt)
     }
   }
 
@@ -100,7 +174,8 @@ enum KeyboardSession {
           state.level.map({ state.phase == .recording && $0.isFinite && (0...1).contains($0) }) ?? true,
           (state.text?.utf8.count ?? 0) <= maxTextBytes,
           (state.error?.utf8.count ?? 0) <= maxErrorBytes,
-          (state.language?.utf8.count ?? 0) <= 16 else { return nil }
+          (state.language?.utf8.count ?? 0) <= 16,
+          state.adaptiveTouchResetAt.map({ $0.isFinite && $0 > 0 }) ?? true else { return nil }
     return state
   }
 

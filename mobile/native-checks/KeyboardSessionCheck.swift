@@ -55,6 +55,41 @@ struct KeyboardSessionCheck {
     var spoken = done
     spoken.language = "de"
     precondition(S.decodeState(S.encode(spoken)!)?.language == "de", "the keyboard learns the session's language")
+    spoken.autocorrect = false
+    precondition(S.decodeState(S.encode(spoken)!)?.autocorrect == false, "the keyboard learns the app's Autocorrect switch")
+    precondition(spoken.with(.recording, requestId: "a", level: 0.5).autocorrect == false, "level updates keep it")
+    spoken.adaptiveTouch = true
+    spoken.adaptiveTouchResetAt = 1_800_000_000.5
+    let learning = S.decodeState(S.encode(spoken)!)
+    precondition(learning?.adaptiveTouch == true && learning?.adaptiveTouchResetAt == 1_800_000_000.5,
+      "the keyboard learns Learn Where I Tap and Reset Tap Learning")
+    let leveled = spoken.with(.recording, requestId: "a", level: 0.5)
+    precondition(leveled.adaptiveTouch == true && leveled.adaptiveTouchResetAt == 1_800_000_000.5, "level updates keep them")
+
+    // The app draws a tap learning report only when every key has every value, within bounds.
+    let token = String(repeating: "t", count: 44)
+    var report = S.TapLearning(enabled: true, saved: true, resetAt: 0, taps: 120, sessions: 2, neededTaps: 400,
+      neededSessions: 3, ready: false, active: false, autocorrect: true, keys: .init(letters: ["q", "w"], rows: [0, 0], x: [50, 150],
+        width: [90, 90], pitch: 140, height: 120, landX: [12, -3], landY: [20, 8], landTaps: [30, 12],
+        centreX: [5, 0], centreY: [5, 2]))
+    func accepted(_ report: S.TapLearning) -> Bool {
+      S.decodeRequest(S.encode(S.Request(token: token, command: nil, tapLearning: report))!, token: token, now: now)?.tapLearning == report
+    }
+    precondition(accepted(report), "a tap learning report reaches the app")
+    report.keys?.landTaps = [30]
+    precondition(!accepted(report), "a key missing a value")
+    report.keys?.landTaps = [30, 12]
+    report.keys?.centreX = [31, 0]
+    precondition(!accepted(report), "a centre beyond the bound autocorrect allows")
+    report.keys?.centreX = [5, 0]
+    report.keys?.landTaps = [30, 1]
+    precondition(!accepted(report), "where one tap landed")
+    report.keys?.landTaps = [30, 0]
+    report.keys?.landX = [12, 0]
+    report.keys?.landY = [20, 0]
+    precondition(accepted(report), "a key with too few taps to show")
+    report.neededTaps = 0
+    precondition(!accepted(report), "no threshold to show progress against")
     spoken.language = String(repeating: "x", count: 17)
     precondition(S.decodeState(S.encode(spoken)!) == nil, "oversized language")
     let huge = done.with(.done, requestId: "a", text: String(repeating: "x", count: S.maxTextBytes + 1))

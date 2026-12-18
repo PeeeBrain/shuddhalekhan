@@ -3,7 +3,7 @@ import { validateEndpoint } from './validation';
 
 export type Fetch = typeof globalThis.fetch;
 
-export const UNREACHABLE = 'Could not reach the endpoint. Check its URL, TLS certificate, network access, whether it redirects, and that the server listens on this address, not only localhost.';
+export const UNREACHABLE = 'Could not reach the endpoint. Check its URL and your network. A server on your computer must listen on its network address, not only localhost.';
 
 /** Provider bodies can contain keys, transcripts, or tool arguments. Never display them as errors. */
 export function requestFailed(status: number): string {

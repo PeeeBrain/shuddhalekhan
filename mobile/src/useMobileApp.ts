@@ -12,6 +12,7 @@ import { useKeyboardSession } from './useKeyboardSession';
 import { getDictationPreferences } from './dictation-preferences';
 import { checkedLocalLanguage, speech } from './native-speech';
 import { agentCredentialsReady, recordingLimits } from './providers';
+import { isParakeetLanguage, languageLabel } from './languages';
 import { agentActivity, onAgentApprovalAction, onAgentRunStopped } from './native-agent-activity';
 
 class RecordingBusyError extends Error {
@@ -234,18 +235,22 @@ export function useMobileApp() {
       const state = controller.getSnapshot();
       if (state.phase !== 'idle') return;
       if ((await speech.getKeyboardSession()).endsAt !== 0) {
-        Alert.alert('Keyboard session is running', 'Stop the keyboard session before starting Dictation from Control Center.');
+        Alert.alert('Keyboard Session Is Running', 'Stop the keyboard session before starting Dictation from Control Center.');
+        return;
+      }
+      if (!isParakeetLanguage(state.settings.language)) {
+        Alert.alert(`Parakeet Doesn’t Support ${languageLabel(state.settings.language)}`, 'Choose a supported language in Settings › Transcription to use Control Center.');
         return;
       }
       if (await speech.getModelState(checkedLocalLanguage(state.settings.language)) !== 'ready') {
-        Alert.alert('Speech model needed', 'Download the speech model in Settings → Transcription → On this iPhone, then tap the control again.');
+        Alert.alert('Parakeet Needed', 'Download it in Settings › Transcription › On This iPhone, then try again.');
         return;
       }
       if (mounted && AppState.currentState === 'active') await controller.startControlDictation();
     };
     const control = () => {
       void handleControl().catch((error: unknown) => {
-        if (mounted) Alert.alert('Could not start Dictation', error instanceof Error ? error.message : 'Open Shuddhalekhan and try again.');
+        if (mounted) Alert.alert('Couldn’t Start Dictation', error instanceof Error ? error.message : 'Open Shuddhalekhan and try again.');
       });
     };
     const controlListener = speech?.consumeControlDictation ? speech.addListener('onControlDictation', control) : undefined;
@@ -260,7 +265,7 @@ export function useMobileApp() {
         if (url === 'shuddhalekhan://system-dictation') return;
         if (!keyboardSessionLink.test(url)) return controller.openActivity(url);
         if (!active) return;
-        startSessionRef.current().catch((e: unknown) => Alert.alert('Keyboard session', e instanceof Error ? e.message : 'Could not start the session.'));
+        startSessionRef.current().catch((e: unknown) => Alert.alert('Keyboard Session', e instanceof Error ? e.message : 'Could not start the session.'));
       });
     };
     const links = Linking.addEventListener('url', event => open(event.url));
@@ -310,6 +315,7 @@ export function useMobileApp() {
       try { return Math.min(1, Math.max(0, ((recorder.getStatus().metering ?? -160) + 50) / 50)); }
       catch { return 0; }
     },
+    sendDraft: controller.sendDraft, editDraft: controller.editDraft, recordingLimit: controller.recordingLimitSeconds(),
     stopRecording: controller.stopRecording, cancel: controller.cancel,
     retryAgent: controller.retryAgent, resolveApproval: controller.resolveApproval,
     saveSettings: controller.saveSettings, resetSettings: controller.resetSettings,

@@ -4,11 +4,11 @@ import {
   Button, HStack, Image, Label, LabeledContent, Link, NavigationLink, Picker, Section, Spacer, Text, TextField, Toggle, VStack, useNativeState,
 } from '@expo/ui/swift-ui';
 import {
-  accessibilityAddTraits, accessibilityElement, accessibilityHidden, autocorrectionDisabled, disabled, font, foregroundStyle, layoutPriority,
-  multilineTextAlignment, pickerStyle, submitLabel, tag, textInputAutocapitalization,
+  accessibilityAddTraits, accessibilityElement, accessibilityHidden, autocorrectionDisabled, disabled, font, foregroundStyle,
+  monospacedDigit, pickerStyle, submitLabel, tag, textInputAutocapitalization,
 } from '@expo/ui/swift-ui/modifiers';
-import type { DictationPreferences, DictationStyle, SessionMinutes } from '../dictation-preferences';
-import { isParakeetLanguage, languageLabel } from '../languages';
+import { styleLabel, vocabularySummary, type DictationPreferences, type DictationStyle, type SessionMinutes } from '../dictation-preferences';
+import { isParakeetLanguage, languageBase, languageLabel } from '../languages';
 import { agentCredentialsReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
 import { color } from './kit';
@@ -20,21 +20,17 @@ type Update = Dictation['update'];
 type SFSymbol = Parameters<typeof Label>[0]['systemImage'];
 
 const dictationStyles = [
-  { value: 'polished', label: 'Polished', description: 'Removes filler like “um”, capitalizes sentences, and adds punctuation.' },
-  { value: 'casual', label: 'Casual', description: 'Relaxed casing, and no forced period at the end. Good for messages.' },
-  { value: 'notes', label: 'Notes', description: 'Say “new line”, “new paragraph”, or “bullet” to format as you speak.' },
-  { value: 'verbatim', label: 'Verbatim', description: 'Keeps exactly what the recognizer heard, with minimal changes.' },
+  { value: 'polished', label: 'Polished', description: 'Removes “um” and adds punctuation.' },
+  { value: 'casual', label: 'Casual', description: 'Usually drops the final period.' },
+  { value: 'notes', label: 'Notes', description: 'Say “new line”, “new paragraph”, or “bullet”.' },
+  { value: 'verbatim', label: 'Verbatim', description: 'Keeps filler words unless Apple Intelligence cleanup is on.' },
 ] satisfies { value: Exclude<DictationStyle, 'legacy'>; label: string; description: string }[];
-
-/** Upgraded installs keep their pre-style output ('legacy') until they pick a style. */
-const styleLabel = (style: DictationStyle) => dictationStyles.find(s => s.value === style)?.label ?? 'Original';
 
 const sessionPresets = [5, 10, 15, 30] satisfies SessionMinutes[];
 
 // UI-side checks for friendly messages; updateDictationPreferences stays the authority.
 // Native validation counts grapheme clusters and bytes before accepting an edit.
 const VOCABULARY_MAX = 100;
-const TERM_MAX = 64;
 const cleanTerm = (term: string) => term.trim().replace(/\s+/g, ' ');
 const termKey = (term: string) => cleanTerm(term).normalize('NFKC').toLocaleLowerCase();
 
@@ -53,21 +49,21 @@ export function DictationOutput({ dictation }: { dictation: Dictation }) {
   if (!preferences) return null;
   const cleanupAvailable = readiness?.cleanup === 'available';
   const cleanupFooter = !readiness ? 'Checking Apple Intelligence…'
-    : cleanupAvailable ? 'Fixes obvious misrecognitions on this iPhone, with nothing sent anywhere. If it is slow or changes numbers, names, or meaning, you get the original text.'
-      : `Unavailable${readiness.cleanupReason ? `: ${readiness.cleanupReason.replace(/\.?$/, '.')}` : '.'} Needs iOS 26 or later on an iPhone that supports Apple Intelligence, with it turned on and its model downloaded, in a supported language.`;
+    : cleanupAvailable ? 'Tidies punctuation and leading filler on this iPhone.'
+      : readiness.cleanupReason ? readiness.cleanupReason.replace(/\.?$/, '.') : 'Needs Apple Intelligence on iOS 26 or later.';
   return (
     <>
-      <Section title="Dictation text" footer={<Text>Applies to Dictation in the app and the keyboard. Agent commands are never changed.</Text>}>
+      <Section title="Dictation Text">
         <NavigationLink value="style">
           <LabeledContent label={<Label title="Style" systemImage="textformat" />}><Text>{styleLabel(preferences.style)}</Text></LabeledContent>
         </NavigationLink>
         <NavigationLink value="vocabulary">
-          <LabeledContent label={<Label title="Vocabulary" systemImage="character.book.closed" />}>
-            <Text>{preferences.vocabularyEnabled ? `${preferences.vocabulary.length} terms` : 'Off'}</Text>
+          <LabeledContent label={<Label title="Vocabulary" systemImage="book" />}>
+            <Text>{vocabularySummary(preferences)}</Text>
           </LabeledContent>
         </NavigationLink>
       </Section>
-      <Section footer={<Text>{cleanupFooter}</Text>}>
+      <Section title="" footer={<Text>{cleanupFooter}</Text>}>
         <Toggle
           label="Clean Up with Apple Intelligence"
           isOn={preferences.cleanupEnabled}
@@ -80,12 +76,11 @@ export function DictationOutput({ dictation }: { dictation: Dictation }) {
   );
 }
 
-export function StylePicker({ preferences, update }: { preferences: DictationPreferences; update: Update }) {
-  const footer = preferences.style === 'legacy'
-    ? 'You are using the original formatting from before styles. Choose one to change how new dictation looks; past results stay as they are.'
-    : 'Applies to your next dictation. You can also change it from the keyboard.';
+export function StylePicker({ preferences, update, language }: { preferences: DictationPreferences; update: Update; language: string }) {
+  const footer = preferences.style === 'legacy' ? 'Original formatting. Pick a style to switch.'
+    : languageBase(language) !== 'en' ? 'Choose English in Transcription settings to use Polished, Casual, or Notes.' : '';
   return (
-    <Section footer={<Text>{footer}</Text>}>
+    <Section title="" footer={footer ? <Text>{footer}</Text> : undefined}>
       <Picker
         label="Style"
         selection={preferences.style}
@@ -117,32 +112,32 @@ export function VocabularyEditor({ preferences, update }: { preferences: Dictati
   const save = async (value: string | undefined, index: number | null) => {
     const others = index === null ? terms : terms.filter((_, i) => i !== index);
     const problem = vocabularyProblem(value ?? '', others);
-    if (problem) return Alert.alert('Not saved', problem);
+    if (problem) return Alert.alert('Not Saved', problem);
     const term = cleanTerm(value ?? '');
     await update({ vocabulary: index === null ? [...terms, term] : terms.map((t, i) => (i === index ? term : t)) });
   };
-  const add = () => Alert.prompt('Add Term', 'A name or word, spelled the way you want it.', [
+  const add = () => Alert.prompt('Add Term', 'Up to 64 characters.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Add', isPreferred: true, onPress: value => { void save(value, null); } },
   ], 'plain-text');
   const edit = (term: string) => {
     const index = terms.indexOf(term);
-    Alert.prompt('Edit Term', undefined, [
+    Alert.prompt('Edit Term', 'Up to 64 characters.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => { void update({ vocabulary: terms.filter((_, i) => i !== index) }); } },
+      { text: 'Remove', style: 'destructive', onPress: () => { if (terms.length === 1) { setQuery(''); search.set(''); } void update({ vocabulary: terms.filter((_, i) => i !== index) }); } },
       { text: 'Save', isPreferred: true, onPress: value => { void save(value, index); } },
     ], 'plain-text', term);
   };
 
   return (
     <>
-      <Section footer={<Text>Fixes the spelling of names and terms after transcription, on this iPhone. Never sent to a provider, and it doesn't change what the recognizer hears.</Text>}>
+      <Section title="" footer={<Text>Fixes spellings on this iPhone after transcription.</Text>}>
         <Toggle label="Use Vocabulary" isOn={preferences.vocabularyEnabled} onIsOnChange={vocabularyEnabled => { void update({ vocabularyEnabled }); }} />
       </Section>
       <Section
-        title={`Terms · ${terms.length}/${VOCABULARY_MAX}`}
-        footer={<Text>{!preferences.vocabularyEnabled ? 'Off: dictation is left as recognized. Your terms are kept.'
-          : full ? `That's the limit of ${VOCABULARY_MAX}. Remove a term to add another.` : `Up to ${TERM_MAX} characters each. Tap a term to edit or remove it.`}</Text>}
+        title="Terms"
+        footer={full ? <Text>{`${VOCABULARY_MAX} is the limit. Remove a term to add another.`}</Text>
+          : !preferences.vocabularyEnabled && terms.length > 0 ? <Text>Off. Your terms are kept.</Text> : undefined}
       >
         {terms.length > 0 ? (
           <TextField
@@ -152,8 +147,8 @@ export function VocabularyEditor({ preferences, update }: { preferences: Dictati
             modifiers={[autocorrectionDisabled(), textInputAutocapitalization('never'), submitLabel('search'), accessibilityAddTraits(['isSearchField'])]}
           />
         ) : null}
-        {shown.map(term => <Button key={term} label={term} onPress={() => edit(term)} />)}
-        {terms.length > 0 && shown.length === 0 ? <Text modifiers={[foregroundStyle(color.muted)]}>No matching terms</Text> : null}
+        {shown.map(term => <Button key={term} label={term} onPress={() => edit(term)} modifiers={[foregroundStyle(color.text)]} />)}
+        {terms.length > 0 && shown.length === 0 ? <Text modifiers={[foregroundStyle(color.muted)]}>No matching terms.</Text> : null}
         <Button label="Add Term" systemImage="plus" onPress={add} modifiers={[disabled(full)]} />
       </Section>
     </>
@@ -176,9 +171,11 @@ function CheckRow({ check }: { check: Check }) {
   return (
     <HStack spacing={12} modifiers={[accessibilityElement('combine')]}>
       <Image systemName={look.icon} color={look.tint} modifiers={[accessibilityHidden()]} />
-      <Text modifiers={[layoutPriority(1)]}>{check.title}</Text>
-      <Spacer minLength={8} />
-      <Text modifiers={[foregroundStyle(look.tint), multilineTextAlignment('trailing')]}>{check.status}</Text>
+      <VStack alignment="leading" spacing={2}>
+        <Text modifiers={[foregroundStyle(color.text)]}>{check.title}</Text>
+        <Text modifiers={[font({ textStyle: 'footnote' }), foregroundStyle(look.tint)]}>{check.status}</Text>
+      </VStack>
+      <Spacer minLength={0} />
     </HStack>
   );
 }
@@ -191,8 +188,8 @@ function Steps({ steps }: { steps: string[] }) {
 }
 
 function modelCheck(app: App): Check {
-  const base = { title: 'Speech model' } as const;
-  if (!isParakeetLanguage(app.settings.language)) return { ...base, status: `No ${languageLabel(app.settings.language)}`, state: 'problem' };
+  const base = { title: 'Speech Model' } as const;
+  if (!isParakeetLanguage(app.settings.language)) return { ...base, status: `Parakeet doesn’t support ${languageLabel(app.settings.language)}`, state: 'problem' };
   const model = app.localModel;
   if (app.preparingModel && model.kind !== 'ready') return { ...base, status: 'Preparing…', state: 'unknown' };
   switch (model.kind) {
@@ -200,7 +197,7 @@ function modelCheck(app: App): Check {
     case 'checking': return { ...base, status: 'Checking…', state: 'unknown' };
     case 'downloading': return { ...base, status: `Downloading ${Math.round(model.fraction * 100)}%`, state: 'unknown' };
     case 'installing': return { ...base, status: 'Preparing…', state: 'unknown' };
-    case 'missing': return { ...base, status: 'Not downloaded', state: 'problem' };
+    case 'missing': return { ...base, status: 'Not Downloaded', state: 'problem' };
     case 'error': return { ...base, status: 'Failed', state: 'problem' };
     case 'unavailable': return { ...base, status: 'Unavailable', state: 'problem' };
   }
@@ -208,51 +205,106 @@ function modelCheck(app: App): Check {
 
 const verified = (value: 'verified' | 'unverified') => value === 'verified'
   ? { status: 'Verified', state: 'ok' } as const
-  : { status: 'Not verified', state: 'unknown' } as const;
+  : { status: 'Not Verified', state: 'unknown' } as const;
+
+export function ModelDownload({ retry, preparing, onPress }: { retry: boolean; preparing: boolean; onPress: () => void }) {
+  return (
+    <Button label={retry ? 'Retry Download' : 'Download Parakeet'} systemImage="arrow.down.circle"
+      onPress={onPress} modifiers={[disabled(preparing)]} />
+  );
+}
 
 export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; dictation: Dictation; onInstallModel: () => void }) {
-  const { preferences, readiness, update, requestMicrophone } = dictation;
+  const { preferences, readiness, update, refresh, requestMicrophone } = dictation;
+  const practice = useNativeState('');
   const session = app.keyboardSession;
   const model = modelCheck(app);
   const microphone = readiness?.microphone;
   const chatgpt = app.chatgpt.status === 'signed-in' && app.chatgpt.planUsage;
   const agentReady = app.settings.agentProvider === 'chatgpt' ? chatgpt : agentCredentialsReady(app.settings);
   const checks: Check[] = [
-    { title: 'Keyboard added', ...(readiness ? verified(readiness.keyboard) : { status: 'Checking…', state: 'unknown' }) },
+    { title: 'Keyboard Added', ...(readiness ? verified(readiness.keyboard) : { status: 'Checking…', state: 'unknown' }) },
     { title: 'Full Access', ...(readiness ? verified(readiness.fullAccess) : { status: 'Checking…', state: 'unknown' }) },
     {
       title: 'Microphone',
       ...(microphone === 'granted' ? { status: 'Allowed', state: 'ok' } : microphone === 'denied' ? { status: 'Denied', state: 'problem' }
-        : microphone === 'undetermined' ? { status: 'Not asked yet', state: 'problem' } : { status: 'Checking…', state: 'unknown' }),
+        : microphone === 'undetermined' ? { status: 'Not Asked Yet', state: 'problem' } : { status: 'Checking…', state: 'unknown' }),
     },
     model,
     // Agent Mode is optional; only shown when the user turned it on.
-    ...(app.settings.agentEnabled ? [{ title: 'Agent', ...(agentReady ? { status: 'Configured', state: 'ok' } : { status: 'Needs setup', state: 'problem' }) } satisfies Check] : []),
+    ...(app.settings.agentEnabled ? [{ title: 'Agent', ...(agentReady ? { status: 'Configured', state: 'ok' } : { status: 'Needs Setup', state: 'problem' }) } satisfies Check] : []),
   ];
   const canInstall = model.state === 'problem' && (app.localModel.kind === 'missing' || app.localModel.kind === 'error') && isParakeetLanguage(app.settings.language);
-  const canStart = model.state === 'ok' && app.phase === 'idle' && !session.starting;
+  const canStart = model.state === 'ok' && microphone !== 'denied' && app.phase === 'idle' && !session.starting;
   const m = Math.floor(session.remainingSeconds / 60);
   const s = String(session.remainingSeconds % 60).padStart(2, '0');
-  const trouble = session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')} Start a new one to keep dictating.`
-    : model.state !== 'ok' ? 'The keyboard transcribes on this iPhone, so download the speech model first.'
-      : microphone === 'denied' ? 'Allow the microphone in iOS Settings, then come back.'
-        : 'Keyboard says no session is running? Come back here and start one.';
+  // Missing on app builds that can't send it to the keyboard.
+  const tapLearning = preferences?.adaptiveTouch !== undefined;
+  const trouble = session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')}`
+    : null;
 
   return (
     <>
       <Section
         title="Setup"
-        footer={<Text>Open iOS Settings, tap Keyboards, and turn on Shuddhalekhan and Allow Full Access. They show Verified once the keyboard checks in during a session.</Text>}
+        footer={readiness?.keyboard === 'verified' && readiness.fullAccess === 'verified' ? undefined
+          : <Text>{`Add Shuddhalekhan in Settings › General › Keyboard › Keyboards. Then open Shuddhalekhan Settings › Keyboards and turn on Allow Full Access.${readiness ? ' Then switch to it in Try It and leave the field. The checks show Verified briefly.' : ''}`}</Text>}
       >
         {checks.map(check => <CheckRow key={check.title} check={check} />)}
         {microphone === 'undetermined' ? <Button label="Allow Microphone" systemImage="mic" onPress={() => { void requestMicrophone(); }} /> : null}
-        {canInstall ? <Button label={app.localModel.kind === 'error' ? 'Retry Model Download' : 'Download Speech Model'} systemImage="arrow.down.circle" onPress={onInstallModel} modifiers={[disabled(app.preparingModel)]} /> : null}
+        {canInstall ? <ModelDownload retry={app.localModel.kind === 'error'} preparing={app.preparingModel} onPress={onInstallModel} /> : null}
         {app.settings.agentEnabled && !agentReady ? <NavigationLink value="agent"><Text>Set Up Agent Mode</Text></NavigationLink> : null}
-        <Link label="Open iOS Settings" destination="app-settings:" />
+        <Link label="Open Shuddhalekhan Settings" destination="app-settings:" />
       </Section>
 
+      {session.active || model.state === 'ok' ? (
+        <Section title="Keyboard Session">
+          {session.active ? (
+            <>
+              <LabeledContent label="Time Left"><Text modifiers={[monospacedDigit()]}>{session.remainingSeconds === 0 && session.busy ? 'Finishing…' : `${m}:${s}`}</Text></LabeledContent>
+              <Button label="Stop Session" role="destructive" onPress={() => { void app.stopKeyboardSession(); }} />
+            </>
+          ) : (
+            <Button
+              label={session.starting ? 'Starting…' : 'Start Keyboard Session'}
+              systemImage="keyboard"
+              onPress={() => { app.startKeyboardSession().catch((e: unknown) => Alert.alert('Keyboard Session', e instanceof Error ? e.message : 'Could not start the session.')); }}
+              modifiers={[disabled(!canStart)]}
+            />
+          )}
+        </Section>
+      ) : null}
+      <Section title="Try It" footer={trouble ? <Text>{trouble}</Text> : undefined}>
+        <Steps steps={[
+          session.active ? 'Your keyboard session is on.'
+            : !isParakeetLanguage(app.settings.language) ? 'Choose a Parakeet language in Transcription.'
+              : app.localModel.kind === 'unavailable' ? 'Update Shuddhalekhan to use Parakeet.'
+                : model.state === 'unknown' ? 'Wait for Parakeet, then start a keyboard session.'
+                  : app.localModel.kind === 'error' ? 'Tap Retry Download above, then start a keyboard session.'
+                    : model.state !== 'ok' ? 'Tap Download Parakeet above, then start a keyboard session.'
+                      : microphone === 'undetermined' ? 'Tap Allow Microphone above, then start a keyboard session.'
+                        : microphone === 'denied' ? 'Allow Microphone in iOS Settings, then start a keyboard session.' : 'Start a keyboard session above.',
+          'Tap the field below.',
+          'Hold the globe key and choose Shuddhalekhan.',
+          'Tap Dictate. Speak when you hear or see “Listening”, then tap Stop and Insert (✓). Or hold Dictate and release to finish.',
+        ]} />
+        {/* The app stays in front while practising, so re-read the keyboard checks when the field loses focus. */}
+        <TextField text={practice} placeholder="Try the keyboard here" onFocusChange={focused => { if (!focused) refresh(); }} />
+      </Section>
+
+      {preferences?.autocorrect !== undefined ? (
+        <Section title="Typing" footer={<Text>Changes apply when you switch to Shuddhalekhan during a keyboard session with Full Access.</Text>}>
+          <Toggle label="Autocorrect" isOn={preferences.autocorrect} onIsOnChange={autocorrect => { void update({ autocorrect }); }} />
+          {tapLearning ? (
+            <NavigationLink value="typing">
+              <LabeledContent label="Typing Intelligence"><Text>{preferences.adaptiveTouch ? 'On' : 'Off'}</Text></LabeledContent>
+            </NavigationLink>
+          ) : null}
+        </Section>
+      ) : null}
+
       {preferences ? (
-        <Section footer={<Text>Keyboards can't use the microphone, so this app records for them while a session is on.</Text>}>
+        <Section title="" footer={<Text>The mic stays on during a session. Only audio you record from the keyboard is transcribed.</Text>}>
           <Picker
             label="Session Length"
             selection={preferences.sessionMinutes}
@@ -267,26 +319,10 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
         </Section>
       ) : null}
 
-      <Section title="Test dictation" footer={<Text>{trouble}</Text>}>
-        <Steps steps={[
-          'Start a keyboard session below.',
-          'Open Notes and tap where you want text.',
-          'Hold the globe key and choose Shuddhalekhan.',
-          'Tap Dictate, speak, then tap Stop. The text appears once at the cursor.',
-        ]} />
-        {session.active ? (
-          <>
-            <LabeledContent label="Session on"><Text>{session.remainingSeconds === 0 && session.busy ? 'Finishing…' : `${m}:${s} left`}</Text></LabeledContent>
-            <Button label="Stop Session" role="destructive" onPress={() => { void app.stopKeyboardSession(); }} />
-          </>
-        ) : (
-          <Button
-            label={session.starting ? 'Starting…' : 'Start Keyboard Session'}
-            systemImage="keyboard"
-            onPress={() => { app.startKeyboardSession().catch((e: unknown) => Alert.alert('Keyboard session', e instanceof Error ? e.message : 'Could not start the session.')); }}
-            modifiers={[disabled(!canStart)]}
-          />
-        )}
+      <Section title="Tips">
+        <Text>Slide from Dictate to change style.</Text>
+        <Text>Tap ✕ to discard a recording.</Text>
+        <Text>On iOS 26 or later, Dictate can work without a session. The first use may download a separate speech model over Wi‑Fi or cellular. Keep the keyboard open until it’s ready.</Text>
       </Section>
     </>
   );
@@ -297,31 +333,31 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
 export function ShortcutsHelp() {
   return (
     <>
-      <Section title="Control Center (most reliable)" footer={<Text>iOS 18 or later. The tile opens Shuddhalekhan and dictates on Home, where you can Stop, Cancel, and Copy the result. It works even when iOS won't let the microphone start in the background.</Text>}>
+      <Section title="Control Center" footer={<Text>Requires iOS 18 or later and Parakeet. On Home, tap Stop. The text is added to your draft.</Text>}>
         <Steps steps={[
           'Swipe down from the top-right corner of the screen.',
           'Tap + at the top left.',
           'Tap Add a Control at the bottom.',
-          'Type Shuddhalekhan in the search field and tap Shuddhalekhan Dictation.',
+          'Search for Shuddhalekhan and tap Shuddhalekhan Dictation.',
           'Tap an empty area to finish editing.',
         ]} />
       </Section>
 
-      <Section title="Built-in Dictate shortcut" footer={<Text>iOS may refuse to start the microphone while another app is in front. If nothing records, use the Control Center tile or dictate from Home. Agent Mode isn't available from Shortcuts.</Text>}>
+      <Section title="Dictate Shortcut" footer={<Text>Requires iOS 18 or later, Parakeet, microphone access, and Live Activities. If it won’t start, use Control Center or dictate in the app.</Text>}>
         <Link label="Open Shortcuts" destination="shortcuts://" />
         <Steps steps={[
           'In Shortcuts, tap the Shortcuts tab at the bottom.',
           'Under App Shortcuts, tap Shuddhalekhan.',
-          'Tap Dictate with Shuddhalekhan and speak.',
-          'Tap it again to finish, or tap Stop in the Live Activity on the Lock Screen or Dynamic Island.',
-          'The text is copied. Tap where you want it and choose Paste. Nothing to paste? Open Shuddhalekhan and copy it from Home.',
+          'Tap Dictate. Speak when it says Recording dictation.',
+          'Run Dictate again, or tap Stop on the Lock Screen or in the expanded Dynamic Island.',
+          'Paste the result. If it wasn’t copied, open Shuddhalekhan and select the new text in your draft to copy it.',
         ]} />
       </Section>
 
-      <Section title="Name your own shortcut" footer={<Text>Action Button and Back Tap only list shortcuts you made, so do this first.</Text>}>
+      <Section title="Your Own Shortcut" footer={<Text>Action Button and Back Tap need this first.</Text>}>
         <Steps steps={[
           'In Shortcuts, tap + at the top right.',
-          'Tap Add Action (or the Search Actions field) and type Shuddhalekhan.',
+          'Search actions for Shuddhalekhan.',
           'Tap Dictate with Shuddhalekhan.',
           'Tap the name at the top, tap Rename, and type Dictate.',
           'Tap Done.',
@@ -333,7 +369,7 @@ export function ShortcutsHelp() {
           'Open iOS Settings and tap Action Button.',
           'Swipe sideways to Shortcut.',
           'Tap Choose a Shortcut and tap Dictate.',
-          'Press the Action Button to start, and press it again to finish.',
+          'Press and hold the Action Button to start. Press and hold again to finish.',
         ]} />
       </Section>
 

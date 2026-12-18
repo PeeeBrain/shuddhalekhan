@@ -213,10 +213,59 @@ test('Clear still targets the saved answer after a failed deletion followed by D
   await controller.initialize();
   await controller.startRecording('dictation');
   await controller.stopRecording();
-  expect(controller.getSnapshot().transcript).toBe('A private spoken command.');
+  expect(controller.getSnapshot()).toMatchObject({ transcript: 'A private spoken command.', savedAnswerKept: true });
   await controller.clearResults();
   expect(cleared).toEqual(['saved-run', 'saved-run']);
-  expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null });
+  expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null, savedAnswerKept: false });
+});
+
+test('cancelling while the model is still thinking says no tool could have started', async () => {
+  const entered = Promise.withResolvers<void>();
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() { entered.resolve(); return new Promise<Response>(() => {}); } });
+  const { port, updates } = activityPort();
+  const controller = controllerFor(`http://127.0.0.1:${server.port}/chat`, port);
+  try {
+    await controller.initialize();
+    await controller.startRecording('agent');
+    const run = controller.stopRecording();
+    await entered.promise;
+    expect(controller.getSnapshot().phase).toBe('running');
+    controller.cancel();
+    expect(controller.getSnapshot().status).toBe('Cancelling…');
+    await run;
+    expect(controller.getSnapshot().status).toBe('Command cancelled.');
+    expect(updates.at(-1)).toMatchObject({ phase: 'cancelled', status: '' });
+  } finally { await server.stop(true); }
+});
+
+test('a later run that removes the saved answer drops the still-saved card', async () => {
+  let attempts = 0;
+  const { port } = activityPort({ recover: async () => ({ runId: 'saved-run', phase: 'completed', response: 'An older answer.' }),
+    clear: async () => { if (++attempts === 1) throw new Error('Temporary deletion failure'); },
+  });
+  const controller = controllerFor('http://127.0.0.1:1', port);
+  await controller.initialize();
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(controller.getSnapshot().savedAnswerKept).toBe(true);
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(attempts).toBe(2);
+  expect(controller.getSnapshot().savedAnswerKept).toBe(false);
+});
+
+test('an Agent run that replaces the saved answer drops the still-saved card', async () => {
+  const { port } = activityPort({ recover: async () => ({ runId: 'saved-run', phase: 'completed', response: 'An older answer.' }),
+    clear: async () => { throw new Error('Deletion keeps failing'); },
+  });
+  const controller = controllerFor('http://127.0.0.1:1', port);
+  await controller.initialize();
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(controller.getSnapshot().savedAnswerKept).toBe(true);
+  await controller.startRecording('agent');
+  await controller.stopRecording();
+  expect(controller.getSnapshot()).toMatchObject({ savedAnswerKept: false, activityNotice: null });
 });
 
 for (const settingsAvailable of [true, false]) test(`restoring a saved answer when settings ${settingsAvailable ? 'load' : 'fail'} makes no network call`, async () => {
@@ -239,7 +288,7 @@ for (const settingsAvailable of [true, false]) test(`restoring a saved answer wh
     expect(cleared).toBe(true);
     expect(controller.getSnapshot()).toMatchObject({ response: '', runId: null });
   } else {
-    expect(controller.getSnapshot().error).toContain('have not been replaced');
+    expect(controller.getSnapshot().error).toContain('saved settings are intact');
   }
 });
 

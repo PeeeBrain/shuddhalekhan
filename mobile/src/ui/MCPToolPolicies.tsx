@@ -56,8 +56,8 @@ export function MCPToolPolicies({ server, allowHTTP, onChange }: {
 
   return (
     <Form modifiers={[navigationTitle('Tool Approval'), searchable(search, { prompt: 'Search tools', onChange: setQuery })]}>
-      <Section footer={<Text modifiers={discovery.phase === 'failed' ? [foregroundStyle(color.red)] : undefined}>
-        {discovery.phase === 'failed' ? discovery.error : 'Discovery lists tools without running them. Changes apply when you save.'}
+      <Section title="" footer={<Text modifiers={discovery.phase === 'failed' ? [foregroundStyle(color.red)] : undefined}>
+        {discovery.phase === 'failed' ? discovery.error : 'Lists tools without running them.'}
       </Text>}>
         {discovery.phase === 'loading'
           ? <ProgressView><Text>Discovering tools…</Text></ProgressView>
@@ -65,16 +65,16 @@ export function MCPToolPolicies({ server, allowHTTP, onChange }: {
             onPress={() => { void discover(); }} modifiers={[disabled(!server.endpoint.trim())]} />}
       </Section>
       {shown.length ? shown.map(name => (
-        <Section key={name} footer={tools.get(name)?.description ? <Text>{tools.get(name)?.description ?? ''}</Text> : undefined}>
+        <Section key={name} title="" footer={tools.get(name)?.description ? <Text>{tools.get(name)?.description ?? ''}</Text> : undefined}>
           <Picker label={name} selection={toolApprovalPolicy(server, name)} onSelectionChange={v => setPolicy(name, String(v))} modifiers={[pickerStyle('menu')]}>
             <Text modifiers={[tag('alwaysAsk')]}>Ask Every Time</Text>
             <Text modifiers={[tag('alwaysAllow')]}>Always Allow</Text>
             <Text modifiers={[tag('disabled')]}>Disabled</Text>
           </Picker>
         </Section>
-      )) : discovery.phase === 'ready' || query.trim() ? (
-        <Section><Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
-          {query.trim() ? 'No matching tools.' : 'This server advertises no tools.'}
+      )) : discovery.phase !== 'loading' && (discovery.phase === 'ready' || query.trim()) ? (
+        <Section title=""><Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
+          {!query.trim() ? 'This server has no tools.' : discovery.phase === 'ready' ? 'No matching tools.' : 'No matching saved tools.'}
         </Text></Section>
       ) : null}
     </Form>

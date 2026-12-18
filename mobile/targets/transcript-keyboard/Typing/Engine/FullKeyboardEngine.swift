@@ -424,11 +424,14 @@ final class FullKeyboardEngine {
                 journal.record(.picked, typed: token, final: suggestion.replacement, language: autocorrect.language.rawValue)
             } else {
                 journal.didFinish(word: token, language: autocorrect.language.rawValue)
-                // Tapping what you typed over the autocorrection space would apply turns it down.
-                if suggestion.kind == .keepLiteral, let token,
-                   let autoFix = suggestions.first(where: \.willAutoReplace) {
-                    let language = (autocorrect.lastFixLanguage ?? autocorrect.language).rawValue
-                    journal.record(.keptTyped, typed: autoFix.replacement, final: token, language: language)
+                // Tapping what you typed keeps it, turning down the autocorrection space would
+                // apply, else the strip's first other word, else nothing.
+                if suggestion.kind == .keepLiteral, let token {
+                    let turnedDown = suggestions.first(where: \.willAutoReplace)
+                        ?? suggestions.first(where: { $0.kind != .keepLiteral })
+                    let language = turnedDown?.willAutoReplace == true
+                        ? (autocorrect.lastFixLanguage ?? autocorrect.language).rawValue : autocorrect.language.rawValue
+                    journal.record(.keptTyped, typed: turnedDown?.replacement ?? token, final: token, language: language)
                 }
             }
         }
@@ -442,7 +445,7 @@ final class FullKeyboardEngine {
                 target.deleteBackward()
             }
             if suggestion.kind == .keepLiteral {
-                autocorrect.suppressAndKeep(token)
+                autocorrect.suppressAndKeep(token, learns: TypingJournal.allows(field: field, target: target))
             }
         }
         insertPicked(suggestion.replacement)
@@ -1091,12 +1094,21 @@ final class FullKeyboardEngine {
         let fixLanguage = autocorrect.lastFixLanguage
         let word = fix?.replacement ?? token
         var revised: (from: String, to: String)?
-        if let finished = finishedWord, before == finished.before + token, !finished.typed.contains("'"),
-           let to = autocorrect.revision(
-               of: finished.text, before: String(finished.before.dropLast()), next: word,
-               field: field, autocorrectionType: target.autocorrectionType
-           ) {
-            revised = (finished.text, to)
+        if let finished = finishedWord, before == finished.before + token, !finished.typed.contains("'") {
+            func revision(next: String) -> String? {
+                autocorrect.revision(
+                    of: finished.text, before: String(finished.before.dropLast()), next: next,
+                    field: field, autocorrectionType: target.autocorrectionType
+                )
+            }
+            // As for the word itself, personal centres never revise a word the stock ones would leave.
+            if let to = revision(next: word) {
+                let stockRevises = autocorrect.onStockKeys {
+                    let stockWord = autocorrect.replacementOnSpace(beforeInput: before, field: field, autocorrectionType: target.autocorrectionType)?.replacement
+                    return revision(next: stockWord ?? token) != nil
+                } ?? true
+                if stockRevises { revised = (finished.text, to) }
+            }
         }
         guard fix != nil || revised != nil else { return false }
         adaptiveLearning?.finish(token: token, corrected: fix?.replacement, previousRevised: revised != nil, before: before)
@@ -1164,8 +1176,9 @@ final class FullKeyboardEngine {
         finishedWord = nil
         adaptiveLearning?.undone(original: correction.original)
         target.insertText(smartened(correction.original))
+        let learns = TypingJournal.allows(field: field, target: target)
         for change in correction.changes {
-            autocorrect.suppressAndKeep(change.from)
+            autocorrect.suppressAndKeep(change.from, learns: learns)
             learning?.record(.undone, typed: change.to, final: change.from, language: change.language?.rawValue)
         }
         lastSpaceAt = nil

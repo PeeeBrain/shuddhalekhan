@@ -20,6 +20,7 @@ import Foundation
 ///    point-by-point pass, then dynamic time warping for the best few, which follows a
 ///    finger that hurries and slows), on its shape alone (both paths moved to one centre
 ///    and size), and on how near the finger went down and lifted to its first and last keys;
+///    when even the best word's location fits loosely, location counts less (`sloppyFit`);
 /// 4. the best few also on how their keys account for where the finger turned and where it
 ///    slowed (`Evidence`, from the touches' times): a turn or a pause needs a key of the
 ///    word near it, and a key the word goes straight through needs a pause on it. A
@@ -41,10 +42,11 @@ nonisolated struct SwipeDecoder: Sendable {
         /// Points the gesture and each word's ideal path are resampled to.
         var samples = 32
         /// Keys this many pitches from where the finger went down (lifted) may start (end)
-        /// the word: the nearest few.
+        /// the word: the nearest few. Five, not four: a finger that goes down between keys
+        /// often has its key fifth nearest, and the start cost still weighs it.
         var startRadius = 1.6
         var endRadius = 2.1
-        var maxStartKeys = 4
+        var maxStartKeys = 5
         var maxEndKeys = 8
         /// Every key of a word passes at most this far from the path (pitches).
         var nearRadius = 1.5
@@ -63,6 +65,11 @@ nonisolated struct SwipeDecoder: Sendable {
         /// between their shapes (each scaled to a unit box).
         var locationWeight = 30.0
         var shapeWeight = 60.0
+        /// A swipe whose best-fitting word still lies further than this from it (mean squared
+        /// pitches, about a quarter key: a neat swipe's 95th percentile) is a sloppy one: its
+        /// location counts that much less, as if each pass's noise were its best fit, so the
+        /// word model can outvote a path that fits every word badly.
+        var sloppyFit = 0.07
         /// Weight of the word model's cost, -ln P(word | word before).
         var lmWeight = 1.0
         /// Words of the quick pass the aligned pass scores again.
@@ -324,7 +331,8 @@ nonisolated struct SwipeDecoder: Sendable {
         var vertices = [Vec](repeating: Vec(x: 0, y: 0), count: 64)
         var rows = ([Double](repeating: 0, count: n), [Double](repeating: 0, count: n))
         var evidenceRows = ([Double](repeating: 0, count: gesture.evidence.count + 1), [Double](repeating: 0, count: gesture.evidence.count + 1))
-        func spatial(_ c: Int, aligned: Bool) -> Double {
+        /// The location distance, and the other costs but the word model's.
+        func spatial(_ c: Int, aligned: Bool) -> (location: Double, rest: Double) {
             let from = Int(offsets[c]), to = Int(offsets[c + 1])
             for v in from..<to { vertices[v - from] = grid.centres[Int(sequence[v])] }
             Self.resample(vertices, count: to - from, length: lengths[c], into: &template)
@@ -335,8 +343,12 @@ nonisolated struct SwipeDecoder: Sendable {
             let evidence = aligned
                 ? Self.evidenceCost(vertices, count: to - from, gesture: gesture, parameters: p, rows: &evidenceRows)
                 : 0
-            return startCost[Int(sequence[from])] + endCost[Int(sequence[to - 1])]
-                + p.locationWeight * location + p.shapeWeight * shape + evidence
+            return (location, startCost[Int(sequence[from])] + endCost[Int(sequence[to - 1])] + p.shapeWeight * shape + evidence)
+        }
+        /// Each pass's location weight: less when its best fit is sloppy.
+        func locationWeight(_ locations: [Double]) -> Double {
+            let best = locations.min() ?? 0
+            return best > p.sloppyFit ? p.locationWeight * p.sloppyFit / best : p.locationWeight
         }
         var pool = Array(words.indices)
         if pool.count > p.prefilter {
@@ -348,19 +360,20 @@ nonisolated struct SwipeDecoder: Sendable {
             pool.sort { rough[$0] < rough[$1] }
             pool.removeLast(pool.count - p.prefilter)
         }
-        var quick: [(candidate: Int, cost: Double)] = []
-        quick.reserveCapacity(pool.count)
-        for c in pool {
-            quick.append((c, spatial(c, aligned: false) + p.lmWeight * lmCost(Int(words[c]), after: nil)))
+        let quickCosts = pool.map { c in
+            let (location, rest) = spatial(c, aligned: false)
+            return (candidate: c, location: location, rest: rest + p.lmWeight * lmCost(Int(words[c]), after: nil))
         }
-        quick.sort { $0.cost < $1.cost }
+        let quickWeight = locationWeight(quickCosts.map(\.location))
+        let quick = quickCosts.map { (candidate: $0.candidate, cost: $0.rest + quickWeight * $0.location) }.sorted { $0.cost < $1.cost }
 
-        var scored: [(word: Int, cost: Double)] = []
-        for (c, _) in quick.prefix(max(limit, p.shortlist)) {
-            let word = Int(words[c])
-            scored.append((word, spatial(c, aligned: true) + p.lmWeight * lmCost(word, after: previousWord)))
+        let aligned = quick.prefix(max(limit, p.shortlist)).map { entry in
+            let word = Int(words[entry.candidate])
+            let (location, rest) = spatial(entry.candidate, aligned: true)
+            return (word: word, location: location, rest: rest + p.lmWeight * lmCost(word, after: previousWord))
         }
-        scored.sort { $0.cost < $1.cost }
+        let alignedWeight = locationWeight(aligned.map(\.location))
+        let scored = aligned.map { (word: $0.word, cost: $0.rest + alignedWeight * $0.location) }.sorted { $0.cost < $1.cost }
         var candidates: [Candidate] = []
         for (word, cost) in scored.prefix(limit) {
             candidates.append(Candidate(text: word >= 0 ? model.word(word) : extraWords.texts[-1 - word], cost: cost))

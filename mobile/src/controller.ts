@@ -11,16 +11,19 @@ import type { KeyboardSessionEvent } from './keyboard-session';
 import { recordingLimitSeconds } from './providers';
 import type { DictationPreferences } from './dictation-preference-schema';
 
+export const SAVED_ANSWER_KEPT = 'Couldn’t remove the saved Agent answer.';
 export type RecordingIntent = 'dictation' | 'agent';
-type Phase = 'loading' | 'idle' | 'requestingPermission' | 'recording' | 'transcribing' | 'running' | 'awaitingApproval';
+type Phase = 'loading' | 'idle' | 'requestingPermission' | 'recording' | 'transcribing' | 'finishing' | 'running' | 'awaitingApproval';
 type State = {
-  settings: MobileSettings; phase: Phase; intent: RecordingIntent; transcript: string; response: string;
+  settings: MobileSettings; phase: Phase; intent: RecordingIntent; draft: string; draftBeforeTake: string | null; transcript: string; response: string;
   status: string; error: string | null; approval: PendingApproval | null; recordingStartedAt: number | null;
   runId: string | null; activityNotice: string | null; activityOpenCount: number;
   approvalNotified: boolean;
   approvalReviewId: string | null;
   /** The answer on screen can be replied to: the next agent command continues its conversation. */
   canReply: boolean;
+  /** A saved answer whose removal failed after it left the screen; Clear on the Agent segment retries it. */
+  savedAnswerKept: boolean;
   /** Earlier exchanges of the conversation on screen, oldest first; `transcript` and `response` are the latest. */
   turns: Array<{ command: string; response: string }>;
   /** What the agent said and which tools it called before `response`. */
@@ -42,9 +45,11 @@ export type Recorder = {
 
 /** Owns single-flight work independently of React renders and native permission dialogs. */
 export class MobileController {
-  private state: State = { settings: defaultSettings, phase: 'loading', intent: 'dictation', transcript: '', response: '', status: 'Loading settings…', error: null, approval: null, recordingStartedAt: null, runId: null, activityNotice: null, activityOpenCount: 0, approvalNotified: false, approvalReviewId: null, canReply: false, turns: [], steps: [] };
+  private state: State = { settings: defaultSettings, phase: 'loading', intent: 'dictation', draft: '', draftBeforeTake: null, transcript: '', response: '', status: 'Loading settings…', error: null, approval: null, recordingStartedAt: null, runId: null, activityNotice: null, activityOpenCount: 0, approvalNotified: false, approvalReviewId: null, canReply: false, savedAnswerKept: false, turns: [], steps: [] };
   private listeners = new Set<() => void>();
-  private operation: { kind: 'working' | 'finishing'; controller: AbortController; captureFailure?: Error; captureClosed?: boolean; localOnly?: boolean; dictation?: { preferences: DictationPreferences; language: string } } | null = null;
+  // Set once an MCP tool call begins; only then can cancelling leave a tool running.
+  private toolStarted = false;
+  private operation: { kind: 'working' | 'finishing'; controller: AbortController; captureFailure?: Error; captureClosed?: boolean; takeKept?: boolean; localOnly?: boolean; dictation?: { preferences: DictationPreferences; language: string } } | null = null;
   private approvalDecision: ((approved: boolean) => void) | null = null;
   private initialization: Promise<void> | null = null;
   private activityStarted = false;
@@ -90,17 +95,31 @@ export class MobileController {
   private async load() {
     let settingsLoaded = false;
     try { this.update({ settings: await this.ports.loadSettings() }); settingsLoaded = true; }
-    catch { this.update({ error: 'Saved settings could not be loaded. Close and reopen the app, or reset settings to configure it again. Your saved settings have not been replaced.', status: 'Settings unavailable.' }); }
+    catch { this.update({ error: 'Couldn’t load your settings. Reopen Shuddhalekhan to try again. Your saved settings are intact.', status: 'Settings unavailable.' }); }
     let status = 'Ready to record.';
     try {
       const recovered = await this.ports.activity?.recover();
       if (recovered) {
         this.savedRunId = recovered.runId;
-        status = recovered.phase === 'completed' ? 'Last agent answer restored.' : 'The last agent run stopped. Tools already started may still have finished.';
-        this.update({ runId: recovered.runId, response: recovered.response, intent: 'agent' });
+        // An interrupted run may have nothing to show, so its warning is a notice, visible in both modes.
+        if (recovered.phase === 'completed') status = 'Last agent answer restored.';
+        this.update({ runId: recovered.runId, response: recovered.response, intent: 'agent',
+          ...(recovered.phase === 'completed' ? {} : { activityNotice: 'The last agent run stopped. Tools already started may still have finished.' }) });
       }
     } catch { this.update({ activityNotice: 'Could not restore the last agent result.' }); }
     if (settingsLoaded) this.update({ phase: 'idle', status });
+  }
+
+  editDraft = (draft: string) => {
+    if (this.state.phase === 'idle' && !this.operation) this.update({ draft, draftBeforeTake: null, ...(this.state.intent === 'dictation' ? { transcript: '', status: 'Ready to record.' } : {}) });
+  };
+
+  private appendTake(transcript: string) {
+    const { draft } = this.state;
+    return {
+      draftBeforeTake: draft,
+      draft: draft && !draft.endsWith('\n') ? draft + '\n' + transcript : draft + transcript,
+    };
   }
 
   startControlDictation = () => this.startRecording('dictation', { localOnly: true });
@@ -131,9 +150,9 @@ export class MobileController {
       if (previousRunId) {
         try {
           await this.ports.activity?.clear(previousRunId);
-          if (this.savedRunId === previousRunId) this.savedRunId = null;
+          if (this.savedRunId === previousRunId) { this.savedRunId = null; this.update({ savedAnswerKept: false }); }
         }
-        catch { this.update({ activityNotice: 'Could not clear the previous agent result.' }); }
+        catch { this.update({ activityNotice: SAVED_ANSWER_KEPT, savedAnswerKept: true }); }
       }
       active.signal.throwIfAborted();
       const granted = await this.ports.recorder.requestPermission();
@@ -189,7 +208,10 @@ export class MobileController {
       // Recognition can start immediately. Keep the recording route until the Stop cue finishes.
       if (stopCue) await stopCue;
       active.signal.throwIfAborted();
-      this.update({ transcript });
+      // A kept take only waits on audio cleanup: 'finishing' tells Home there is nothing left to cancel.
+      this.update(this.state.intent === 'dictation' ? { transcript, ...this.appendTake(transcript), phase: 'finishing', status: 'Finishing…' } : { transcript });
+      // Once the take is in the draft, a late Cancel or a failed cache cleanup must not report it as discarded.
+      operation.takeKept = this.state.intent === 'dictation';
       if (this.state.intent === 'agent') {
         // Agent work can outlive the foreground app; release its audio before requesting background time.
         try { await this.ports.recorder.discard(); }
@@ -209,8 +231,8 @@ export class MobileController {
     if (this.state.phase !== 'idle' || this.operation || this.backgrounded) return false;
     this.setConversation(null);
     this.update({
-      intent: 'dictation', transcript, response: '', turns: [], steps: [],
-      status: 'Dictation ready to copy.', error: null, runId: null,
+      intent: 'dictation', ...this.appendTake(transcript), transcript, response: '', turns: [], steps: [],
+      status: 'Added to draft.', error: null, runId: null,
     });
     return true;
   };
@@ -256,7 +278,8 @@ export class MobileController {
     const maximumSteps = Math.min(34, AGENT_MAX_STEPS + this.state.settings.mcpServers.filter(server => server.enabled).length);
     try {
       const started = await this.ports.activity?.start(maximumSteps);
-      if (started) { runId = started.runId; this.savedRunId = runId; this.activityStarted = true; }
+      // Native storage holds one run, so the new run has replaced an answer that couldn't be removed.
+      if (started) { runId = started.runId; this.savedRunId = runId; this.activityStarted = true; if (this.state.savedAnswerKept) this.update({ savedAnswerKept: false, ...(this.state.activityNotice === SAVED_ANSWER_KEPT ? { activityNotice: null } : {}) }); }
     } catch {
       if (this.keyboardRun) throw new Error('The agent could not start. Open Shuddhalekhan and try again.');
       this.update({ activityNotice: 'Live Activity unavailable. Keep Shuddhalekhan open to finish this run.' });
@@ -267,6 +290,7 @@ export class MobileController {
     if (this.backgrounded) await this.enterBackground();
     active.signal.throwIfAborted();
     admitted?.();
+    this.toolStarted = false;
     const result = await runAgent({ transcript, settings: this.state.settings, signal: active.signal, fetch: this.ports.fetch,
       getChatGptAccessToken: this.ports.chatgpt?.getAccessToken, history: this.history,
       onStatus: (status, steps) => {
@@ -274,6 +298,7 @@ export class MobileController {
         // Native rejects an update past the maximum it was started with.
         const completedSteps = Math.min(steps, maximumSteps);
         this.completedSteps = completedSteps;
+        if (status.startsWith('Using ')) this.toolStarted = true;
         this.update({ status });
         void this.publish({ runId, phase: 'running', status, completedSteps });
       },
@@ -303,6 +328,15 @@ export class MobileController {
     this.update({ response: result.text, steps: result.steps });
     this.setConversation(result.messages);
   }
+
+  sendDraft = () => {
+    const { draft, settings, phase } = this.state;
+    if (phase !== 'idle' || this.operation || this.backgrounded || !settings.agentEnabled || !draft.trim()) return;
+    this.setConversation(null);
+    this.history = [];
+    this.update({ transcript: draft, turns: [], response: '', steps: [] });
+    this.retryAgent();
+  };
 
   retryAgent = () => {
     if (this.state.phase !== 'idle' || this.operation || this.backgrounded || !this.state.transcript) return;
@@ -340,7 +374,7 @@ export class MobileController {
   private publish(update: AgentActivityUpdate): Promise<void> {
     if (!this.activityStarted) return Promise.resolve();
     this.activityUpdates = this.activityUpdates.then(() => this.ports.activity?.update(update)).catch(() => {
-      this.update({ activityNotice: 'Live Activity could not update. Open Shuddhalekhan for the current status.' });
+      this.update({ activityNotice: 'The agent’s Live Activity couldn’t update.' });
     });
     return this.activityUpdates;
   }
@@ -397,12 +431,13 @@ export class MobileController {
   };
 
   cancel = () => {
-    if (!this.operation || this.operation.controller.signal.aborted) return;
+    // Once the take is in the draft there is nothing left to cancel; cleanup finishes on its own.
+    if (!this.operation || this.operation.controller.signal.aborted || this.operation.takeKept) return;
     this.operation.controller.abort();
     const resolve = this.approvalDecision;
     this.approvalDecision = null;
     resolve?.(false);
-    this.update({ status: 'Cancelling… A tool already started may still finish.' });
+    this.update({ status: this.toolStarted ? 'Cancelling… A tool already started may still finish.' : 'Cancelling…' });
     // Permission/preparation and network operations release their own work before another run starts.
     if (this.state.phase === 'recording') void this.finish(this.operation.controller);
   };
@@ -431,10 +466,12 @@ export class MobileController {
       await this.ports.recorder.playCue?.('error', active.signal).catch(() => {});
     }
     if (this.operation !== operation) return;
+    const toolStarted = this.toolStarted;
+    this.toolStarted = false;
     if (this.state.intent === 'agent' && this.state.runId) {
       const base = { runId: this.state.runId, completedSteps: this.completedSteps };
       await this.publish(this.interrupted ? { ...base, phase: 'interrupted', status: 'Tools already started may still finish.' }
-        : active.signal.aborted ? { ...base, phase: 'cancelled', status: 'Tools already started may still finish.' }
+        : active.signal.aborted ? { ...base, phase: 'cancelled', status: toolStarted ? 'Tools already started may still finish.' : '' }
         : error ? { ...base, phase: 'failed', status: 'Open Shuddhalekhan for details.' }
         : { ...base, phase: 'completed', status: '', response: this.state.response.slice(0, 200_000) });
     }
@@ -442,7 +479,8 @@ export class MobileController {
     this.keyboardRun = false;
     this.approvalDecision = null;
     this.update({ phase: 'idle', approval: null, approvalNotified: false,
-      status: this.interrupted ? 'Interrupted. Tools already started may still finish. Start a new command when ready.' : active.signal.aborted ? 'Cancelled. Tools already started may still finish.' : error ? 'Could not complete the command.' : 'Done.',
+      status: this.state.intent === 'dictation' ? (operation.takeKept ? 'Done.' : active.signal.aborted ? 'Take discarded.' : error ? 'Dictation failed.' : 'Done.')
+        : this.interrupted ? 'Interrupted. Tools already started may still finish. Start a new command when ready.' : active.signal.aborted ? (toolStarted ? 'Cancelled. Tools already started may still finish.' : 'Command cancelled.') : error ? 'Could not complete the command.' : 'Done.',
       error: active.signal.aborted ? null : error ? settingsError(error) : null,
     });
   }
@@ -469,11 +507,11 @@ export class MobileController {
       if (savedRunId) await this.ports.activity?.clear(savedRunId);
       if (this.savedRunId === savedRunId) this.savedRunId = null;
     }
-    catch { this.update({ error: 'Could not clear the saved agent result. Try again.' }); return; }
+    catch { this.update({ activityNotice: 'Couldn’t remove the saved answer. Try Clear again.' }); return; }
     if (this.state.phase !== 'idle' || this.operation) return;
     this.setConversation(null);
     this.history = [];
-    this.update({ transcript: '', response: '', steps: [], runId: null, error: null, activityNotice: null, status: 'Ready to record.', turns: [] });
+    this.update({ transcript: '', response: '', steps: [], runId: null, error: null, activityNotice: null, status: 'Ready to record.', turns: [], savedAnswerKept: false });
   };
   dismissError = () => { if (this.state.phase !== 'loading') this.update({ error: null }); };
 }

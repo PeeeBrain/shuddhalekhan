@@ -44,7 +44,7 @@ export function languageBase(language: string): string {
 
 export function languageLabel(language: string): string {
   const normalized = normalizeLanguage(language);
-  if (!normalized) return 'Auto-detect';
+  if (!normalized) return 'Auto-Detect';
   return speechLanguages.find(option => option.value === normalized)?.label ?? normalized;
 }
 

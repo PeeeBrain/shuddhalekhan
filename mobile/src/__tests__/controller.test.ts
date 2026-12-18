@@ -31,6 +31,31 @@ function when(controller: MobileController, predicate: () => boolean): Promise<v
 }
 
 describe('mobile command lifecycle', () => {
+  test('edited drafts survive cancelled and failed takes, and undo restores the exact prior text', async () => {
+    const controller = new MobileController({
+      recorder: recorder().port, fetch,
+      loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'on-device' }),
+      saveSettings: async value => value,
+      transcribeOnDevice: async () => { throw new Error('No speech'); },
+    });
+    await controller.initialize();
+    controller.editDraft('Edited line.\n');
+    await controller.startRecording('dictation');
+    controller.cancel();
+    await when(controller, () => controller.getSnapshot().phase === 'idle');
+    expect(controller.getSnapshot().draft).toBe('Edited line.\n');
+    await controller.startRecording('dictation');
+    await controller.stopRecording();
+    expect(controller.getSnapshot().error).toBeTruthy();
+    expect(controller.getSnapshot().draft).toBe('Edited line.\n');
+    controller.showSystemDictation('Second line.');
+    expect(controller.getSnapshot().draft).toBe('Edited line.\nSecond line.');
+    controller.showSystemDictation('Third line.');
+    expect(controller.getSnapshot().draft).toBe('Edited line.\nSecond line.\nThird line.');
+    controller.editDraft(controller.getSnapshot().draftBeforeTake!);
+    expect(controller.getSnapshot()).toMatchObject({ draft: 'Edited line.\nSecond line.', draftBeforeTake: null, status: 'Ready to record.' });
+  });
+
   test('Control Center dictation stays local even when ordinary Dictation uses a remote endpoint', async () => {
     const native = recorder();
     let uploads = 0;
@@ -47,9 +72,34 @@ describe('mobile command lifecycle', () => {
     expect(controller.getSnapshot().phase).toBe('recording');
     expect(controller.recordingLimitSeconds()).toBeGreaterThan(28);
     await controller.stopRecording();
-    expect(controller.getSnapshot().transcript).toBe('Local text');
+    expect(controller.getSnapshot()).toMatchObject({ transcript: 'Local text', draft: 'Local text' });
     expect(controller.getSnapshot().settings.transcriptionSource).toBe('endpoint');
     expect(uploads).toBe(0);
+  });
+
+  test('a late Cancel after the take reaches the draft does not claim to discard it', async () => {
+    const native = recorder();
+    let release!: () => void;
+    let controller!: MobileController;
+    controller = new MobileController({
+      recorder: { ...native.port, discard: () => controller.getSnapshot().draft ? new Promise<void>(resolve => { release = resolve; }) : Promise.resolve() },
+      fetch,
+      loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'on-device' }),
+      saveSettings: async value => value,
+      transcribeOnDevice: async () => 'Kept take.',
+    });
+    await controller.initialize();
+    await controller.startRecording('dictation');
+    const stopped = controller.stopRecording();
+    await when(controller, () => controller.getSnapshot().draft === 'Kept take.');
+    await when(controller, () => release !== undefined);
+    expect(controller.getSnapshot().phase).toBe('finishing');
+    controller.cancel();
+    expect(controller.getSnapshot().status).not.toStartWith('Cancelling');
+    release();
+    await stopped;
+    await when(controller, () => controller.getSnapshot().phase === 'idle');
+    expect(controller.getSnapshot()).toMatchObject({ draft: 'Kept take.', status: 'Done.' });
   });
 
   test('an interruption detected at file closure discards partial audio without a cue or transcription', async () => {
@@ -224,6 +274,12 @@ describe('mobile command lifecycle', () => {
       await ask();
       expect(bodies[2]).not.toContain('Which city?');
       expect(bodies[2]).not.toContain('Pune.');
+      controller.editDraft('Summarize my revised note.');
+      controller.sendDraft();
+      await when(controller, () => controller.getSnapshot().phase === 'idle');
+      expect(bodies[3]).toContain('Summarize my revised note.');
+      expect(bodies[3]).not.toContain('Tell me a joke.');
+      expect(controller.getSnapshot().draft).toBe('Summarize my revised note.');
     } finally { await server.stop(true); }
   });
 
@@ -239,7 +295,7 @@ describe('mobile command lifecycle', () => {
     await expect(controller.saveSettings(defaultSettings)).rejects.toThrow();
     expect(native.calls.starts).toBe(0);
     expect(writes).toBe(0);
-    expect(controller.getSnapshot().error).toContain('have not been replaced');
+    expect(controller.getSnapshot().error).toContain('saved settings are intact');
     await controller.resetSettings();
     expect(writes).toBe(1);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'idle', settings: defaultSettings, error: null });
@@ -256,4 +312,24 @@ test('Stop during interruption cleanup never sends the retained audio', async ()
   await controller.stopRecording();
   expect(native.calls.stops).toBe(0);
   cleanup.resolve();
+});
+
+test('a Cancel during recording cleanup keeps the finished take and does not call it discarded', async () => {
+  const cleanup = Promise.withResolvers<void>();
+  const controller = new MobileController({
+    recorder: { ...recorder().port, discard: () => cleanup.promise }, fetch,
+    loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'on-device' }),
+    saveSettings: async value => value,
+    transcribeOnDevice: async () => 'Kept line.',
+  });
+  await controller.initialize();
+  controller.editDraft('Edited.');
+  await controller.startRecording('dictation');
+  const stopped = controller.stopRecording();
+  await when(controller, () => controller.getSnapshot().draft === 'Edited.\nKept line.');
+  controller.cancel();
+  cleanup.resolve();
+  await stopped;
+  await when(controller, () => controller.getSnapshot().phase === 'idle');
+  expect(controller.getSnapshot()).toMatchObject({ draft: 'Edited.\nKept line.', status: 'Done.', error: null });
 });

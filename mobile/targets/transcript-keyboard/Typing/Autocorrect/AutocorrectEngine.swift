@@ -99,6 +99,17 @@ final class LearnedWordsStore {
         }
     }
 
+    /// Drops `words` (lowercased) from the list; whether any was in it.
+    @discardableResult
+    func forget(_ words: Set<String>) -> Bool {
+        dropIfErased()
+        guard !wordSet.isDisjoint(with: words) else { return false }
+        storage.removeAll { words.contains($0) }
+        wordSet.subtract(words)
+        save()
+        return true
+    }
+
     func learn(_ raw: String) {
         dropIfErased()
         let key = raw.lowercased()
@@ -224,6 +235,16 @@ final class AutocorrectEngine {
     /// Spatial autocorrect is on): English chooses between words the same letters spell with
     /// and without an apostrophe by the words around them (`contextChoice`). Nil without one.
     var contextModel: TypingDecoderModel?
+    /// Whether autocorrect reads where you tap, and so Adaptive touch's personal centres: on, with
+    /// a typing model for this language or its bilingual partner's. Typing Intelligence says
+    /// "In use" only then.
+    var readsTapPositions: Bool {
+        func reads(_ engine: AutocorrectEngine?) -> Bool {
+            guard let engine, let decoder = engine.decoder else { return false }
+            return decoder.model.language == engine.language.rawValue
+        }
+        return isEnabled && (reads(self) || reads(partner))
+    }
     /// The letter keys for `decoder`, from the current layout.
     var decoderKeys: TypingDecoder.Keys? {
         didSet {
@@ -488,23 +509,33 @@ final class AutocorrectEngine {
     /// Hands over what the journal learned. With Learn each language separately on, the
     /// partner gets `partnerLearning` (its own language's) instead of these.
     func applyLearning(_ learning: TypingLearning, partner partnerLearning: TypingLearning? = nil) {
+        // A word you just stopped keeping is corrected again in this session too; one forgotten
+        // earlier stays left alone if you kept it again here (in a field the journal skips).
+        suppressedInSession.subtract(learning.forgotten.subtracting(self.learning.forgotten))
         if self.learning != learning {
             self.learning = learning
             userWordsRevision += 1
         }
+        if learnedWords.forget(learning.forgotten) { userWordsRevision += 1 }
         if learnsPerLanguage, let partnerLearning {
-            if let partner, partner.learning != partnerLearning {
-                partner.learning = partnerLearning
-                partner.userWordsRevision += 1
+            if let partner {
+                partner.suppressedInSession.subtract(partnerLearning.forgotten.subtracting(partner.learning.forgotten))
+                if partner.learning != partnerLearning {
+                    partner.learning = partnerLearning
+                    partner.userWordsRevision += 1
+                }
+                if partner.learnedWords.forget(partnerLearning.forgotten) { partner.userWordsRevision += 1 }
             }
             return
         }
         partner?.applyLearning(learning)
     }
 
-    func suppressAndKeep(_ word: String) {
+    /// Leaves `word` alone for this session; `learns` (a field Learn how I type may learn
+    /// from, never a username, password or code) also counts it toward your kept words.
+    func suppressAndKeep(_ word: String, learns: Bool) {
         suppressedInSession.insert(word.lowercased())
-        learnedWords.recordExplicitKeep(word)
+        if learns { learnedWords.recordExplicitKeep(word) }
         userWordsRevision += 1
         // The partner never learns this keep itself; it only drops its copy of your words.
         partner?.suppressedInSession.insert(word.lowercased())
@@ -884,7 +915,36 @@ final class AutocorrectEngine {
     /// can, the fix in the language of the words before it, else the cheaper slip on these
     /// keys, else the keyboard's own language's. Held-out English benchmark, French beside it:
     /// 7.56% WER before, 5.79% now, against 5.75% alone.
+    /// Personal centres (Adaptive touch) may change which fix wins, never whether a word gets
+    /// one: the same rules on the stock centres must fix it too.
     private func cautiousReplacement(for token: String) -> String? {
+        let fix = cautiousReplacementOnKeys(for: token)
+        guard fix != nil, let stock = onStockKeys({ cautiousReplacementOnKeys(for: token) }) else { return fix }
+        if stock == nil { lastFixLanguage = nil }
+        return stock == nil ? nil : fix
+    }
+
+    /// `body` read with the stock centres in place of Adaptive touch's personal ones, or nil
+    /// while none are in use: what the keyboard would do without them. Keeps the personal
+    /// readings' cache and the last fix's and revision's languages.
+    func onStockKeys<T>(_ body: () -> T) -> T? {
+        guard let personal = decoderKeys, let baseline = decoderBaselineKeys else { return nil }
+        let fixLanguage = lastFixLanguage, revisionLanguage = lastRevisionLanguage
+        let cache = decoderCache, partnerCache = partner?.decoderCache
+        decoderBaselineKeys = nil
+        decoderKeys = baseline
+        let result = body()
+        decoderKeys = personal
+        decoderBaselineKeys = baseline
+        decoderCache = cache
+        partner?.decoderCache = partnerCache
+        lastFixLanguage = fixLanguage
+        lastRevisionLanguage = revisionLanguage
+        return result
+    }
+
+    /// `cautiousReplacement` read with the centres in `decoderKeys`.
+    private func cautiousReplacementOnKeys(for token: String) -> String? {
         if let shortcut = shortcut(for: token) {
             lastFixLanguage = nil
             return shortcut
@@ -1420,9 +1480,11 @@ final class AutocorrectEngine {
     }
 
     /// Your own words for Swipe typing: Contacts names and other `UILexicon` terms, one-word
-    /// text replacements, and words you kept twice that may be offered.
+    /// text replacements, and words you kept twice (in one session, or across sessions with
+    /// Learn how I type) that may be offered.
     var ownWords: [String] {
-        lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") } + learnedWords.words.filter { mayOffer($0) }
+        lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") }
+            + (learnedWords.words + learning.rejected.sorted()).filter { mayOffer($0) }
     }
 
     /// The English contractions the keyboard corrects to or offers ("I'm", "don't", "we'll"), which

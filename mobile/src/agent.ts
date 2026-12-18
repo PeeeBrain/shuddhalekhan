@@ -114,8 +114,8 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
         return approved ? { approved } : { approved, message: 'User denied tool execution.' };
       },
     });
-    const text = result.outputLimitReached ? `${result.text.trim()}\n\n_Cut off at the model's output limit._` : result.text.trim();
-    if (!text) throw new AgentError("The agent didn't provide an answer.");
+    const text = result.outputLimitReached ? `${result.text.trim()}\n\n_The answer reached its length limit._` : result.text.trim();
+    if (!text) throw new AgentError('The agent didn’t provide an answer.');
     status('Agent finished.');
     // Model-facing tool ids are positional; the user knows a tool by its MCP name.
     const steps = result.steps.map(step => ({ ...step, tools: step.tools.map(name => approvals.get(name)?.toolName ?? name) }));

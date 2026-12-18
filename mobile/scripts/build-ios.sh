@@ -99,6 +99,16 @@ swiftc -swift-version 6 \
   "$mobile_dir/native-checks/DictationUndoCheck.swift" \
   -o "$build_dir/check-dictation-undo"
 "$build_dir/check-dictation-undo"
+keyboard_typing="$mobile_dir/targets/transcript-keyboard/Typing"
+swiftc -swift-version 6 \
+  "$keyboard_typing/TypingJournalLearning.swift" \
+  "$keyboard_typing/Vocabulary/DictationCorrections.swift" \
+  "$keyboard_typing/Vocabulary/DictationEditInference.swift" \
+  "$keyboard_typing/KeyboardLanguage.swift" \
+  "$keyboard_typing/LanguageLearning.swift" \
+  "$mobile_dir/native-checks/TypingLearningCheck.swift" \
+  -o "$build_dir/check-typing-learning"
+"$build_dir/check-typing-learning"
 swiftc -swift-version 6 \
   "$mobile_dir/modules/shuddhalekhan-speech/ios/RecordingCue.swift" \
   "$mobile_dir/native-checks/RecordingCueCheck.swift" \

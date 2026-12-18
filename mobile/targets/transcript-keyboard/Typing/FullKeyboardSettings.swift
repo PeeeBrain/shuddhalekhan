@@ -136,7 +136,8 @@ struct FullKeyboardSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.autoCapitalization) }
     }
 
-    /// Cautious autocorrect on space. On by default.
+    /// Cautious autocorrect on space. On by default. Set from the app's Settings › Keyboard ›
+    /// Autocorrect whenever a keyboard session sends it (`KeyboardSession.State.autocorrect`).
     var autocorrect: Bool {
         get { defaults?.object(forKey: Key.autocorrect) as? Bool ?? true }
         nonmutating set { defaults?.set(newValue, forKey: Key.autocorrect) }

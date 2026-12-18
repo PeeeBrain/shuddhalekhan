@@ -31,6 +31,8 @@ final class KeyboardSessionHost {
   private let speech: ParakeetEngine
   private var configuration: ParakeetConfiguration?
   var onChange: @MainActor (KeyboardSession.State) -> Void = { _ in }
+  /// The keyboard sent a tap learning report (`TapLearningReports`).
+  var onTapLearning: @MainActor () -> Void = {}
   private static let tapFrames: AVAudioFrameCount = 4_096
   private let audio = AVAudioEngine()
   private let cues: RecordingCuePlayer
@@ -43,8 +45,12 @@ final class KeyboardSessionHost {
   private var startingCancelled = false
   var ownsAudio: Bool { lease != nil }
 
-  func refreshStyle() {
-    if state.sessionEndsAt != 0 && state.style != DictationSettings.preferences.style { publish(state) }
+  func refreshPreferences() {
+    let preferences = DictationSettings.preferences
+    if state.sessionEndsAt != 0 && (state.style != preferences.style || state.autocorrect != preferences.autocorrect ?? true
+      || state.adaptiveTouch != preferences.adaptiveTouch ?? false || state.adaptiveTouchResetAt != preferences.adaptiveTouchResetAt) {
+      publish(state)
+    }
   }
   private var preparingUtterance: Task<Void, Never>?
   private var failureCue: Task<Void, Never>?
@@ -64,6 +70,12 @@ final class KeyboardSessionHost {
     self.speech = speech
     self.cues = cues
     server.onCommand = { [weak self] command in self?.handleCommand(command) }
+    server.onTapLearning = { [weak self] report in
+      // A keyboard that hasn't applied the latest Reset Tap Learning yet: never store what it forgets next.
+      guard report.resetAt >= DictationSettings.preferences.adaptiveTouchResetAt ?? 0 else { return }
+      TapLearningReports.save(report)
+      self?.onTapLearning()
+    }
     server.onFailure = { [weak self] in self?.end(reason: "The keyboard connection stopped. Start a new session.") }
   }
 
@@ -410,7 +422,11 @@ final class KeyboardSessionHost {
 
   private func publish(_ update: KeyboardSession.State) {
     var next = update
-    next.style = DictationSettings.preferences.style
+    let preferences = DictationSettings.preferences
+    next.style = preferences.style
+    next.autocorrect = preferences.autocorrect ?? true
+    next.adaptiveTouch = preferences.adaptiveTouch ?? false
+    next.adaptiveTouchResetAt = preferences.adaptiveTouchResetAt
     next.language = configuration?.language
     state = next
     log.notice("KeyboardBridge phase \(next.phase.rawValue, privacy: .public)")
@@ -437,5 +453,45 @@ final class KeyboardSessionHost {
 
   private nonisolated static func tap(into sink: KeyboardUtteranceSink) -> AVAudioNodeTapBlock {
     { buffer, time in sink.append(buffer, time: time) }
+  }
+}
+
+/// The keyboard's last tap learning report (`KeyboardSession.TapLearning`), for Settings › Keyboard ›
+/// Typing Intelligence: per-key averages and counts only, in a file left out of backups like the
+/// keyboard's own. Reset Tap Learning drops it.
+enum TapLearningReports {
+  struct Stored: Codable {
+    let report: KeyboardSession.TapLearning
+    /// Seconds since 1970.
+    let receivedAt: Double
+  }
+
+  private static var url: URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("TapLearning", isDirectory: true).appendingPathComponent("report.json")
+  }
+
+  static var json: String? {
+    guard let url, let data = try? Data(contentsOf: url), data.count <= KeyboardSession.maxRequestBytes * 2,
+          let stored = try? JSONDecoder().decode(Stored.self, from: data), stored.report.isValid else { return nil }
+    return String(data: data, encoding: .utf8)
+  }
+
+  static func save(_ report: KeyboardSession.TapLearning, now: Date = Date()) {
+    guard let url, let data = try? JSONEncoder().encode(Stored(report: report, receivedAt: now.timeIntervalSince1970)) else { return }
+    var folder = url.deletingLastPathComponent()
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var excluded = URLResourceValues()
+    excluded.isExcludedFromBackup = true
+    // Kept only where backups leave it out, as Typing Intelligence promises.
+    guard (try? folder.setResourceValues(excluded)) != nil,
+          (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return clear() }
+    // An atomic write puts a new file in place each time: exclude that one too.
+    var file = url
+    if (try? file.setResourceValues(excluded)) == nil { clear() }
+  }
+
+  static func clear() {
+    if let url { try? FileManager.default.removeItem(at: url) }
   }
 }

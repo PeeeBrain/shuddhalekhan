@@ -9,6 +9,7 @@ type NativeSpeech = {
   getDictationPreferences?(): Promise<unknown>;
   updateDictationPreferences?(patch: string): Promise<unknown>;
   getDictationReadiness?(): Promise<unknown>;
+  getTapLearning?(): Promise<string | null>;
   requestDictationMicrophone?(): Promise<boolean>;
   setDictationModelLanguage?(language: string): Promise<void>;
   formatDictation?(text: string, snapshot: string, language: string): Promise<string>;
@@ -31,13 +32,13 @@ type NativeSpeech = {
   startKeyboardSession(minutes: number, language: string, agentReady: boolean): Promise<KeyboardSessionEvent>;
   resolveKeyboardAgentRequest(id: string, error: string | null): Promise<void>;
   stopKeyboardSession(): Promise<void>;
-  addListener(event: 'onForegroundRecordingInterrupted' | 'onControlDictation', listener: () => void): { remove(): void };
+  addListener(event: 'onForegroundRecordingInterrupted' | 'onControlDictation' | 'onTapLearning', listener: () => void): { remove(): void };
   addListener(event: 'onModelProgress', listener: (progress: Progress) => void): { remove(): void };
   addListener(event: 'onKeyboardSession', listener: (session: KeyboardSessionEvent) => void): { remove(): void };
 };
 export const speech = requireOptionalNativeModule<NativeSpeech>('ShuddhalekhanSpeech');
 
 export function checkedLocalLanguage(language: string): string {
-  if (!isParakeetLanguage(language)) throw new Error('Parakeet does not support this language. Choose a supported language or use an endpoint.');
+  if (!isParakeetLanguage(language)) throw new Error('Parakeet doesn’t support this language. Choose another language or switch to Speech Provider.');
   return languageBase(language);
 }

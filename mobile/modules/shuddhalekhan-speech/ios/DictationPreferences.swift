@@ -6,10 +6,19 @@ struct DictationPreferences: Codable, Sendable {
   var vocabulary: [String] = []
   var sessionMinutes = 10
   var cleanupEnabled = false
+  /// The keyboard's autocorrect, sent with the keyboard session (`KeyboardSession.State.autocorrect`).
+  /// Optional so preferences saved before it existed still decode; nil is on.
+  var autocorrect: Bool?
+  /// The keyboard's Adaptive touch (`KeyboardSession.State.adaptiveTouch`); nil is off.
+  var adaptiveTouch: Bool?
+  /// When Reset Tap Learning last ran, in seconds since 1970; the keyboard forgets what it learned
+  /// before then (`KeyboardSession.State.adaptiveTouchResetAt`). Nil until the first reset.
+  var adaptiveTouchResetAt: Double?
 
   func validated() throws -> Self {
     guard [5, 10, 15, 30].contains(sessionMinutes),
-          let vocabulary = DictationVocabulary.validated(vocabulary) else {
+          let vocabulary = DictationVocabulary.validated(vocabulary),
+          adaptiveTouchResetAt.map({ $0.isFinite && $0 > 0 }) ?? true else {
       throw DictationPreferenceError.invalid
     }
     var value = self

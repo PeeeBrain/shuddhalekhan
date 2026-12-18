@@ -52,7 +52,7 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
   } else if (provider === 'sarvam') {
     if (audio.size > recordingLimits[provider].maxBytes) throw new Error('Keep Sarvam recordings under 30 seconds.');
     const code = language ? sarvamLanguageCode(languageBase(language)) : undefined;
-    if (language && !code) throw new Error('Choose a language supported by Sarvam, or Auto-detect.');
+    if (language && !code) throw new Error('Choose a language supported by Sarvam, or Auto-Detect.');
     const form = new FormData();
     form.append('file', audio, 'recording.wav');
     form.append('model', settings.transcriptionModel);

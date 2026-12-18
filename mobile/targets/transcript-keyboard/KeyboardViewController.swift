@@ -10,7 +10,7 @@ import UIKit
 final class KeyboardViewController: UIInputViewController {
   private static let ackTimeout: TimeInterval = 3
   private static let connecting = "Connecting to Shuddhalekhan…"
-  private static let noSession = "Open Shuddhalekhan and tap Start keyboard session."
+  private static let noSession = "In Shuddhalekhan, go to Settings › Keyboard and tap Start Keyboard Session."
   private static let noticeDuration: TimeInterval = 8
   /// iOS shows an empty panel until a keyboard's first frame, and goes back to the previous keyboard when one is slow
   /// to draw (Hex's TestFlight build 56), so the text checker and lexicon wait this long after it appears.
@@ -121,7 +121,9 @@ final class KeyboardViewController: UIInputViewController {
     pendingId = nil
     keyboard?.engine.commitHangulComposition()
     keyboard?.hideUndo()
-    disconnect()
+    // iOS may end the extension once it hides: keep what Learn Where I Tap learned, and tell Settings.
+    AdaptiveTouch.current?.save()
+    disconnect(reportingTapLearning: true)
     if model.notice != Self.downloadNotice { clearNotice() }
     render()
   }
@@ -169,12 +171,26 @@ final class KeyboardViewController: UIInputViewController {
 
   // MARK: Session
 
-  private func disconnect() {
+  private func disconnect(reportingTapLearning: Bool = false) {
     let previous = channel
+    let previousBridge = bridge
     channel = nil
     bridge = nil
     session = nil
+    // Closes once the report is sent; this keyboard stops listening to it now.
+    if reportingTapLearning, receivedState, let previous, let previousBridge {
+      return previous.send(tapLearningRequest(previousBridge), closeAfter: true)
+    }
     previous?.close()
+  }
+
+  /// Settings › Keyboard › Typing Intelligence: what Learn Where I Tap learned (`AdaptiveTouch.report`).
+  private func tapLearningRequest(_ bridge: KeyboardSession.Bridge) -> KeyboardSession.Request {
+    var report = AdaptiveTouch.report(AdaptiveTouch.current)
+    report.autocorrect = FullKeyboardSettings().autocorrect
+    // A profile is in use only where autocorrect reads it.
+    if keyboard?.engine.autocorrect.readsTapPositions != true { report.active = false }
+    return KeyboardSession.Request(token: bridge.token, command: nil, tapLearning: report)
   }
 
   /// Finds the app's keyboard session and connects. Quiet when there is none: the strip stays the words', and a
@@ -197,7 +213,7 @@ final class KeyboardViewController: UIInputViewController {
     link.onOpen = { [weak self, weak link] in
       guard let self, let link, self.channel === link else { return }
       self.log.notice("SpeechPerf keyboard stage=connected")
-      link.send(KeyboardSession.Request(token: bridge.token, command: nil))
+      link.send(self.tapLearningRequest(bridge))
     }
     link.onMessage = { [weak self, weak link] data in
       guard let self, let link, self.channel === link else { return }
@@ -245,6 +261,27 @@ final class KeyboardViewController: UIInputViewController {
       UserDefaults.standard.set(language, forKey: Self.languageKey)
       UserDefaults.standard.set(session.style?.rawValue, forKey: Self.styleKey)
     }
+    // Kept after the session ends, like the language and style above. Whether tap learning is in
+    // use follows it, so the report goes again.
+    var autocorrectChanged = false
+    if let autocorrect = state.autocorrect, autocorrect != previous?.autocorrect,
+       FullKeyboardSettings().autocorrect != autocorrect {
+      FullKeyboardSettings().autocorrect = autocorrect
+      keyboard?.syncSettings()
+      autocorrectChanged = true
+    }
+    var tapLearningChanged = false
+    if let enabled = state.adaptiveTouch, enabled != AdaptiveTouchSettings().isEnabled {
+      AdaptiveTouchSettings().isEnabled = enabled
+      tapLearningChanged = true
+    }
+    if let resetAt = state.adaptiveTouchResetAt, AdaptiveTouch.reset(at: resetAt) { tapLearningChanged = true }
+    if tapLearningChanged {
+      keyboard?.syncSettings()
+      // The field's session began before this setting arrived; count it.
+      AdaptiveTouch.current?.beginSession()
+    }
+    if tapLearningChanged || autocorrectChanged, let channel, let bridge { channel.send(tapLearningRequest(bridge)) }
     // Levels arrive up to 15 times a second while recording. They only repaint the dots, never the keyboard.
     if let previous, let session, session.phase == .recording, previous.phase == .recording,
        previous.requestId == session.requestId, previous.sessionEndsAt == session.sessionEndsAt,
@@ -265,7 +302,7 @@ final class KeyboardViewController: UIInputViewController {
       insertedIds.insert(pendingId)
       self.pendingId = nil
       guard pendingDocument == keyboard?.engine.target.documentIdentifier else {
-        return show("The text field changed. Dictate again to insert here.")
+        return show("Field changed. Dictate again to insert here.")
       }
       insertDictation(text)
       log.notice("SpeechPerf keyboard stage=inserted id=\(pendingId, privacy: .public)")
@@ -274,7 +311,7 @@ final class KeyboardViewController: UIInputViewController {
     switch state.phase {
     case .done where state.mode == .agent:
       self.pendingId = nil
-      show("Sent to the agent. Follow it in the Live Activity.")
+      show("Sent to Agent. Check the Live Activity.")
     case .failed:
       self.pendingId = nil
       show(state.error ?? (pendingMode == .agent ? "Couldn't reach the agent. Try again." : "Dictation failed. Try again."))
@@ -297,8 +334,8 @@ final class KeyboardViewController: UIInputViewController {
     guard let session, session.isLive(now: KeyboardSession.nowMs()) else {
       if channel != nil && !receivedState { return show(Self.connecting) }
       // An expired session finishing its last utterance still holds the microphone.
-      if self.session?.isBusy == true { return show("Shuddhalekhan is finishing the last dictation. Try again in a moment.") }
-      guard hasFullAccess else { return show(Self.noSession) }
+      if self.session?.isBusy == true { return show("Finishing the last take. Try again shortly.") }
+      guard hasFullAccess else { return show("Turn on Allow Full Access in \(FullAccessHintView.path).") }
       if mode == .dictate, startLocally() { return }
       if model.notice != Self.downloadNotice { show(Self.noSession) }
       return
@@ -374,7 +411,7 @@ final class KeyboardViewController: UIInputViewController {
     local.onText = { [weak self] text in
       guard let self else { return }
       guard self.pendingDocument == self.keyboard?.engine.target.documentIdentifier else {
-        return self.show("The text field changed. Dictate again to insert here.")
+        return self.show("Field changed. Dictate again to insert here.")
       }
       self.insertDictation(text)
     }
