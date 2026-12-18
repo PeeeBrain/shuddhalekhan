@@ -19,10 +19,18 @@ const sentence = (text: string) => /[.!?]$/.test(text.trim()) ? text.trim() : `$
 // Handy labels these weights MIT; Moonshine lists them under its Community License at https://huggingface.co/moonshine-ai/moonshine-models.
 const COMMUNITY_LICENSED_MOONSHINE = /^moonshine-(?:(?:base|tiny)-(?:ar|ja|ko|uk|vi|zh)|base-es)$/;
 
+const OPEN_LICENCES = new Set(['apache-2.0', 'mit', 'cc-by-4.0', 'cc-by-sa-4.0']);
+/** Handy labels these `other`; each was read and allows commercial use with attribution. */
+const REVIEWED_OTHER_LICENCES = new Set([
+  'nemotron-3.5-asr-streaming-0.6b', 'nemotron-speech-streaming-en-0.6b', // NVIDIA Open Model License
+  'Fun-ASR-Nano-2512', 'Fun-ASR-MLT-Nano-2512', 'SenseVoiceSmall', // FunASR Model License
+]);
+
 const models = data.models.flatMap((model) => {
   const results = data.results[model.id];
   if (model.role !== 'asr' || BUILT_IN.has(model.id) || DIARIZING.has(model.id)
-    || /(?:^|[^a-z0-9])nc(?:$|[^a-z0-9])/i.test(model.license) || COMMUNITY_LICENSED_MOONSHINE.test(model.id)
+    || !(OPEN_LICENCES.has(model.license) || model.license === 'other' && REVIEWED_OTHER_LICENCES.has(model.id))
+    || COMMUNITY_LICENSED_MOONSHINE.test(model.id)
     // Models the bundled transcribe.cpp cannot load, and models never benchmarked (no speed to show).
     || compareEngineVersions(model.minEngine ?? data.transcribeCpp, engine) > 0
     || !results?.performance.cpu) return [];
@@ -44,6 +52,8 @@ const models = data.models.flatMap((model) => {
     sha256: file.sha256,
     bytes: file.size,
     curated: model.curated === true,
+    /** Longest recording the model can take whole; null when the runtime windows longer audio itself. */
+    maxSeconds: model.longFormStrategy === 'hard-cap' && model.maxAudioSeconds ? Math.floor(model.maxAudioSeconds) : null,
     /** [letter grade, word error percent] on Handy's benchmark, per language that was measured. */
     accuracy: Object.fromEntries(languages.flatMap((language) => {
       const cell = results.accuracy[languageIdentity(language)];

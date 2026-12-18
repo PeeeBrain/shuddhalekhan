@@ -141,6 +141,10 @@ export function Onboarding({
                     {model.state.kind === 'error' ? actionLabel(model.state.action) : 'Download model'}
                   </Button>
                 ) : null}
+                {model.state.kind === 'downloading' ? (
+                  <Button className="mt-4" variant="secondary" onClick={() => void settingsIpc.cancelManagedLocalModelInstall({ model: modelId, backend: 'cpu' })
+                    .then(accept, () => void refresh())}>Cancel download</Button>
+                ) : null}
               </>
             ) : loadError ? (
               <>

@@ -106,7 +106,9 @@ export function normalizeTranscriptionTransition(config: AppConfig, patch: Trans
     if (next.transcription.activeProvider === 'sarvam' && !sarvamLanguageCode(next.language)) next.language = 'auto';
     else if (codes && next.transcription.activeProvider === 'managed-local' && !codes.includes(next.language)
       && !(next.language === 'auto' && features.automaticLanguageDetection)) {
-      next.language = features.automaticLanguageDetection ? 'auto' : codes.includes('en') ? 'en' : codes[0];
+      // Keep a regional choice (Sarvam's hi-IN) as its language when the model lists it.
+      const base = next.language.split('-')[0];
+      next.language = codes.includes(base) ? base : features.automaticLanguageDetection ? 'auto' : codes.includes('en') ? 'en' : codes[0];
     } else if (!features.automaticLanguageDetection && next.language === 'auto') next.language = 'en';
   }
   return next;

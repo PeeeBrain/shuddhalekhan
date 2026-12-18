@@ -30,21 +30,23 @@ void app.whenReady().then(async () => {
     for (const model of models) {
       for (const backend of ['cpu', 'cuda'] as const) {
         const paths: string[] = [];
-        for (const manifest of [...(backend === 'cpu' ? [model.cpu] : model.cuda), LOCAL_FORMATTING_MODEL]) {
+        // Catalogue models run without the English formatter, as in the app.
+        const formatting = model.formatting ? [LOCAL_FORMATTING_MODEL] : [];
+        for (const manifest of [...(backend === 'cpu' ? [model.cpu] : model.cuda), ...formatting]) {
           const manager = createManagedLocalModelManager({ root, manifest });
           if ((await manager.getState()).kind !== 'ready') await manager.install();
           const state = await manager.getState();
           if (state.kind !== 'ready') throw new Error(`${manifest.id} did not become ready.`);
           paths.push(state.path);
         }
-        const formattingPath = paths.pop();
+        const formattingPath = model.formatting ? paths.pop() : undefined;
         const [modelPath, ...libraryPaths] = paths;
         const runtime: LocalRuntime = { model: model.key, engine: model.engine, backend, modelPath, formattingPath,
           ...(backend === 'cuda' ? { libraryPaths } : {}) };
         const worker = createManagedLocalTranscriber({ getModelPath: async () => modelPath, runtime,
-          getNumThreads: () => 10, startProcess: () => startLocalRuntimeProcess(runtime) });
+          numThreads: 10, startProcess: () => startLocalRuntimeProcess(runtime) });
         workers.push(worker);
-        const request = { audio, recognition: { language: 'en', task: 'transcribe' as const, dictionary: [], removeFillerWords: false } };
+        const request = { audio, recognition: { language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: [], removeFillerWords: false } };
         await worker.warmup();
         const text = await worker.transcribe(request);
         if (!text.trim()) throw new Error(`${model.key}/${backend} returned an empty transcript.`);

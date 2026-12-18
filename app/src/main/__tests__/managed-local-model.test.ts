@@ -91,7 +91,7 @@ describe('managed local model lifecycle', () => {
     await firstChunk;
     await manager.cancel();
 
-    expect(install).rejects.toBeInstanceOf(InstallCancelled);
+    await expect(install).rejects.toBeInstanceOf(InstallCancelled);
     expect(states).toContain('downloading');
     expect(states.at(-1)).toBe('missing');
     expect(await manager.getInstallState()).toEqual({ kind: 'missing', modelId: 'catalogue-model' });

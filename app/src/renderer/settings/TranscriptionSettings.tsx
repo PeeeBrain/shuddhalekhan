@@ -308,9 +308,14 @@ export function TranscriptionSettings({
   const { language: languageSupport } = features;
   const languageOptions = languageSupport.kind === 'fixed'
     ? []
-    : (provider === 'sarvam' ? SARVAM_LANGUAGES : WHISPER_LANGUAGES).filter((option) => option.value === 'auto'
-      ? features.automaticLanguageDetection
-      : languageSupport.codes?.includes(option.value) ?? true);
+    : provider === 'managed-local' && languageSupport.codes
+      // Every language the local model lists, English first, not only the ones cloud Whisper names.
+      ? [...features.automaticLanguageDetection ? [{ value: 'auto', label: 'Auto-detect' }] : [],
+        ...[...languageSupport.codes].sort((a, b) => Number(b === 'en') - Number(a === 'en') || languageLabel(a).localeCompare(languageLabel(b)))
+          .map((code) => ({ value: code, label: languageLabel(code) }))]
+      : (provider === 'sarvam' ? SARVAM_LANGUAGES : WHISPER_LANGUAGES).filter((option) => option.value === 'auto'
+        ? features.automaticLanguageDetection
+        : languageSupport.codes?.includes(option.value) ?? true);
   // Sarvam accepts plain codes like `hi` as `hi-IN`; show the mapped option instead of a blank select.
   const languageValue = provider === 'sarvam'
     ? sarvamLanguageCode(config.language) ?? config.language
@@ -535,11 +540,20 @@ export function TranscriptionSettings({
           />
         ) : null}
         {languageSupport.kind === 'fixed' ? (
-          <ReadOnlyRow
-            label="Spoken language"
-            value={languageLabel(languageSupport.value)}
-            description={`${engineLabel} transcribes ${languageLabel(languageSupport.value)} only.`}
-          />
+          // A previous multilingual Parakeet install stays in use until its update is installed.
+          localSnapshot && localSnapshot.model.languages.length > 1 ? (
+            <ReadOnlyRow
+              label="Spoken language"
+              value="Auto-detect"
+              description={`The installed model detects its supported languages automatically: ${localSnapshot.model.languages.join(', ')}.`}
+            />
+          ) : (
+            <ReadOnlyRow
+              label="Spoken language"
+              value={languageLabel(languageSupport.value)}
+              description={`${engineLabel} transcribes ${languageLabel(languageSupport.value)} only.`}
+            />
+          )
         ) : (
           <SelectRow
             label="Spoken language"
@@ -604,7 +618,9 @@ function languageLabel(code: string): string {
 
 /** Explains what main changed while saving a transition, or null when it saved what was asked. */
 function describeNormalization(requested: AppConfig, saved: AppConfig): string | null {
-  const engine = providerLabel(saved.transcription.activeProvider);
+  const engine = saved.transcription.activeProvider === 'managed-local'
+    ? localModelInfo(saved.managedLocal.model)?.name ?? providerLabel('managed-local')
+    : providerLabel(saved.transcription.activeProvider);
   const notes: string[] = [];
   if (requested.task !== saved.task) notes.push(`Task is now Transcribe because ${engine} doesn't translate.`);
   if (requested.script !== saved.script) notes.push(`Output script is now Roman because ${engine} doesn't write code-mixed text.`);
@@ -679,8 +695,12 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const busy = busyKeys.has(selection.model);
   const [error, setError] = useState('');
-  const latestSelection = useRef(selection.model);
-  useEffect(() => { latestSelection.current = selection.model; }, [selection.model]);
+  // A download outlives the render that started it; its switch reads the selection as it is when it finishes.
+  const latestSelection = useRef<typeof selection | null>(selection);
+  useEffect(() => {
+    latestSelection.current = selection;
+    return () => { latestSelection.current = null; };
+  }, [selection]);
   const deviceErrorId = useId();
   const [draftThreads, setDraftThreads] = useState<number | null>(null);
   const threadsId = useId();
@@ -734,13 +754,14 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
       if (action !== 'cancel') setKeyBusy(target.model, false);
     }
   };
-  const switchModel = (key: string) => void transition({ managedLocal: { ...selection, model: key } }, FIELD_ID_LOCAL_MODEL);
-  /** Downloads a model's CPU files, then switches to it unless the user picked another model meanwhile. */
+  const switchModel = (key: string, from = selection) => void transition({ managedLocal: { ...from, model: key } }, FIELD_ID_LOCAL_MODEL);
+  /** Downloads a model's CPU files, then switches to it unless the user picked another model or left Settings meanwhile. */
   const downloadModel = async (key: string) => {
-    const startedWith = latestSelection.current;
+    const startedWith = selection.model;
     const next = await runAction({ model: key, backend: 'cpu' }, 'install');
     const ready = next?.catalog.find((item) => item.key === key)?.cpu.state.kind === 'ready';
-    if (ready && latestSelection.current === startedWith && startedWith !== key) switchModel(key);
+    const latest = latestSelection.current;
+    if (ready && latest && latest.model === startedWith && startedWith !== key) switchModel(key, latest);
   };
   const spokenLanguage = config.language !== 'auto' && LOCAL_MODEL_INFO.some((model) => model.languages.includes(config.language))
     ? config.language : 'all';
@@ -766,8 +787,12 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
           languageLabel={languageLabel}
           onDownload={(key) => void downloadModel(key)}
           onCancel={(key) => void runAction({ model: key, backend: 'cpu' }, 'cancel')}
-          onUse={switchModel}
-          onDelete={(key) => void runAction({ model: key, backend: 'cpu' }, 'delete')}
+          onUse={(key) => switchModel(key)}
+          onDelete={(key) => {
+            const files = catalog?.find((item) => item.key === key)?.cpu;
+            // A model running on a previous release's files deletes those.
+            void runAction({ model: key, backend: 'cpu' }, files?.state.kind !== 'ready' && files?.legacy?.inUse ? 'delete-legacy' : 'delete');
+          }}
         />
       </Disclosure>
       {!snapshot ? (

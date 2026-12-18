@@ -104,6 +104,8 @@ describe('config store', () => {
     const hindi = local('Qwen3-ASR-0.6B', 'hi');
     expect(hindi.language).toBe('hi');
     expect(hindi.managedLocal).toEqual({ model: 'Qwen3-ASR-0.6B', devices: { parakeet: 'cuda' } });
+    // A regional choice from Sarvam keeps its language on a model that lists the base code.
+    expect(local('Qwen3-ASR-0.6B', 'hi-IN').language).toBe('hi');
     expect(() => local('not-a-model', 'en')).toThrow();
   });
 

@@ -68,12 +68,14 @@ export async function createLocalRecognizer(runtime: LocalRuntime, numThreads: n
   if (model.device.kind !== runtime.backend) throw new Error('The requested inference backend was not selected.');
   const session = model.createSession({ nThreads: numThreads });
   // A hint the model cannot take (Auto-detect, or a single-language model) is left out so the model decides.
-  const languages = new Set(model.capabilities.languages);
+  // Settings stores ISO base codes; some models name regional ones (Nemotron's hi-IN).
+  const nativeLanguage = (code: string) => model.capabilities.languages.find(item => item === code)
+    ?? model.capabilities.languages.find(item => item.split('-')[0] === code);
   return {
     format: format(),
     createStream(_dictionary, language) {
       let samples: Float32Array = new Float32Array();
-      return { language: language && languages.has(language) ? language : undefined,
+      return { language: language ? nativeLanguage(language) : undefined,
         get samples() { return samples; }, acceptWaveform(wave: { samples: Float32Array; sampleRate: number }) {
           if (wave.sampleRate !== 16_000) throw new Error('Local speech recognition requires 16 kHz audio.');
           samples = wave.samples;

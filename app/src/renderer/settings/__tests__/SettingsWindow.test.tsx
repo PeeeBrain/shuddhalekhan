@@ -399,14 +399,23 @@ describe('Settings navigation', () => {
     fireEvent.click(await within(row()).findByRole('button', { name: 'Cancel Whisper Small download' }));
     expect(settingsIpc.cancelManagedLocalModelInstall).toHaveBeenCalledWith({ model: 'whisper-small', backend: 'cpu' });
 
-    // Download installs the CPU file, then makes it the model the next recording uses.
+    // Download installs the CPU file, then makes it the model the next recording uses, keeping a processor
+    // choice made while it downloaded.
     current = snapshot(whisper({ kind: 'missing', modelId: 'whisper-small' }));
+    current.catalog[0] = { ...parakeet, cuda: { downloadBytes: 1, installedBytes: 0, state: { kind: 'missing', modelId: 'parakeet-cuda' } } };
     act(() => notify());
-    (settingsIpc.installManagedLocalModel as ReturnType<typeof mock>).mockImplementationOnce(async () =>
-      (current = snapshot(whisper({ kind: 'ready', modelId: 'whisper-small', path: 'w' }))));
+    let finish!: () => void;
+    (settingsIpc.installManagedLocalModel as ReturnType<typeof mock>).mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve(current = snapshot(whisper({ kind: 'ready', modelId: 'whisper-small', path: 'w' })));
+    }));
     fireEvent.click(await within(row()).findByRole('button', { name: 'Download' }));
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Processor' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'CPU' }));
+    await waitFor(() => expect(settingsIpc.setConfig).toHaveBeenCalledWith('managedLocal', expect.objectContaining({
+      devices: expect.objectContaining({ parakeet: 'cpu' }) })));
+    await act(async () => finish());
     await waitFor(() => expect(settingsIpc.patchTranscriptionConfig).toHaveBeenCalledWith({ managedLocal: {
-      model: 'whisper-small', devices: { parakeet: 'auto', granite: 'auto' },
+      model: 'whisper-small', devices: { parakeet: 'cpu', granite: 'auto' },
     } }));
     expect(settingsIpc.installManagedLocalModel).toHaveBeenCalledWith({ model: 'whisper-small', backend: 'cpu' });
   });

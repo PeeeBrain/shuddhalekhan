@@ -1,4 +1,5 @@
 import { managedLocalDevice, managedLocalSupportsDictionary } from '../shared/managed-local-selection';
+import { localModelInfo } from '../shared/local-models';
 import type { LocalEngine } from './managed-local-catalog';
 import type { ManagedLocalModelSnapshot, ManagedLocalSelection, ManagedLocalTarget } from '../types/ipc';
 import { TranscriptionFailure, type Transcriber, type TranscriptionRequest } from './transcription';
@@ -171,7 +172,7 @@ export function createManagedLocalEngine({
       if (!transcribing && !leases) void ensure({ settings, candidates: null }).catch(error => console.warn('Managed Local warmup failed:', error));
       return {
         id: 'managed-local',
-        capabilities: { maxDurationSeconds: null },
+        capabilities: { maxDurationSeconds: localModelInfo(settings.selection.model)?.maxSeconds ?? null },
         transcribe(request) {
           const recognition = structuredClone(request.recognition);
           return transcribePinned({ ...request, recognition }, { ...settings,

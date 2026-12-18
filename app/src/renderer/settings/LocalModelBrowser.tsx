@@ -139,6 +139,7 @@ function ModelRow({ model, entry, size, language, selected, busy, languageLabel,
     languages,
     grade ? `${model.languages.length > 1 ? `${languageLabel(grade.language)} ` : ''}grade ${grade.grade} (${grade.error.toFixed(1)}% errors)` : null,
     model.secondsPer30s ? `${model.secondsPer30s.cpu} s per 30 s` : null,
+    model.maxSeconds ? `recordings up to ${model.maxSeconds < 120 ? `${model.maxSeconds} s` : `${Math.floor(model.maxSeconds / 60)} min`}` : null,
     size ? formatSize(size) : null,
   ].filter(Boolean).join(' · ');
 
@@ -175,7 +176,7 @@ function ModelRow({ model, entry, size, language, selected, busy, languageLabel,
             <ConfirmButton size="icon-sm" disabled={busy} aria-label={`Delete ${model.name}`}
               confirm={{
                 title: `Delete ${model.name}?`,
-                description: `Frees ${formatSize(entry?.cpu.installedBytes ?? size ?? 0)}. Using it again means downloading it again.`,
+                description: `Frees ${formatSize((entry?.cpu.state.kind === 'ready' ? entry.cpu.installedBytes : entry?.cpu.legacy?.installedBytes) ?? size ?? 0)}. Using it again means downloading it again.`,
                 confirmLabel: 'Delete',
               }}
               onConfirm={() => onDelete(model.key)}><Trash2 aria-hidden /></ConfirmButton>

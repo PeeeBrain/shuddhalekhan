@@ -101,6 +101,10 @@ export function validateProviderReadiness(
   if (features.language.kind === 'select' && config.language === 'auto' && !features.automaticLanguageDetection) {
     errors.push('Choose an explicit spoken language for this provider.');
   }
+  if (providerId === 'managed-local' && config.transcription.activeProvider === 'managed-local' && features.language.kind === 'select'
+    && features.language.codes && config.language !== 'auto' && !features.language.codes.includes(config.language.split('-')[0])) {
+    errors.push('The selected local model does not transcribe this spoken language. Choose another in Settings.');
+  }
   const dictionaryError = getTranscriptionDictionaryError(config);
   if (dictionaryError && providerId !== 'managed-local') errors.push(dictionaryError);
 

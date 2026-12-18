@@ -20,6 +20,8 @@ type ModelManager = ReturnType<typeof createManagedLocalModelManager>;
 type Target = Pick<ModelManager, 'getState' | 'getInstallState' | 'getLegacy' | 'install' | 'cancel' | 'delete' | 'deleteLegacy'> & {
   manifest: Pick<ManagedLocalModelManifest, 'id' | 'name' | 'languages' | 'downloadBytes' | 'installedBytes'>;
   parts: ModelManager[];
+  /** Parts an install in progress still has to finish. */
+  installing(): readonly ModelManager[];
 };
 
 const GPU_UNAVAILABLE_MESSAGE = 'GPU acceleration is available on Windows and Linux x64 only.';
@@ -116,6 +118,7 @@ export function configureManagedLocal({
 function modelTarget(id: string, name: string, languages: string[], parts: ModelManager[], preserveCpuParts = true): Target {
   let pending: ModelManager[] | null = null;
   let active: Promise<void> | null = null;
+  let cancelled = false;
   const getInstallState = async (): Promise<ManagedLocalModelState> => {
     const states = await Promise.all(parts.map(part => part.getInstallState()));
     const error = states.find(state => state.kind === 'error');
@@ -144,25 +147,41 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
     },
     getLegacy: async () => null,
     deleteLegacy: async () => {},
+    installing: () => pending ?? [],
     install() {
       return active ??= (async () => {
+        cancelled = false;
         const states = await Promise.all(parts.map(part => part.getInstallState()));
         pending = parts.filter((_, index) => states[index].kind !== 'ready');
-        for (const part of pending) await part.install();
+        for (const part of pending) {
+          if (cancelled) throw new InstallCancelled();
+          await part.install();
+        }
       })().finally(() => { active = null; pending = null; });
     },
     async cancel() {
+      if (!active) return;
       // Parts that finished stay installed; a later install downloads only what is still missing.
-      await Promise.all((pending ?? []).map(part => part.cancel()));
-      await active?.catch(() => {});
+      // A part another install is also waiting for keeps downloading for that install.
+      cancelled = true;
+      const others = [...targets.values()].filter(other => other !== target);
+      await Promise.all((pending ?? []).filter(part => !others.some(other => other.installing().includes(part)))
+        .map(part => part.cancel()));
+      await active.catch(() => {});
     },
     async delete() {
-      if (active) throw new Error('Wait for the model installation to finish before deleting it.');
+      // A GPU setup downloads the CPU model file first, so it may be installing parts this delete removes.
+      if (active || [...targets.values()].some(other => other.installing().some(part => parts.includes(part)))) {
+        throw new Error('Wait for the model installation to finish before deleting it.');
+      }
       // Keep CPU model files and libraries another installed GPU setup still uses.
       for (const part of parts) {
         if (preserveCpuParts && cpuParts.has(part)) continue;
         if (!preserveCpuParts && part === parts[0]) { await part.delete(); continue; }
-        const others = [...targets.values()].filter(other => other !== target && other.parts.includes(part));
+        // A GPU setup made only of parts this delete removes goes with it: every transcribe.cpp model
+        // shares one GPU runtime, so it must not keep that runtime alive for the others.
+        const others = [...targets.values()].filter(other => other !== target && other.parts.includes(part)
+          && !(preserveCpuParts && other.parts.every(item => cpuParts.has(item) || parts.includes(item))));
         const used = await Promise.all(others.map(async other => (await other.getInstallState()).kind === 'ready'));
         if (!used.includes(true)) await part.delete();
       }
