@@ -1,0 +1,54 @@
+diff --git a/lib/temp.js b/lib/temp.js
+index 106e6496219da5171a6c9542043e8373ea56e17c..b86ceea582db3a9e1817663852c090012b903465 100644
+--- a/lib/temp.js
++++ b/lib/temp.js
+@@ -3,11 +3,11 @@ let path = require('path');
+ let cnst = require('constants');
+ 
+ let os         = require('os');
+-let rimraf     = require('rimraf');
++const { rimraf, rimrafSync } = require('rimraf');
+ let mkdirp     = require('mkdirp');
+ let osTmpdir   = require('os').tmpdir();
+ 
+-const rimrafSync = rimraf.sync;
++const removalOptions = { maxRetries: 6 };
+ 
+ //== helpers
+ //
+@@ -123,7 +123,7 @@ function cleanupFilesSync() {
+   var count = 0;
+   var toDelete;
+   while ((toDelete = filesToDelete.shift()) !== undefined) {
+-    rimrafSync(toDelete, { maxBusyTries: 6 });
++    rimrafSync(toDelete, removalOptions);
+     count++;
+   }
+   return count;
+@@ -165,7 +165,7 @@ function cleanupFiles(callback) {
+     }
+   };
+   while ((toDelete = filesToDelete.shift()) !== undefined) {
+-    rimraf(toDelete, { maxBusyTries: 6 }, rimrafCallback);
++    rimraf(toDelete, removalOptions).then(() => rimrafCallback(), rimrafCallback);
+   }
+   return promise;
+ }
+@@ -177,7 +177,7 @@ function cleanupDirsSync() {
+   var count = 0;
+   var toDelete;
+   while ((toDelete = dirsToDelete.shift()) !== undefined) {
+-    rimrafSync(toDelete, { maxBusyTries: 6 });
++    rimrafSync(toDelete, removalOptions);
+     count++;
+   }
+   return count;
+@@ -219,7 +219,7 @@ function cleanupDirs(callback) {
+     }
+   };
+   while ((toDelete = dirsToDelete.shift()) !== undefined) {
+-    rimraf(toDelete, { maxBusyTries: 6 }, rimrafCallback);
++    rimraf(toDelete, removalOptions).then(() => rimrafCallback(), rimrafCallback);
+   }
+   return promise;
+ }

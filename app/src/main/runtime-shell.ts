@@ -117,9 +117,11 @@ export class RuntimeShell {
   private browser: { driving: boolean } | null = null;
   private lastPresentedKey: string | null = null;
   private lastGeometry: WindowGeometry | null = null;
-  private statusTimer: ReturnType<typeof setTimeout> | null = null;
-  private approvalTimer: ReturnType<typeof setTimeout> | null = null;
-  private streamTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly agentTimers: Record<'status' | 'approval' | 'stream', ReturnType<typeof setTimeout> | null> = {
+    status: null,
+    approval: null,
+    stream: null,
+  };
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly windows;
 
@@ -347,8 +349,8 @@ export class RuntimeShell {
     // have blocked the loop, so any status proves the approval window closed.
     this.closePendingApproval();
     this.agentStatus = { agentRunId, message };
-    this.statusTimer = this.timers.setTimeoutFn(() => {
-      this.statusTimer = null;
+    this.agentTimers.status = this.timers.setTimeoutFn(() => {
+      this.agentTimers.status = null;
       if (!this.agentStatus) return;
       this.agentStatus = null;
       this.republish();
@@ -368,11 +370,11 @@ export class RuntimeShell {
     this.agentStream = { agentRunId, steps };
     // Every delta carries all the steps, and each publish re-sends and
     // re-parses it, so tokens coalesce: publish now, then at most once per interval.
-    if (this.streamTimer && !closesApproval) return;
+    if (this.agentTimers.stream && !closesApproval) return;
     this.republish();
-    if (this.streamTimer) return;
-    this.streamTimer = this.timers.setTimeoutFn(() => {
-      this.streamTimer = null;
+    if (this.agentTimers.stream) return;
+    this.agentTimers.stream = this.timers.setTimeoutFn(() => {
+      this.agentTimers.stream = null;
       this.republish();
     }, AGENT_STREAM_PUBLISH_INTERVAL_MS);
   }
@@ -399,9 +401,9 @@ export class RuntimeShell {
     };
     this.agentApproval = approvalFact;
     const delay = Math.max(0, expiresAtMs - Date.now());
-    this.approvalTimer = this.timers.setTimeoutFn(() => {
+    this.agentTimers.approval = this.timers.setTimeoutFn(() => {
       if (this.agentApproval !== approvalFact) return;
-      this.approvalTimer = null;
+      this.agentTimers.approval = null;
       this.agentApproval = null;
       this.republish();
     }, delay);
@@ -780,11 +782,10 @@ export class RuntimeShell {
   }
 
   private clearAgentTimer(timer: 'status' | 'approval' | 'stream'): void {
-    const key = `${timer}Timer` as const;
-    const existing = this[key];
+    const existing = this.agentTimers[timer];
     if (!existing) return;
     this.timers.clearTimeoutFn(existing);
-    this[key] = null;
+    this.agentTimers[timer] = null;
   }
 
   private send(channel: string, ...args: unknown[]): void {

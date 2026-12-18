@@ -56,11 +56,10 @@ Run repository checks:
 bun run check
 ```
 
-Desktop and web typechecking use TypeScript 7.0.2. Mobile uses Expo's recommended
-TypeScript version. Oxlint runs the
-existing workspace lint checks without depending on the legacy compiler API.
-Workspaces share React 19.3 to match Expo's native renderer. Bun uses a hoisted
-dependency layout so Expo autolinks one copy of each native module.
+Desktop and web typechecking use TypeScript 7.1.2. Mobile uses Expo's recommended
+TypeScript version. Oxlint runs the workspace lint checks.
+Desktop, web, and mobile share React 19.3.0 to match Expo's native renderer.
+Bun uses a hoisted dependency layout so Expo autolinks one copy of each native module.
 The check command runs typechecking, linting, and tests together. Tests run in
 four isolated worker processes; use `bun run test` to run just the tests.
 
