@@ -98,7 +98,7 @@ Start with no MCP servers and a simple question. To test tools, add reachable HT
 
 References: [LM Studio network setup](https://lmstudio.ai/docs/developer/core/server/serve-on-network), [tool calls](https://lmstudio.ai/docs/developer/openai-compat/tools).
 
-Expo resolves React 19.3.0 for iOS to match its native renderer. The monorepo uses Bun's hoisted linker to keep native modules deduplicated. Keep the committed root `bunfig.toml` when installing or building.
+The monorepo shares React 19.3.0 to match Expo's native renderer. Bun's hoisted linker keeps native modules deduplicated. Keep the committed root `bunfig.toml` when installing or building.
 
 ## Verification
 
