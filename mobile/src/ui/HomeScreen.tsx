@@ -53,7 +53,10 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [picked]);
   const idle = phase === 'idle';
   // While a run is in flight the hook's intent is the truth; the picker only matters at rest.
-  const intent: Intent = idle ? (settings.agentEnabled ? picked : 'dictation') : app.intent;
+  const hasAnswer = app.intent === 'agent' && !!(transcript || response || app.turns.length);
+  // A saved answer keeps the Agent segment after Agent Mode is turned off, so it can still be read, copied, or cleared.
+  const showsAgent = settings.agentEnabled || hasAnswer;
+  const intent: Intent = idle ? (showsAgent ? picked : 'dictation') : app.intent;
   const onDevice = settings.transcriptionSource === 'on-device';
   const configured = onDevice ? app.localModel.kind === 'ready' : transcriptionReady(settings);
   const canRetry = idle && settings.agentEnabled && transcript.trim() !== '';
@@ -63,10 +66,10 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
   const denied = readiness?.microphone === 'denied';
   const source = onDevice ? 'On This iPhone' : transcriptionProviders.find(p => p.value === settings.transcriptionProvider)?.label;
   const writing = intent === 'dictation';
-  const hasAnswer = app.intent === 'agent' && !!(transcript || response || app.turns.length);
   const current = (status && !restStatus.has(status) ? status : '') || busyLabel[phase] || '';
   // Idle status belongs to the mode that set it: switching Draft and Agent hides it but doesn't announce it again.
-  const line = !idle || intent === app.intent ? current : '';
+  // The button already says Cancelling…; the dock keeps only what follows it.
+  const line = !idle || intent === app.intent ? current.replace(/^Cancelling… /, '') : '';
   // iOS ignores accessibilityLiveRegion, so VoiceOver hears changes only when announced. One announcement per
   // change (an error wins), and none for what was already on screen when Home mounted.
   // "Done." stays off screen but is still spoken, so a finished run is never silent. Nothing is spoken while
@@ -79,7 +82,8 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
     mounted.current = true;
   }, [spoken]);
   // Notices (an expired approval, background work stopped) are announced once each, apart from progress.
-  const notice = micOpen ? '' : app.activityNotice;
+  // Every notice is about an Agent run, so it shows and is spoken only in Agent Mode.
+  const notice = micOpen || intent !== 'agent' ? '' : app.activityNotice;
   const noticeMounted = useRef(false);
   useEffect(() => {
     if (noticeMounted.current && notice) AccessibilityInfo.announceForAccessibilityWithOptions(notice, { queue: true });
@@ -92,7 +96,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
         <View style={home.side}>
           {editing && app.keyboardSession.active ? <Button label="Stop Session" kind="destructive" small onPress={() => { void app.stopKeyboardSession(); }} /> : null}
         </View>
-        {settings.agentEnabled && !editing ? (
+        {showsAgent && !editing ? (
           <Host matchContents colorScheme="dark">
             <Picker label="Mode" selection={intent} onSelectionChange={value => setPicked(value === 'agent' ? 'agent' : 'dictation')}
               modifiers={[pickerStyle('segmented'), frame({ width: 210 }), nativeDisabled(!idle)]}>
@@ -134,7 +138,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             </Card>
           ) : null}
 
-          {app.activityNotice && (!idle || intent === 'agent') ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
+          {intent === 'agent' && app.activityNotice ? <Text style={type.footnote} accessibilityLiveRegion="polite">{app.activityNotice}</Text> : null}
 
           {app.approval ? (
             <Card agent>
@@ -209,6 +213,8 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
           ) : null}
           {idle && (!configured || denied) ? (
             <Button label={denied ? 'Allow Microphone in Settings' : 'Set Up Transcription'} wide kind="primary" onPress={() => { if (denied) void Linking.openSettings(); else { Keyboard.dismiss(); onOpenSettings('transcription'); } }} />
+          ) : idle && !writing && !settings.agentEnabled ? (
+            <Button label="Enable Agent Mode" wide kind="agent" onPress={() => onOpenSettings('agent')} />
           ) : idle && !writing && !agentReady ? (
             <Button label="Set Up Agent Mode" wide kind="agent" onPress={() => onOpenSettings('agent')} />
           ) : <RecordControl app={app} intent={intent} configured={configured} onReviewApproval={onReviewApproval} />}

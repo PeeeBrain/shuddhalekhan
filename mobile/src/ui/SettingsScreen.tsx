@@ -384,7 +384,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
     && (provider !== 'sarvam' || draft.transcriptionModel === 'saaras:v4');
   return (
     <>
-      <Section title="Connection" footer={<Text>{preset?.placeholder && provider !== 'azure-speech' ? `Full URL, including the path. ${LAN}` : 'Switching providers clears saved credentials.'}</Text>}>
+      <Section title="Connection" footer={<Text>{preset?.placeholder && provider !== 'azure-speech' ? `Full URL, including the path. ${LAN} Switching providers clears saved credentials.` : 'Switching providers clears saved credentials.'}</Text>}>
         <Choice label="Provider" value={provider} options={transcriptionProviders}
           onChange={v => setDraft(d => selectTranscriptionProvider(d, v as MobileSettings['transcriptionProvider']))} />
         {preset?.placeholder ? (
@@ -445,7 +445,7 @@ function AgentProvider({ draft, set, setDraft, app }: { draft: MobileSettings; s
   return (
     <>
       <Section title="" footer={<Text>{provider === 'openai-compatible'
-        ? `Full chat completions URL. ${LAN}`
+        ? `Full chat completions URL. ${LAN} Switching providers clears saved credentials.`
         : 'Switching providers clears saved credentials.'}</Text>}>
         <Choice label="Provider" value={provider} options={agentProviders} onChange={v => setDraft(d => selectAgentProvider(d, v as MobileSettings['agentProvider']))} />
         {native ? (
