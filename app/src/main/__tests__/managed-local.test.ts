@@ -88,6 +88,17 @@ describe('Managed Local GPU setup', () => {
     expect((await Promise.all(whisper.cuda.map(installed))).includes(true)).toBe(false);
   });
 
+  it('keeps GPU libraries a GPU setup installed before formatting existed still uses', async () => {
+    for (const part of new Set([...whisper.cuda, ...granite.cuda])) await place(part);
+    configureManagedLocal({ root, onStateChanged: () => {} });
+    const granitePart = getManagedLocalModelManager({ model: 'granite', backend: 'cuda' });
+    expect((await granitePart.getState()).kind).toBe('ready');
+
+    await deleteManagedLocalModel({ model: 'whisper-tiny', backend: 'cpu' });
+    expect((await granitePart.getState()).kind).toBe('ready');
+    for (const part of granite.cuda) await rm(directory(part), { recursive: true, force: true });
+  });
+
   it('keeps GPU libraries another GPU setup is still installing when a model file is deleted', async () => {
     for (const part of whisper.cuda) await place(part);
     let requests = 0;

@@ -10,6 +10,7 @@ import { readFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { parseArgs } from 'util';
 import { z } from 'zod';
+import { localModelFiles } from '../../src/main/managed-local-catalog';
 import { createLocalRecognizer } from '../../src/main/managed-local-recognizer';
 import { decodeManagedLocal } from '../../src/main/managed-local-decode';
 import { getManagedLocalThreadLimits } from '../../src/main/managed-local-threads';
@@ -101,7 +102,7 @@ function compose(picked: typeof clips, quietEvery = 0) {
 }
 
 const threads = getManagedLocalThreadLimits().defaultThreads;
-const recognizer = await createLocalRecognizer({ model, backend: 'cpu', modelPath }, threads);
+const recognizer = await createLocalRecognizer({ model, engine: localModelFiles(model).engine, backend: 'cpu', modelPath }, threads);
 await decodeManagedLocal(recognizer, { samples: silence(1000), sampleRate: RATE });
 
 const wer = (reference: string, hypothesis: string) => {

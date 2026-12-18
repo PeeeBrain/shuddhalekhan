@@ -112,12 +112,12 @@ export function configureManagedLocal({
       async delete() {
         await deleteCpu();
         // A transcribe.cpp GPU setup runs this same model file, so it can no longer be deleted on its own:
-        // remove its GPU libraries here unless another installed setup still uses them.
+        // remove its GPU libraries here unless another setup still uses them (installed without formatting counts).
         const gpu = targets.get(`${model.key}:cuda`);
         if (!gpu?.parts.includes(cpu)) return;
         for (const part of gpu.parts.filter(item => !cpuParts.has(item))) {
           const others = [...targets.values()].filter(other => other !== gpu && other.parts.includes(part));
-          const used = await Promise.all(others.map(async other => other.installing().includes(part) || (await other.getInstallState()).kind === 'ready'));
+          const used = await Promise.all(others.map(async other => other.installing().includes(part) || (await other.getState()).kind === 'ready'));
           if (!used.includes(true)) await part.delete();
         }
       },

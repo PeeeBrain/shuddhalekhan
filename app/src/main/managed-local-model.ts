@@ -257,14 +257,19 @@ export function createManagedLocalModelManager({
       publish(await getInstallState());
     },
     install(): Promise<void> {
-      if (!activeInstall) {
-        const controller = abort = new AbortController();
-        activeInstall = runInstall(controller.signal).finally(() => {
-          activeInstall = null;
-          abort = null;
-        });
-      }
-      return activeInstall;
+      if (activeInstall && !abort?.signal.aborted) return activeInstall;
+      // A cancelled attempt still cleaning up belongs to whoever cancelled it: start afresh once it settles.
+      const previous = activeInstall?.catch(() => {});
+      const controller = abort = new AbortController();
+      const attempt: Promise<void> = (async () => {
+        await previous;
+        await runInstall(controller.signal);
+      })().finally(() => {
+        if (activeInstall !== attempt) return;
+        activeInstall = null;
+        abort = null;
+      });
+      return activeInstall = attempt;
     },
     /** Stops the download and removes its partial files. Extraction, once started, finishes. */
     async cancel(): Promise<void> {

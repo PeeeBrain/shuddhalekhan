@@ -756,13 +756,31 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
     }
   };
   const switchModel = (key: string, from = selection) => void transition({ managedLocal: { ...from, model: key } }, FIELD_ID_LOCAL_MODEL);
-  /** Downloads a model's CPU files, then switches to it unless the user picked another model or left Settings meanwhile. */
+  // Counts the user's own model choices, so a download never overrides one made while it ran, even a return to the first model.
+  const modelChoices = useRef(0);
+  // Downloads the user cancelled: their files may still finish for another setup, but must not take over Dictation.
+  const cancelledDownloads = useRef(new Set<string>());
+  const chooseModel = (key: string) => {
+    modelChoices.current++;
+    switchModel(key);
+  };
+  const cancelDownload = (key: string) => {
+    cancelledDownloads.current.add(key);
+    void runAction({ model: key, backend: 'cpu' }, 'cancel');
+  };
+  /** Downloads a model's CPU files, then switches to it unless the user chose or cancelled meanwhile, or left Settings. */
   const downloadModel = async (key: string) => {
+    cancelledDownloads.current.delete(key);
     const startedWith = selection.model;
+    const choices = modelChoices.current;
     const next = await runAction({ model: key, backend: 'cpu' }, 'install');
-    const ready = next?.catalog.find((item) => item.key === key)?.cpu.state.kind === 'ready';
+    const files = next?.catalog.find((item) => item.key === key);
     const latest = latestSelection.current;
-    if (ready && latest && latest.model === startedWith && startedWith !== key) switchModel(key, latest);
+    if (!files || files.cpu.state.kind !== 'ready' || !latest || cancelledDownloads.current.has(key)) return;
+    if (modelChoices.current !== choices || latest.model !== startedWith || startedWith === key) return;
+    // A saved GPU-only choice for this model would refuse to run without its GPU files; leave the working model selected.
+    if (managedLocalDevice(latest, key) === 'cuda' && files.cuda && files.cuda.state.kind !== 'ready') return;
+    switchModel(key, latest);
   };
   const spokenLanguage = config.language !== 'auto' && LOCAL_MODEL_INFO.some((model) => model.languages.includes(config.language))
     ? config.language : 'all';
@@ -787,8 +805,8 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
           busy={busyKeys}
           languageLabel={languageLabel}
           onDownload={(key) => void downloadModel(key)}
-          onCancel={(key) => void runAction({ model: key, backend: 'cpu' }, 'cancel')}
-          onUse={(key) => switchModel(key)}
+          onCancel={cancelDownload}
+          onUse={chooseModel}
           onDelete={(key) => {
             const files = catalog?.find((item) => item.key === key)?.cpu;
             // A model running on a previous release's files deletes those.

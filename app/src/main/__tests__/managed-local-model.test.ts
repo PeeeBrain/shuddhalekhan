@@ -98,6 +98,38 @@ describe('managed local model lifecycle', () => {
     await expect(access(join(root, 'catalogue-model-abc1234.partial-model.gguf'))).rejects.toThrow();
   });
 
+  it('downloads again for an install that starts while a cancelled download is still cleaning up', async () => {
+    // Another setup sharing this file asks for it right after the user cancelled their own download.
+    const root = await tempRoot();
+    const bytes = new TextEncoder().encode('shared gguf weights');
+    let requests = 0;
+    let sent!: () => void;
+    const firstChunk = new Promise<void>(resolve => { sent = resolve; });
+    const manager = createManagedLocalModelManager({ root,
+      manifest: { id: 'shared-model', version: 'abc1234', name: 'Shared model', languages: ['en'], installedBytes: bytes.byteLength,
+        downloadBytes: bytes.byteLength, requiredFiles: ['model.gguf'],
+        files: [{ name: 'model.gguf', url: 'https://models.example/model.gguf', bytes: bytes.byteLength,
+          sha256: createHash('sha256').update(bytes).digest('hex') }] },
+      fetchArtifact: async (_url, init) => ++requests > 1 ? new Response(bytes) : new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.slice(0, 5));
+          sent();
+          init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+        },
+      })),
+    });
+
+    const cancelled = manager.install();
+    await firstChunk;
+    const cancelling = manager.cancel();
+    const fresh = manager.install();
+    await cancelling;
+
+    await expect(cancelled).rejects.toBeInstanceOf(InstallCancelled);
+    await fresh;
+    expect((await manager.getInstallState()).kind).toBe('ready');
+  });
+
   it('names selected members as the archive spells them, so GNU tar finds "./"-prefixed entries', () => {
     // Upstream punctuation archives are packed with "./"; GNU tar needs exact member names.
     const listing = ['./', './test-model/', './test-model/tokens.txt', './test-model/unused.bin'];
