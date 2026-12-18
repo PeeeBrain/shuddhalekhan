@@ -20,7 +20,7 @@ export async function createLocalRecognizer(runtime: LocalRuntime, numThreads: n
     } });
     return (text: string, dictionary: readonly string[]) => formatLocalText(text, value => punctuation.addPunct(value), dictionary);
   };
-  if (runtime.model === 'parakeet') {
+  if (runtime.engine === 'sherpa') {
     // Import only after the worker's DLL search path has been set, never in Electron main.
     const require = createRequire(join(__dirname, 'local-stt.cjs'));
     if (runtime.backend === 'cuda') {
@@ -67,18 +67,22 @@ export async function createLocalRecognizer(runtime: LocalRuntime, numThreads: n
   const model = await native.TranscribeModel.load(join(runtime.modelPath, 'model.gguf'), { backend: runtime.backend, device });
   if (model.device.kind !== runtime.backend) throw new Error('The requested inference backend was not selected.');
   const session = model.createSession({ nThreads: numThreads });
+  // A hint the model cannot take (Auto-detect, or a single-language model) is left out so the model decides.
+  const languages = new Set(model.capabilities.languages);
   return {
     format: format(),
-    createStream() {
+    createStream(_dictionary, language) {
       let samples: Float32Array = new Float32Array();
-      return { get samples() { return samples; }, acceptWaveform(wave: { samples: Float32Array; sampleRate: number }) {
-        if (wave.sampleRate !== 16_000) throw new Error('Local speech recognition requires 16 kHz audio.');
-        samples = wave.samples;
-      } };
+      return { language: language && languages.has(language) ? language : undefined,
+        get samples() { return samples; }, acceptWaveform(wave: { samples: Float32Array; sampleRate: number }) {
+          if (wave.sampleRate !== 16_000) throw new Error('Local speech recognition requires 16 kHz audio.');
+          samples = wave.samples;
+        } };
     },
     async decodeAsync(stream) {
       if (!('samples' in stream) || !(stream.samples instanceof Float32Array)) throw new Error('Invalid local audio stream.');
-      const result = await session.run(stream.samples, { language: 'en', timestamps: 'none' });
+      const language = 'language' in stream && typeof stream.language === 'string' ? stream.language : undefined;
+      const result = await session.run(stream.samples, { timestamps: 'none', ...language ? { language } : {} });
       if (result.aborted || result.truncated) throw new Error('Local transcription was interrupted or truncated.');
       return { text: result.text, tokens: [], timestamps: [], durations: [], ys_log_probs: [] };
     },

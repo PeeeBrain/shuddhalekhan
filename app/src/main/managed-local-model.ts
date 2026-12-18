@@ -85,6 +85,11 @@ export function managedLocalRecognizerConfig(modelPath: string, numThreads: numb
 }
 
 type FetchArtifact = (url: string, init: RequestInit) => Promise<Response>;
+
+/** Thrown by install() when cancel() stopped it. */
+export class InstallCancelled extends Error {
+  constructor() { super('Download cancelled.'); }
+}
 type ExtractArchive = (archivePath: string, stagingPath: string, include?: string[]) => Promise<void>;
 
 export function createManagedLocalModelManager({
@@ -107,6 +112,7 @@ export function createManagedLocalModelManager({
   const stagingPath = join(root, `${manifest.id}-${manifest.version}.staging`);
   let current: ManagedLocalModelState = { kind: 'missing', modelId: manifest.id };
   let activeInstall: Promise<void> | null = null;
+  let abort: AbortController | null = null;
   let notifiedAt = 0;
 
   const publish = (state: ManagedLocalModelState): void => {
@@ -146,7 +152,7 @@ export function createManagedLocalModelManager({
     : [{ url: manifest.artifactUrl, sha256: manifest.sha256, bytes: manifest.downloadBytes, path: partialPath }];
 
   /** Resumable download of one file into its partial path, verified against its pinned hash. */
-  const download = async ({ url, sha256: expected, bytes, path }: typeof downloads[number], progress: (bytes: number) => void) => {
+  const download = async ({ url, sha256: expected, bytes, path }: typeof downloads[number], progress: (bytes: number) => void, signal: AbortSignal) => {
     let resumeAt = await fileSize(path);
     if (resumeAt > bytes) {
       await rm(path, { force: true });
@@ -156,7 +162,7 @@ export function createManagedLocalModelManager({
     if (resumeAt !== bytes) {
       const response = await fetchArtifact(url, {
         headers: resumeAt > 0 ? { Range: `bytes=${resumeAt}-` } : {},
-        signal: AbortSignal.timeout(30 * 60_000),
+        signal: AbortSignal.any([AbortSignal.timeout(30 * 60_000), signal]),
       });
       if (!response.ok || !response.body) {
         throw new Error(`Model download failed with HTTP ${response.status}.`);
@@ -196,16 +202,17 @@ export function createManagedLocalModelManager({
     }
   };
 
-  const runInstall = async (): Promise<void> => {
+  const runInstall = async (signal: AbortSignal): Promise<void> => {
     await mkdir(root, { recursive: true });
     try {
       let done = 0;
       for (const file of downloads) {
         await download(file, bytes => publish({
           kind: 'downloading', modelId: manifest.id, downloadedBytes: done + bytes, totalBytes: manifest.downloadBytes,
-        }));
+        }), signal);
         done += file.bytes;
       }
+      if (signal.aborted) throw new InstallCancelled();
 
       publish({ kind: 'installing', modelId: manifest.id });
       await rm(stagingPath, { recursive: true, force: true });
@@ -227,6 +234,11 @@ export function createManagedLocalModelManager({
       publish({ kind: 'ready', modelId: manifest.id, path: installPath });
     } catch (error) {
       await rm(stagingPath, { recursive: true, force: true });
+      if (signal.aborted) {
+        await Promise.all(downloads.map(file => rm(file.path, { force: true })));
+        publish({ kind: 'missing', modelId: manifest.id });
+        throw new InstallCancelled();
+      }
       const message = error instanceof Error ? error.message : 'Model installation failed.';
       const partial = (await Promise.all(downloads.map(file => fileSize(file.path)))).some(size => size > 0);
       publish({ kind: 'error', modelId: manifest.id, message, action: partial ? 'resume' : 'retry' });
@@ -246,11 +258,18 @@ export function createManagedLocalModelManager({
     },
     install(): Promise<void> {
       if (!activeInstall) {
-        activeInstall = runInstall().finally(() => {
+        const controller = abort = new AbortController();
+        activeInstall = runInstall(controller.signal).finally(() => {
           activeInstall = null;
+          abort = null;
         });
       }
       return activeInstall;
+    },
+    /** Stops the download and removes its partial files. Extraction, once started, finishes. */
+    async cancel(): Promise<void> {
+      abort?.abort();
+      await activeInstall?.catch(() => {});
     },
     async delete(): Promise<void> {
       if (activeInstall) throw new Error('Wait for the model installation to finish before deleting it.');

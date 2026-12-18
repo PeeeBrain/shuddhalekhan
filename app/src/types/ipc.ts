@@ -331,6 +331,7 @@ export interface RendererToMainInvokeChannels {
   'transcription:check-readiness': () => Promise<TranscriptionReadiness>;
   'managed-local:get-model': () => Promise<ManagedLocalModelSnapshot>;
   'managed-local:install-model': (target?: ManagedLocalTarget) => Promise<ManagedLocalModelSnapshot>;
+  'managed-local:cancel-install': (target: ManagedLocalTarget) => Promise<ManagedLocalModelSnapshot>;
   'managed-local:delete-model': (target?: ManagedLocalDeleteTarget) => Promise<ManagedLocalModelSnapshot>;
   'computer-use:get-status': () => Promise<ComputerUseStatus>;
   /** Resolves once the install settles (installed, failed, or absent after cancel); progress arrives as status events. */
@@ -565,11 +566,9 @@ export interface ManagedLocalModelSnapshot {
   model: ManagedLocalModelMetadata;
   state: ManagedLocalModelState;
   inference: { maxThreads: number; defaultThreads: number };
+  /** Built-ins, the selected model, and models with files or work in progress; the rest are not downloaded. */
   catalog: Array<{
     key: ManagedLocalModelId;
-    name: string;
-    description: string;
-    languages: string[];
     cpu: ManagedLocalVariant;
     /** Absent where no GPU build exists (outside Windows). */
     cuda?: ManagedLocalVariant;
@@ -584,7 +583,8 @@ export interface ManagedLocalModelSnapshot {
 
 export type { ManagedLocalSelection } from '../shared/managed-local-selection';
 export type ManagedLocalModelId = ManagedLocalSelection['model'];
-export type ManagedLocalDevice = ManagedLocalSelection['devices'][ManagedLocalModelId];
+export type { ManagedLocalDevice } from '../shared/managed-local-selection';
+import type { ManagedLocalDevice } from '../shared/managed-local-selection';
 export interface ManagedLocalTarget {
   model: ManagedLocalModelId;
   backend: Exclude<ManagedLocalDevice, 'auto'>;

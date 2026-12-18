@@ -179,7 +179,7 @@ export function createManagedLocalTranscriber({
       maxDurationSeconds: null,
     },
     transcribe({ audio, recognition, signal }) {
-      const { dictionary, removeFillerWords } = structuredClone(recognition);
+      const { dictionary, removeFillerWords, language } = structuredClone(recognition);
       const enqueuedAt = shutdowns;
       // Native decodes cannot be interrupted, so the worker gets one at a time. An aborted caller returns at
       // once; its decode drains here before the next one is sent, and work still queued behind it is skipped.
@@ -190,7 +190,8 @@ export function createManagedLocalTranscriber({
         if (!child) throw new TranscriptionFailure('model', 'Local speech recognition is unavailable.');
         const requestId = randomUUID();
         const result = awaitResult(requestId);
-        child.postMessage({ kind: 'transcribe', requestId, audio: audio.slice().buffer, dictionary, removeFillerWords });
+        child.postMessage({ kind: 'transcribe', requestId, audio: audio.slice().buffer, dictionary, removeFillerWords,
+          ...language === 'auto' ? {} : { language } });
         return (await result).trim();
       });
       queue = job.catch(() => undefined);

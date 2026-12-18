@@ -1,7 +1,8 @@
 import type { OfflineRecognizer, OfflineStream } from 'sherpa-onnx-node';
 
 export type LocalRecognizer = Pick<OfflineRecognizer, 'decodeAsync'> & {
-  createStream(dictionary?: readonly string[]): OfflineStream;
+  /** `language` is a recognition hint; engines that cannot take one ignore it. */
+  createStream(dictionary?: readonly string[], language?: string): OfflineStream;
   format?(text: string, dictionary: readonly string[]): string;
 };
 
@@ -10,9 +11,10 @@ export async function decodeManagedLocal(
   recognizer: LocalRecognizer,
   wave: Parameters<OfflineStream['acceptWaveform']>[0],
   dictionary: readonly string[] = [],
+  language?: string,
 ): Promise<string> {
   const decode = async (input: typeof wave) => {
-    const stream = dictionary.length ? recognizer.createStream(dictionary) : recognizer.createStream();
+    const stream = dictionary.length || language ? recognizer.createStream(dictionary.length ? dictionary : undefined, language) : recognizer.createStream();
     stream.acceptWaveform(input);
     return (await recognizer.decodeAsync(stream)).text;
   };

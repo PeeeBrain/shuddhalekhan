@@ -1,22 +1,23 @@
-import { managedLocalSupportsDictionary } from '../shared/managed-local-selection';
+import { managedLocalDevice, managedLocalModelSchema, managedLocalSupportsDictionary } from '../shared/managed-local-selection';
 import { execFile } from 'child_process';
 import { join } from 'path';
 import { createGpuFailureRecord, type GpuIdentity } from './managed-local-gpu-failures';
 import { z } from 'zod';
 import { TranscriptionFailure } from './transcription';
-import { createManagedLocalModelManager, type ManagedLocalModelManifest } from './managed-local-model';
+import { createManagedLocalModelManager, InstallCancelled, type ManagedLocalModelManifest } from './managed-local-model';
 import { createManagedLocalTranscriber } from './managed-local-runtime';
 import { createManagedLocalEngine, type LocalRuntime } from './managed-local-engine';
 import { startLocalRuntimeProcess } from './managed-local-process';
-import { CUDA_SUPPORTED, LOCAL_MODELS, LOCAL_FORMATTING_MODEL, legacyLocalModel } from './managed-local-catalog';
+import { CUDA_SUPPORTED, LOCAL_MODELS, LOCAL_FORMATTING_MODEL, legacyLocalModel, localModelFiles } from './managed-local-catalog';
 import type { ManagedLocalModelSnapshot, ManagedLocalModelState, ManagedLocalTarget } from '../types/ipc';
-import { managedLocalSelectionSchema, resolveManagedLocalSelection } from '../shared/managed-local-selection';
+import { resolveManagedLocalSelection } from '../shared/managed-local-selection';
 import { getConfig } from './config';
+import { localModelInfo } from '../shared/local-models';
 import { getManagedLocalThreadLimits, resolveManagedLocalThreads } from './managed-local-threads';
 
 type ModelManager = ReturnType<typeof createManagedLocalModelManager>;
 /** What Settings installs and deletes: model and formatter files, plus GPU libraries when selected. */
-type Target = Pick<ModelManager, 'getState' | 'getInstallState' | 'getLegacy' | 'install' | 'delete' | 'deleteLegacy'> & {
+type Target = Pick<ModelManager, 'getState' | 'getInstallState' | 'getLegacy' | 'install' | 'cancel' | 'delete' | 'deleteLegacy'> & {
   manifest: Pick<ManagedLocalModelManifest, 'id' | 'name' | 'languages' | 'downloadBytes' | 'installedBytes'>;
   parts: ModelManager[];
 };
@@ -39,7 +40,8 @@ export const managedLocalTranscriber = createManagedLocalEngine({
     contextual: managedLocalSupportsDictionary(selection().model) && getConfig().dictionary.length > 0 }),
   async getCandidates(settings) {
     // Upstream CUDA builds exist for Windows and Linux x64 only; elsewhere a GPU choice runs on CPU.
-    const preference = CUDA_SUPPORTED ? settings.devices[settings.model] : 'cpu';
+    const preference = CUDA_SUPPORTED ? managedLocalDevice(settings) : 'cpu';
+    const { engine } = localModelFiles(settings.model);
     const candidates: LocalRuntime[] = [];
     const formatting = getManagedLocalModelManager({ model: settings.model, backend: 'cpu' }).parts
       .find(part => part.manifest.id === LOCAL_FORMATTING_MODEL.id);
@@ -51,13 +53,13 @@ export const managedLocalTranscriber = createManagedLocalEngine({
         .map(async part => { const state = await part.getInstallState(); return state.kind === 'ready' ? state.path : null; }));
       const [modelPath, ...libraryPaths] = parts;
       if (modelPath && libraryPaths.every(path => path !== null)) {
-        candidates.push({ model: settings.model, backend: 'cuda', modelPath, libraryPaths, formattingPath });
+        candidates.push({ model: settings.model, engine, backend: 'cuda', modelPath, libraryPaths, formattingPath });
       } else if (preference === 'cuda') throw new TranscriptionFailure('model', 'Set up GPU acceleration files for the selected model in Settings, or choose CPU.');
     }
     if (preference !== 'cuda') {
       const cpu = await getManagedLocalModelManager({ model: settings.model, backend: 'cpu' }).getState();
       if (cpu.kind !== 'ready') throw new TranscriptionFailure('model', 'Install CPU files for the selected model in Settings. Auto needs them for fallback.');
-      candidates.push({ model: settings.model, backend: 'cpu', modelPath: cpu.path, formattingPath });
+      candidates.push({ model: settings.model, engine, backend: 'cpu', modelPath: cpu.path, formattingPath });
     }
     return candidates;
   },
@@ -97,17 +99,17 @@ export function configureManagedLocal({
   for (const model of LOCAL_MODELS) {
     const cpu = part(model.cpu, legacyLocalModel(model.key));
     cpuParts.add(cpu);
-    const formatting = part(LOCAL_FORMATTING_MODEL);
-    cpuParts.add(formatting);
+    const formatting = model.formatting ? [part(LOCAL_FORMATTING_MODEL)] : [];
+    formatting.forEach(item => cpuParts.add(item));
     targets.set(`${model.key}:cpu`, {
-      ...modelTarget(model.cpu.id, model.cpu.name, model.languages, [cpu, formatting], false),
+      ...modelTarget(model.cpu.id, model.cpu.name, model.cpu.languages, [cpu, ...formatting], false),
       // Existing installs remain usable until the user explicitly downloads formatting support.
       getState: cpu.getState, getLegacy: cpu.getLegacy, deleteLegacy: cpu.deleteLegacy,
     });
   }
   for (const model of LOCAL_MODELS) {
-    targets.set(`${model.key}:cuda`, modelTarget(`${model.key}-cuda`, `${model.name} GPU`, model.languages,
-      [...model.cuda, LOCAL_FORMATTING_MODEL].map(item => part(item))));
+    targets.set(`${model.key}:cuda`, modelTarget(`${model.key}-cuda`, `${model.cpu.name} GPU`, model.cpu.languages,
+      [...model.cuda, ...model.formatting ? [LOCAL_FORMATTING_MODEL] : []].map(item => part(item))));
   }
 }
 
@@ -149,6 +151,11 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
         for (const part of pending) await part.install();
       })().finally(() => { active = null; pending = null; });
     },
+    async cancel() {
+      // Parts that finished stay installed; a later install downloads only what is still missing.
+      await Promise.all((pending ?? []).map(part => part.cancel()));
+      await active?.catch(() => {});
+    },
     async delete() {
       if (active) throw new Error('Wait for the model installation to finish before deleting it.');
       // Keep CPU model files and libraries another installed GPU setup still uses.
@@ -164,11 +171,11 @@ function modelTarget(id: string, name: string, languages: string[], parts: Model
   return target;
 }
 
-const targetSchema = z.object({ model: managedLocalSelectionSchema.shape.model, backend: managedLocalSelectionSchema.shape.devices.shape.parakeet.exclude(['auto']) });
+const targetSchema = z.object({ model: managedLocalModelSchema, backend: z.enum(['cpu', 'cuda']) });
 export function managedLocalTarget(value?: unknown): ManagedLocalTarget {
   if (value !== undefined) return targetSchema.parse(value);
   const settings = selection();
-  return { model: settings.model, backend: settings.devices[settings.model] === 'cuda' ? 'cuda' : 'cpu' };
+  return { model: settings.model, backend: managedLocalDevice(settings) === 'cuda' ? 'cuda' : 'cpu' };
 }
 
 /** Startup calls configureManagedLocal before any lookup. */
@@ -180,20 +187,24 @@ export function getManagedLocalModelManager(target = managedLocalTarget()): Targ
 
 export async function managedLocalSnapshot(): Promise<ManagedLocalModelSnapshot> {
   const selected = getManagedLocalModelManager();
-  const catalog = await Promise.all(LOCAL_MODELS.map(async model => {
-    const variant = async (backend: ManagedLocalTarget['backend']) => {
-      const manager = getManagedLocalModelManager({ model: model.key, backend });
-      const [state, legacy] = await Promise.all([manager.getInstallState(), manager.getLegacy()]);
-      // A GPU setup only downloads the parts that are not installed yet.
-      const missing = await Promise.all(manager.parts.map(async part =>
-        (await part.getInstallState()).kind === 'ready' ? 0 : part.manifest.downloadBytes));
-      return { downloadBytes: sum(missing),
-        installedBytes: manager.manifest.installedBytes, state,
-        legacy: legacy && { name: legacy.name, installedBytes: legacy.installedBytes, inUse: state.kind !== 'ready' } };
-    };
-    return { key: model.key, name: model.name, description: model.description, languages: [...model.languages],
-      cpu: await variant('cpu'), cuda: CUDA_SUPPORTED ? await variant('cuda') : undefined };
-  }));
+  const variant = async (key: string, backend: ManagedLocalTarget['backend']) => {
+    const manager = getManagedLocalModelManager({ model: key, backend });
+    const [state, legacy] = await Promise.all([manager.getInstallState(), manager.getLegacy()]);
+    // A GPU setup only downloads the parts that are not installed yet.
+    const missing = await Promise.all(manager.parts.map(async part =>
+      (await part.getInstallState()).kind === 'ready' ? 0 : part.manifest.downloadBytes));
+    return { downloadBytes: sum(missing),
+      installedBytes: manager.manifest.installedBytes, state,
+      legacy: legacy && { name: legacy.name, installedBytes: legacy.installedBytes, inUse: state.kind !== 'ready' } };
+  };
+  // Settings bundles every model's description, so only built-ins, the selection, and models whose files
+  // exist or are downloading cross IPC; Settings refetches this on every progress event.
+  const { model: selectedKey } = selection();
+  const relevant = await Promise.all(LOCAL_MODELS.map(async model => model.key === selectedKey
+    || localModelInfo(model.key)?.builtIn
+    || (await getManagedLocalModelManager({ model: model.key, backend: 'cpu' }).parts[0].getInstallState()).kind !== 'missing'));
+  const catalog = await Promise.all(LOCAL_MODELS.filter((_, index) => relevant[index]).map(async model => ({ key: model.key,
+    cpu: await variant(model.key, 'cpu'), cuda: CUDA_SUPPORTED ? await variant(model.key, 'cuda') : undefined })));
   // Primary state is what the next recording can use, so upgraded installs stay ready on their previous files.
   const state = await selected.getState();
   const legacy = state.kind === 'ready' && state.modelId !== selected.manifest.id ? await selected.getLegacy() : null;
@@ -211,15 +222,27 @@ export async function managedLocalSnapshot(): Promise<ManagedLocalModelSnapshot>
 export async function installManagedLocalModel(value?: unknown): Promise<ManagedLocalModelSnapshot> {
   const target = managedLocalTarget(value);
   if (target.backend === 'cuda' && !CUDA_SUPPORTED) throw new Error(GPU_UNAVAILABLE_MESSAGE);
-  await getManagedLocalModelManager(target).install();
+  try {
+    await getManagedLocalModelManager(target).install();
+  } catch (error) {
+    // Cancel is a finished request, not a failure: Settings shows the model as not downloaded.
+    if (error instanceof InstallCancelled) return managedLocalSnapshot();
+    throw error;
+  }
   revision++;
   const settings = selection();
-  const device = settings.devices[target.model];
+  const device = managedLocalDevice(settings, target.model);
   const cpuReady = (await getManagedLocalModelManager({ model: target.model, backend: 'cpu' }).getState()).kind === 'ready';
   if (!managedLocalTranscriber.isBusy() && settings.model === target.model
     && (device === target.backend || device === 'auto' && cpuReady)) {
     await managedLocalTranscriber.warmup();
   }
+  return managedLocalSnapshot();
+}
+
+/** Stops a download and discards its partial files; parts that already finished stay installed. */
+export async function cancelManagedLocalModel(value?: unknown): Promise<ManagedLocalModelSnapshot> {
+  await getManagedLocalModelManager(managedLocalTarget(value)).cancel();
   return managedLocalSnapshot();
 }
 

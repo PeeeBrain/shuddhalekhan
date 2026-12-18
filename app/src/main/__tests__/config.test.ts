@@ -90,6 +90,29 @@ describe('config store', () => {
     expect(storeData).toEqual(saved);
   });
 
+  it('gives a local model the spoken language it can transcribe when the user switches to it', async () => {
+    const { patchTranscriptionConfig } = await import(`../config?test=${Date.now()}-local-languages`);
+    const local = (model: string, language: string) => patchTranscriptionConfig({
+      transcription: { ...patchTranscriptionConfig({}).transcription, activeProvider: 'managed-local' },
+      managedLocal: { model, devices: { parakeet: 'cuda' } }, language,
+    });
+    // Canary cannot detect the language, so Auto would decode Hindi speech as English; a model language is chosen.
+    expect(local('canary-180m-flash', 'auto').language).toBe('en');
+    // A language the model does not list becomes Auto when the model detects languages itself.
+    expect(local('whisper-small', 'xx').language).toBe('auto');
+    // A language the model supports is kept: explicit Hindi transcribes far better than Auto-detect.
+    const hindi = local('Qwen3-ASR-0.6B', 'hi');
+    expect(hindi.language).toBe('hi');
+    expect(hindi.managedLocal).toEqual({ model: 'Qwen3-ASR-0.6B', devices: { parakeet: 'cuda' } });
+    expect(() => local('not-a-model', 'en')).toThrow();
+  });
+
+  it('keeps saved local processors when a stored model is no longer in the catalogue', async () => {
+    storeData.set('managedLocal', { model: 'dropped-model', devices: { parakeet: 'cpu', granite: 'cuda' } });
+    const { getConfig } = await import(`../config?test=${Date.now()}-dropped-local-model`);
+    expect(getConfig().managedLocal).toEqual({ model: 'parakeet', devices: { parakeet: 'cpu', granite: 'cuda' } });
+  });
+
   it('allows an imported oversized dictionary to shrink without admitting additions or native hotword syntax', async () => {
     const { getConfig, patchTranscriptionConfig } = await import(`../config?test=${Date.now()}-dictionary-repair`);
     storeData.set('dictionary', Array.from({ length: 70 }, (_, i) => `term${i}`));

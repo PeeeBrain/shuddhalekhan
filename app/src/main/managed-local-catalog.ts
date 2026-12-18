@@ -1,4 +1,4 @@
-import type { ManagedLocalTarget } from '../types/ipc';
+import { CATALOGUE_LOCAL_MODELS } from '../shared/local-models';
 import { MANAGED_LOCAL_MODEL, type ManagedLocalLegacyModel, type ManagedLocalModelManifest } from './managed-local-model';
 
 // GPU files come straight from their upstream releases, pinned by version and SHA-256; we host nothing.
@@ -113,19 +113,43 @@ export const LOCAL_FORMATTING_MODEL: ManagedLocalModelManifest = {
   requiredFiles: ['model.int8.onnx', 'bpe.vocab'],
 };
 
-export const LOCAL_MODELS = [
-  { key: 'parakeet', name: 'Parakeet', languages: ['English'],
-    description: 'Best accuracy and formatting.',
+/** How a model runs: Parakeet through sherpa-onnx, every GGUF through transcribe.cpp. */
+export type LocalEngine = 'sherpa' | 'transcribe';
+export interface LocalModelFiles {
+  key: string;
+  engine: LocalEngine;
+  /** Adds the English punctuation and capitalization model, for built-ins that do not punctuate on their own. */
+  formatting: boolean;
+  cpu: ManagedLocalModelManifest;
+  cuda: ManagedLocalModelManifest[];
+}
+
+const catalogueModel = (model: typeof CATALOGUE_LOCAL_MODELS[number]): LocalModelFiles => {
+  const cpu: ManagedLocalModelManifest = {
+    id: model.key, version: model.revision.slice(0, 7), name: model.name, languages: model.languages,
+    downloadBytes: model.bytes, installedBytes: model.bytes,
+    files: [{ name: 'model.gguf', bytes: model.bytes, sha256: model.sha256, url: model.url }], requiredFiles: ['model.gguf'],
+  };
+  return { key: model.key, engine: 'transcribe', formatting: false, cpu, cuda: [cpu, TRANSCRIBE_CUDA, CUBLAS, CUDART] };
+};
+
+export const LOCAL_MODELS: LocalModelFiles[] = [
+  { key: 'parakeet', engine: 'sherpa', formatting: true,
     cpu: { ...MANAGED_LOCAL_MODEL, name: 'Parakeet unified English' },
     cuda: [PARAKEET_FP32, SHERPA_CUDA, CUDNN, CUBLAS, CUDART, NVRTC, ...linux ? [CURAND] : []],
   },
-  { key: 'granite', name: 'Granite', languages: ['English'],
-    description: 'Smaller and faster, with local punctuation and capitalization.',
+  { key: 'granite', engine: 'transcribe', formatting: true,
     cpu: GRANITE_Q4,
     cuda: [GRANITE_Q4, TRANSCRIBE_CUDA, CUBLAS, CUDART],
   },
-] satisfies Array<{ key: ManagedLocalTarget['model']; name: string; languages: string[]; description: string;
-  cpu: ManagedLocalModelManifest; cuda: ManagedLocalModelManifest[] }>;
+  ...CATALOGUE_LOCAL_MODELS.map(catalogueModel),
+];
+const filesByKey = new Map(LOCAL_MODELS.map(model => [model.key, model]));
+export function localModelFiles(key: string): LocalModelFiles {
+  const files = filesByKey.get(key);
+  if (!files) throw new Error('Unknown local speech model.');
+  return files;
+}
 
 /** Parakeet CPU files shipped before the unified English model; same file names, runtime, and transducer config. */
 const LEGACY_PARAKEET_CPU: ManagedLocalLegacyModel = {
@@ -140,6 +164,6 @@ const LEGACY_PARAKEET_CPU: ManagedLocalLegacyModel = {
   requiredFiles: MANAGED_LOCAL_MODEL.requiredFiles,
 };
 
-export function legacyLocalModel(model: ManagedLocalTarget['model']): ManagedLocalLegacyModel | undefined {
+export function legacyLocalModel(model: string): ManagedLocalLegacyModel | undefined {
   return model === 'parakeet' ? LEGACY_PARAKEET_CPU : undefined;
 }

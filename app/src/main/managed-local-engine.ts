@@ -1,4 +1,5 @@
-import { managedLocalSupportsDictionary } from '../shared/managed-local-selection';
+import { managedLocalDevice, managedLocalSupportsDictionary } from '../shared/managed-local-selection';
+import type { LocalEngine } from './managed-local-catalog';
 import type { ManagedLocalModelSnapshot, ManagedLocalSelection, ManagedLocalTarget } from '../types/ipc';
 import { TranscriptionFailure, type Transcriber, type TranscriptionRequest } from './transcription';
 import { createManagedLocalTranscriber, isGpuOutOfMemory } from './managed-local-runtime';
@@ -6,6 +7,7 @@ import type { GpuFailureRecord } from './managed-local-gpu-failures';
 
 export interface LocalRuntime {
   model: ManagedLocalSelection['model'];
+  engine: LocalEngine;
   backend: ManagedLocalTarget['backend'];
   modelPath: string;
   contextual?: boolean;
@@ -70,7 +72,7 @@ export function createManagedLocalEngine({
         const { model } = settings.selection;
         const candidates = pinned?.candidates ?? await getCandidates(settings.selection);
         // Auto skips a GPU that failed before; an explicit GPU choice always tries it.
-        const gpuFailed = settings.selection.devices[model] === 'auto'
+        const gpuFailed = managedLocalDevice(settings.selection, model) === 'auto'
           && candidates.some(candidate => candidate.backend === 'cuda') && await gpuFailures.has(model);
         for (const runtime of candidates) {
           if (token !== generation) throw new Error('Local speech recognition stopped.');
@@ -142,7 +144,7 @@ export function createManagedLocalEngine({
         await failed(selected, error);
         selected.release();
         if (selected.runtime.backend !== 'cuda'
-          || selected.settings.selection.devices[selected.runtime.model] !== 'auto' || stopped()) throw error;
+          || managedLocalDevice(selected.settings.selection, selected.runtime.model) !== 'auto' || stopped()) throw error;
         const fallback = await acquire({ settings: selected.settings,
           candidates: selected.candidates.filter(candidate => candidate.backend === 'cpu') });
         try {

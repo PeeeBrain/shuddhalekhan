@@ -126,7 +126,7 @@ function localSnapshot(ready: boolean): ManagedLocalModelSnapshot {
     inference: { maxThreads: 16, defaultThreads: 4 },
     model: { id: 'test', name: 'Recommended local speech model', downloadBytes: 100, installedBytes: 200, languages: ['English'] },
     state,
-    catalog: [{ key: 'parakeet', name: 'Recommended local speech model', description: '', languages: ['English'],
+    catalog: [{ key: 'parakeet',
       cpu: { downloadBytes: 100, installedBytes: 200, state } }],
     runtime: { status: 'idle', backend: null, message: '' },
     gpu: { name: null, message: '' },
@@ -190,6 +190,7 @@ function createMockSettingsIpc(
     getManagedLocalModel: mock(() => Promise.resolve(options.managedLocalSnapshot?.() ?? localSnapshot(options.managedLocalModelReady ?? false))),
     installManagedLocalModel: mock(() => Promise.resolve(options.managedLocalSnapshot?.() ?? localSnapshot(true))),
     deleteManagedLocalModel: mock(() => Promise.resolve(localSnapshot(false))),
+    cancelManagedLocalModelInstall: mock(() => Promise.resolve(localSnapshot(false))),
     onManagedLocalModelStateChanged: mock((callback: () => void) => {
       options.registerManagedLocalStateChanged?.(callback);
       return undefined;
@@ -311,12 +312,12 @@ describe('Settings navigation', () => {
       state: { kind: 'ready', modelId: 'parakeet', path: 'C:\\parakeet' },
       catalog: [
         {
-          key: 'parakeet', name: 'Parakeet', description: 'Default.', languages: ['English'],
+          key: 'parakeet',
           cpu: { downloadBytes: 600_000_000, installedBytes: 700_000_000, state: { kind: 'ready', modelId: 'parakeet', path: 'C:\\parakeet' } },
           cuda: { downloadBytes: 900_000_000, installedBytes: 1_000_000_000, state: gpuState },
         },
         {
-          key: 'granite', name: 'Granite', description: 'Compact.', languages: ['English'],
+          key: 'granite',
           cpu: { downloadBytes: 300_000_000, installedBytes: 300_000_000, state: { kind: 'missing', modelId: 'granite' } },
           cuda: { downloadBytes: 500_000_000, installedBytes: 500_000_000, state: { kind: 'missing', modelId: 'granite-cuda' } },
         },
@@ -344,11 +345,10 @@ describe('Settings navigation', () => {
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
     expect(screen.getByRole('button', { name: 'Delete CPU files' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('radio', { name: /Granite/ }));
-    await waitFor(() => expect(settingsIpc.patchTranscriptionConfig).toHaveBeenCalledWith({ managedLocal: {
-      model: 'granite',
-      devices: { parakeet: 'auto', granite: 'auto' },
-    } }));
+    // Another model downloads from the browser; it does not replace the selected model's GPU setup.
+    fireEvent.click(screen.getByRole('button', { name: /Choose from \d+ local models/ }));
+    fireEvent.click(within(screen.getByRole('listitem', { name: 'Granite' })).getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(settingsIpc.installManagedLocalModel).toHaveBeenCalledWith({ model: 'granite', backend: 'cpu' }));
   });
 
   it('opens an older Agent run from Search without first loading the newest one', async () => {
@@ -372,6 +372,45 @@ describe('Settings navigation', () => {
     expect(settingsIpc.getAuditRunDetail).not.toHaveBeenCalledWith('run-new');
   });
 
+  it('downloads a catalogue model, switches to it when ready, and cancels a download in progress', async () => {
+    const parakeet = { key: 'parakeet', cpu: { downloadBytes: 1, installedBytes: 1, state: { kind: 'ready' as const, modelId: 'parakeet', path: 'p' } } };
+    const snapshot = (...catalog: ManagedLocalModelSnapshot['catalog']): ManagedLocalModelSnapshot => ({
+      inference: { maxThreads: 16, defaultThreads: 4 },
+      model: { id: 'parakeet', name: 'Parakeet', downloadBytes: 1, installedBytes: 1, languages: ['en'] },
+      state: parakeet.cpu.state, catalog: [parakeet, ...catalog],
+      runtime: { status: 'idle', backend: null, message: '' }, gpu: { name: null, message: '' },
+    });
+    const whisper = (state: ManagedLocalModelSnapshot['state']) => ({ key: 'whisper-small', cpu: { downloadBytes: 270_000_000, installedBytes: 270_000_000, state } });
+    let current = snapshot();
+    let notify!: () => void;
+    const { settingsIpc } = renderSettings({
+      config: baseConfig({ transcription: { ...baseConfig().transcription, activeProvider: 'managed-local' } }),
+      managedLocalSnapshot: () => current,
+      registerManagedLocalStateChanged: (callback) => { notify = callback; },
+    });
+    await waitForLoaded();
+    fireEvent.click(await screen.findByRole('button', { name: /Choose from \d+ local models/ }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search models' }), { target: { value: 'whisper small' } });
+
+    // A download in progress offers Cancel, which goes to main for that model's CPU files.
+    current = snapshot(whisper({ kind: 'downloading', modelId: 'whisper-small', downloadedBytes: 135_000_000, totalBytes: 270_000_000 }));
+    act(() => notify());
+    const row = () => screen.getByRole('listitem', { name: 'Whisper Small' });
+    fireEvent.click(await within(row()).findByRole('button', { name: 'Cancel Whisper Small download' }));
+    expect(settingsIpc.cancelManagedLocalModelInstall).toHaveBeenCalledWith({ model: 'whisper-small', backend: 'cpu' });
+
+    // Download installs the CPU file, then makes it the model the next recording uses.
+    current = snapshot(whisper({ kind: 'missing', modelId: 'whisper-small' }));
+    act(() => notify());
+    (settingsIpc.installManagedLocalModel as ReturnType<typeof mock>).mockImplementationOnce(async () =>
+      (current = snapshot(whisper({ kind: 'ready', modelId: 'whisper-small', path: 'w' }))));
+    fireEvent.click(await within(row()).findByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(settingsIpc.patchTranscriptionConfig).toHaveBeenCalledWith({ managedLocal: {
+      model: 'whisper-small', devices: { parakeet: 'auto', granite: 'auto' },
+    } }));
+    expect(settingsIpc.installManagedLocalModel).toHaveBeenCalledWith({ model: 'whisper-small', backend: 'cpu' });
+  });
+
   it('drops an open delete question when the selected model changes, so it never deletes the other model', async () => {
     const ready = (modelId: string) => ({ downloadBytes: 1, installedBytes: 1, state: { kind: 'ready' as const, modelId, path: modelId } });
     const { settingsIpc } = renderSettings({
@@ -381,8 +420,8 @@ describe('Settings navigation', () => {
         model: { id: 'parakeet', name: 'Parakeet', downloadBytes: 1, installedBytes: 1, languages: ['English'] },
         state: { kind: 'ready', modelId: 'parakeet', path: 'parakeet' },
         catalog: [
-          { key: 'parakeet', name: 'Parakeet', description: '', languages: ['English'], cpu: ready('parakeet') },
-          { key: 'granite', name: 'Granite', description: '', languages: ['English'], cpu: ready('granite') },
+          { key: 'parakeet', cpu: ready('parakeet') },
+          { key: 'granite', cpu: ready('granite') },
         ],
         runtime: { status: 'idle', backend: null, message: '' },
         gpu: { name: null, message: '' },
@@ -391,11 +430,12 @@ describe('Settings navigation', () => {
     await waitForLoaded();
     (settingsIpc.patchTranscriptionConfig as ReturnType<typeof mock>).mockImplementationOnce(async () => { throw new Error('disk full'); });
 
-    fireEvent.click(await screen.findByRole('radio', { name: /Granite/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Choose from \d+ local models/ }));
+    fireEvent.click(within(screen.getByRole('listitem', { name: 'Granite' })).getByRole('button', { name: 'Use' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete CPU files' }));
     expect(screen.getByRole('alertdialog', { name: 'Delete CPU files for Granite?' })).toBeInTheDocument();
     // The save fails and the selection rolls back to Parakeet under the open question.
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Parakeet/ })).toBeChecked());
+    await waitFor(() => expect(screen.getByRole('listitem', { name: 'Parakeet' })).toHaveAttribute('aria-current', 'true'));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(settingsIpc.deleteManagedLocalModel).not.toHaveBeenCalled();
   });
@@ -409,11 +449,11 @@ describe('Settings navigation', () => {
         model: { id: 'old', name: 'Old Parakeet', downloadBytes: 1, installedBytes: 1, languages: ['English'] },
         state: { kind: 'ready', modelId: 'old', path: 'C:\\old' },
         catalog: [
-          { key: 'parakeet', name: 'Parakeet', description: 'Default.', languages: ['English'],
+          { key: 'parakeet',
             cpu: { downloadBytes: 500_000_000, installedBytes: 600_000_000, state: { kind: 'missing', modelId: 'parakeet' },
               legacy: { name: 'Old Parakeet', installedBytes: 640_000_000, inUse: true } },
             cuda: { downloadBytes: 1, installedBytes: 1, state: { kind: 'missing', modelId: 'parakeet-cuda' } } },
-          { key: 'granite', name: 'Granite', description: 'Compact.', languages: ['English'],
+          { key: 'granite',
             cpu: { downloadBytes: 1, installedBytes: 1, state: { kind: 'missing', modelId: 'granite' } },
             cuda: { downloadBytes: 1, installedBytes: 1, state: { kind: 'missing', modelId: 'granite-cuda' } } },
         ],

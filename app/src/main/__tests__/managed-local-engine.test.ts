@@ -48,7 +48,7 @@ function rig({ failLoad = false, crashDecode = false, startup, identity = { devi
       await startup;
       return (selection.devices[selection.model] === 'auto' ? ['cuda', 'cpu'] as const
         : [selection.devices[selection.model] === 'cuda' ? 'cuda' : 'cpu'] as const)
-        .map(backend => ({ model: selection.model, backend, modelPath: 'model' }));
+        .map(backend => ({ model: selection.model, engine: 'sherpa' as const, backend, modelPath: 'model' }));
     },
     createWorker(runtime, numThreads) {
       return createManagedLocalTranscriber({ getModelPath: async () => runtime.modelPath,

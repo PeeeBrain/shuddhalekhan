@@ -17,7 +17,7 @@ beforeEach(resetElectronMock);
 async function crash(stderr: (string | 'exit' | 'ready')[], model: 'granite' | 'parakeet' = 'granite') {
   const child = new Child();
   electronMock.utilityProcess.fork.mockReturnValue(child);
-  const worker = await startLocalRuntimeProcess({ model, backend: 'cuda', modelPath: 'model', libraryPaths: [] });
+  const worker = await startLocalRuntimeProcess({ model, engine: model === 'parakeet' ? 'sherpa' : 'transcribe', backend: 'cuda', modelPath: 'model', libraryPaths: [] });
   const messages: { kind: string; message?: string }[] = [];
   worker.on('message', message => messages.push(message as { kind: string; message?: string }));
   const exited = new Promise(resolve => worker.on('exit', resolve));
