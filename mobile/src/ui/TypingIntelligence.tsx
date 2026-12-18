@@ -63,7 +63,7 @@ function footer(state: TapLearningState, autocorrectIsOff: boolean, autocorrectP
 function footerText(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
   if (state.kind === 'off') {
     // Whether the keyboard still learns is unknown here: the app dropped its report on reset.
-    if (state.resetPending) return 'Switch to Shuddhalekhan during a keyboard session with Full Access to finish resetting and turning off.';
+    if (state.resetPending) return 'Switch to Shuddhalekhan during a keyboard session with Full Access to finish resetting.';
     if (state.pending) return 'Switch to Shuddhalekhan during a keyboard session with Full Access to finish turning off. Learned taps are kept until you reset them.';
     return status.off.detail;
   }

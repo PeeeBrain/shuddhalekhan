@@ -113,7 +113,7 @@ function ModelStep({ app, starting, microphoneOff, onDownload, onDone, onProvide
             <>
               <View style={kit.group}>
                 <ActionRow title={model.kind === 'error' ? 'Retry Download' : 'Download Parakeet'} detail="Offline dictation · about 500 MB" download disabled={busy} onPress={onDownload} />
-                <ActionRow title="Use a Speech Provider" detail="An API key or your own server" disabled={starting} onPress={onProvider} />
+                <ActionRow title="Use a Speech Provider" detail="Sends audio to the provider you choose" disabled={starting} onPress={onProvider} />
               </View>
               <Button label="Not Now" kind="ghost" disabled={starting} onPress={() => onDone()} />
             </>

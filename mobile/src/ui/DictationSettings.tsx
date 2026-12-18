@@ -78,7 +78,7 @@ export function DictationOutput({ dictation }: { dictation: Dictation }) {
 
 export function StylePicker({ preferences, update }: { preferences: DictationPreferences; update: Update }) {
   return (
-    <Section title="" footer={<Text>{preferences.style === 'legacy' ? 'Original formatting. Pick a style to switch.' : 'Styles format English only.'}</Text>}>
+    <Section title="" footer={<Text>{preferences.style === 'legacy' ? 'Original formatting. Pick a style to switch.' : 'Choose English in Transcription settings to use Polished, Casual, or Notes.'}</Text>}>
       <Picker
         label="Style"
         selection={preferences.style}

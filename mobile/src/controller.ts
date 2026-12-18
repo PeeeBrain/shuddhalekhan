@@ -433,7 +433,7 @@ export class MobileController {
     const resolve = this.approvalDecision;
     this.approvalDecision = null;
     resolve?.(false);
-    this.update({ status: this.state.intent === 'dictation' ? 'Cancelling…' : 'Cancelling… A tool already started may still finish.' });
+    this.update({ status: this.state.phase === 'running' || this.state.phase === 'awaitingApproval' ? 'Cancelling… A tool already started may still finish.' : 'Cancelling…' });
     // Permission/preparation and network operations release their own work before another run starts.
     if (this.state.phase === 'recording') void this.finish(this.operation.controller);
   };
