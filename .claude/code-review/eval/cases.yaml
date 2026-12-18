@@ -1,0 +1,51 @@
+cases:
+  - name: pr-232
+    base: 1922455904ca1adbef4bf7224dcc2da69681c964
+    head: 6c3e3158eb8e77d4b2132ee4b4267f6a979e4ef5
+    expected_findings:
+      - file: app/src/main/chatgpt-auth.ts
+        line: 60
+        severity: important
+        summary: "The ChatGptAuth constructor reads the saved session from the credential vault, but index.ts constructs it at module load, before Electron is ready. safeStorage cannot decrypt until then, so vault.read returns null and every launch starts signed out."
+        failure_scenario: "The user signs in with ChatGPT, quits and relaunches. Settings shows \"signed out\" and Agent Mode asks them to sign in again."
+      - file: app/src/main/index.ts
+        line: 479
+        severity: important
+        summary: "startAgentRun awaits chatGptAuth.getAccessToken(), which can wait on a token refresh, then passes the config captured before the wait to agentSidecar.startRun, which restarts the sidecar with it. Settings saved during the refresh already reached the sidecar through config:set and are undone, such as a tighter MCP tool policy."
+        failure_scenario: "The token is 3 minutes from expiry when the user presses the Agent hotkey, so the run waits about 2 s on a refresh. Meanwhile the user switches a tool from Always Allow back to Ask Every Time. The run starts with the old config and the tool runs without asking."
+    source: "PR 252, PR 306"
+  - name: pr-233
+    base: 86c0111293340d5773dfbe85244a8c0231f7bdfb
+    head: 6c9289cee527a7a49c1f8f309d7eb5f943c1ee99
+    expected_findings:
+      - file: app/src/main/managed-local-engine.ts
+        line: 60
+        severity: important
+        summary: "ensure waits for leases to drain and then calls itself again without checking generation, so a shutdown() during the wait does not stop it: it loads a fresh worker after Managed Local was stopped, leaving local recognition running and reporting ready."
+        failure_scenario: "Recording A holds the Parakeet worker; the user switches the model to Granite, so recording B waits in ensure. The user switches to a cloud provider, which shuts Managed Local down. A finishes, and B loads a Granite worker that keeps running."
+    source: PR 306
+  - name: pr-164
+    base: 8336a4f2f0c717e0d4ef266b5cc00bc9a8ca725c
+    head: 82f77c2527180630fef28ab86b31ef13c982cdc4
+    expected_findings:
+      - file: app/src/main/agent-sidecar.ts
+        line: 83
+        severity: important
+        summary: "The sidecar's SHUDDHALEKHAN_AUDIT_DIR moves to getPersistentStoreDirectory(), but audit-db.ts, which Agent History reads, still resolves the database from app.getPath('userData'). Wherever the two directories differ, the sidecar writes runs to one database and History reads another, so History shows none of them."
+        failure_scenario: "In a build where userData is .../@shuddhalekhan/app, the sidecar records 5 commands in .../Shuddhalekhan/agent-audit.db while History reads .../@shuddhalekhan/app/agent-audit.db and stays empty."
+    source: PR 253
+  - name: pr-260
+    base: ee6be5c70136ae3bbdb934f5cd1c063ab69a2af1
+    head: 179ee9c3b69fdaf64fdc86c61f407497672dad10
+    expected_findings: []
+    source: "healthy, like PR 232"
+  - name: pr-254
+    base: 4c9c1892549e4526b38aa44ac831d7b9c1d47781
+    head: 8474345a569d5c27a79c43246d668f1f996b7778
+    expected_findings: []
+    source: "healthy, like PR 233"
+  - name: pr-283
+    base: 0ff50196c076db12d348e7b3d29a6849d6320191
+    head: 8b9e7ca45837ccf92550e94fd5f1211efcc5d9a3
+    expected_findings: []
+    source: "healthy, like PR 164"
