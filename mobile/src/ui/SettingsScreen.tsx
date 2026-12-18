@@ -561,7 +561,7 @@ function OnDevice({ draft, set, app }: { draft: MobileSettings; set: Set; app: A
     <Section title="" footer={<Text modifiers={model.kind === 'error' ? [foregroundStyle(color.red)] : undefined}>{footer}</Text>}>
       <Choice label="Language" long value={draft.language} options={localLanguages} labelFor={languageLabel} onChange={v => set('language', v)} />
       <LabeledContent label="Model">
-        <Text>{model.kind === 'ready' ? 'Installed' : model.kind === 'checking' ? 'Checking…' : model.kind === 'unavailable' ? 'Unavailable' : name}</Text>
+        <Text>{draft.language && !isParakeetLanguage(draft.language) ? 'Unsupported Language' : model.kind === 'ready' ? 'Installed' : model.kind === 'checking' ? 'Checking…' : model.kind === 'unavailable' ? 'Unavailable' : name}</Text>
       </LabeledContent>
       {model.kind === 'downloading' || model.kind === 'installing' ? (
         <ProgressView value={model.kind === 'downloading' ? model.fraction : null}>

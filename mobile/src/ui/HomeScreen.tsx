@@ -180,7 +180,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
               {transcript ? <Bubble text={transcript} /> : null}
               {response ? <Steps steps={app.steps} /> : null}
               {response ? <Markdown>{response}</Markdown> : null}
-              {response || transcript ? (
+              {response || (idle && transcript) ? (
                 <View style={kit.buttons}>
                   <CopyShare text={response || transcript} />
                   {canRetry && agentReady && !response ? <Button label="Send Again" small kind="agent" onPress={app.retryAgent} /> : null}

@@ -21,7 +21,7 @@ type SFSymbol = Parameters<typeof Label>[0]['systemImage'];
 
 const dictationStyles = [
   { value: 'polished', label: 'Polished', description: 'Removes “um” and adds punctuation.' },
-  { value: 'casual', label: 'Casual', description: 'No final period. Good for messages.' },
+  { value: 'casual', label: 'Casual', description: 'Usually drops the final period.' },
   { value: 'notes', label: 'Notes', description: 'Say “new line” or “bullet” to format.' },
   { value: 'verbatim', label: 'Verbatim', description: 'Keeps filler words unless Apple Intelligence cleanup is on.' },
 ] satisfies { value: Exclude<DictationStyle, 'legacy'>; label: string; description: string }[];
