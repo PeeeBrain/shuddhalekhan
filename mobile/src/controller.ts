@@ -98,8 +98,10 @@ export class MobileController {
       const recovered = await this.ports.activity?.recover();
       if (recovered) {
         this.savedRunId = recovered.runId;
-        status = recovered.phase === 'completed' ? 'Last agent answer restored.' : 'The last agent run stopped. Tools already started may still have finished.';
-        this.update({ runId: recovered.runId, response: recovered.response, intent: 'agent' });
+        // An interrupted run may have nothing to show, so its warning is a notice, visible in both modes.
+        if (recovered.phase === 'completed') status = 'Last agent answer restored.';
+        this.update({ runId: recovered.runId, response: recovered.response, intent: 'agent',
+          ...(recovered.phase === 'completed' ? {} : { activityNotice: 'The last agent run stopped. Tools already started may still have finished.' }) });
       }
     } catch { this.update({ activityNotice: 'Could not restore the last agent result.' }); }
     if (settingsLoaded) this.update({ phase: 'idle', status });
@@ -273,7 +275,8 @@ export class MobileController {
     const maximumSteps = Math.min(34, AGENT_MAX_STEPS + this.state.settings.mcpServers.filter(server => server.enabled).length);
     try {
       const started = await this.ports.activity?.start(maximumSteps);
-      if (started) { runId = started.runId; this.savedRunId = runId; this.activityStarted = true; }
+      // Native storage holds one run, so the new run has replaced an answer that couldn't be removed.
+      if (started) { runId = started.runId; this.savedRunId = runId; this.activityStarted = true; if (this.state.savedAnswerKept) this.update({ savedAnswerKept: false }); }
     } catch {
       if (this.keyboardRun) throw new Error('The agent could not start. Open Shuddhalekhan and try again.');
       this.update({ activityNotice: 'Live Activity unavailable. Keep Shuddhalekhan open to finish this run.' });
@@ -497,7 +500,7 @@ export class MobileController {
       if (savedRunId) await this.ports.activity?.clear(savedRunId);
       if (this.savedRunId === savedRunId) this.savedRunId = null;
     }
-    catch { this.update({ error: 'Couldn’t remove the saved answer. Try Clear again.' }); return; }
+    catch { this.update({ activityNotice: 'Couldn’t remove the saved answer. Try Clear again.' }); return; }
     if (this.state.phase !== 'idle' || this.operation) return;
     this.setConversation(null);
     this.history = [];

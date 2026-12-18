@@ -235,6 +235,20 @@ test('a later run that removes the saved answer drops the still-saved card', asy
   expect(controller.getSnapshot().savedAnswerKept).toBe(false);
 });
 
+test('an Agent run that replaces the saved answer drops the still-saved card', async () => {
+  const { port } = activityPort({ recover: async () => ({ runId: 'saved-run', phase: 'completed', response: 'An older answer.' }),
+    clear: async () => { throw new Error('Deletion keeps failing'); },
+  });
+  const controller = controllerFor('http://127.0.0.1:1', port);
+  await controller.initialize();
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(controller.getSnapshot().savedAnswerKept).toBe(true);
+  await controller.startRecording('agent');
+  await controller.stopRecording();
+  expect(controller.getSnapshot().savedAnswerKept).toBe(false);
+});
+
 for (const settingsAvailable of [true, false]) test(`restoring a saved answer when settings ${settingsAvailable ? 'load' : 'fail'} makes no network call`, async () => {
   let cleared = false;
   let networkCalls = 0;

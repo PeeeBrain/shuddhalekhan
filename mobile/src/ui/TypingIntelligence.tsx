@@ -51,10 +51,10 @@ function statusOf(state: Exclude<TapLearningState, { kind: 'off' }>, autocorrect
   return autocorrectIsOff && (state.kind === 'active' || state.kind === 'standingBy') ? autocorrectOff : status[state.kind];
 }
 
-const autocorrectPendingNote = ' The Autocorrect change applies once the keyboard picks it up.';
+const autocorrectPendingNote = ' Switch to Shuddhalekhan during a keyboard session with Full Access to apply this change.';
 
 function footer(state: TapLearningState, autocorrectIsOff: boolean, autocorrectPending: boolean) {
-  if (autocorrectIsOff && autocorrectPending && state.kind === 'learning') return 'Autocorrect turns on once the keyboard picks it up.';
+  if (autocorrectIsOff && autocorrectPending && state.kind === 'learning') return 'Switch to Shuddhalekhan during a keyboard session with Full Access to apply this change.';
   const note = autocorrectPending ? autocorrectPendingNote : '';
   return `${footerText(state, autocorrectIsOff, autocorrectPending)}${note}`;
 }
