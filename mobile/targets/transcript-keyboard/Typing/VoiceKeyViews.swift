@@ -250,7 +250,8 @@ final class VoiceRecordingPanel: UIView {
         status.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
         status.adjustsFontSizeToFitWidth = true
         status.minimumScaleFactor = 0.8
-        status.isAccessibilityElement = false
+        // Read on demand; the start is announced once in update(phase:mode:).
+        status.accessibilityTraits = .updatesFrequently
         well.addSubview(status)
 
         cancelButton.symbol = "xmark"
@@ -295,6 +296,9 @@ final class VoiceRecordingPanel: UIView {
         case .recording: String(format: "%@  %d:%02d", mode, elapsed / 60, elapsed % 60)
         default: nil
         }
+        status.accessibilityLabel = currentPhase == .recording
+            ? "\(isCommand ? "Listening for a command" : "Listening"), \(elapsed) \(elapsed == 1 ? "second" : "seconds") elapsed"
+            : status.text
         setNeedsLayout()
     }
 

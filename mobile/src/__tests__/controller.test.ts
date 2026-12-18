@@ -53,7 +53,7 @@ describe('mobile command lifecycle', () => {
     controller.showSystemDictation('Third line.');
     expect(controller.getSnapshot().draft).toBe('Edited line.\nSecond line.\nThird line.');
     controller.editDraft(controller.getSnapshot().draftBeforeTake!);
-    expect(controller.getSnapshot()).toMatchObject({ draft: 'Edited line.\nSecond line.', draftBeforeTake: null });
+    expect(controller.getSnapshot()).toMatchObject({ draft: 'Edited line.\nSecond line.', draftBeforeTake: null, status: 'Ready to record.' });
   });
 
   test('Control Center dictation stays local even when ordinary Dictation uses a remote endpoint', async () => {

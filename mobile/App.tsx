@@ -42,7 +42,7 @@ function Main() {
   }, [app.runId]);
   useEffect(() => {
     if (app.status === 'Dictation ready to copy.') setPicked('dictation');
-  }, [app.status, app.transcript]);
+  }, [app.status, app.transcript, app.draft]);
   // null = Home; otherwise Settings, opened at an optional page.
   const [settings, setSettings] = useState<{ page?: SettingsPage; draft?: Partial<MobileSettings> } | null>(null);
   const [reviewingApproval, setReviewingApproval] = useState<string | null>(null);

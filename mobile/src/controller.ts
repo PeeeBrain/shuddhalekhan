@@ -104,7 +104,7 @@ export class MobileController {
   }
 
   editDraft = (draft: string) => {
-    if (this.state.phase === 'idle' && !this.operation) this.update({ draft, draftBeforeTake: null, ...(this.state.intent === 'dictation' ? { transcript: '' } : {}) });
+    if (this.state.phase === 'idle' && !this.operation) this.update({ draft, draftBeforeTake: null, ...(this.state.intent === 'dictation' ? { transcript: '', status: 'Ready to record.' } : {}) });
   };
 
   private appendTake(transcript: string) {

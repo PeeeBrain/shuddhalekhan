@@ -20,10 +20,10 @@ type Update = Dictation['update'];
 type SFSymbol = Parameters<typeof Label>[0]['systemImage'];
 
 const dictationStyles = [
-  { value: 'polished', label: 'Polished', description: 'In English, removes filler like “um” and adds capitals and punctuation.' },
-  { value: 'casual', label: 'Casual', description: 'Usually drops the final period in English.' },
-  { value: 'notes', label: 'Notes', description: 'In English, say “new line”, “new paragraph”, or “bullet” to format.' },
-  { value: 'verbatim', label: 'Verbatim', description: 'Keeps filler words and punctuation unless Apple Intelligence cleanup is on.' },
+  { value: 'polished', label: 'Polished', description: 'Removes “um” and adds punctuation.' },
+  { value: 'casual', label: 'Casual', description: 'No final period. Good for messages.' },
+  { value: 'notes', label: 'Notes', description: 'Say “new line” or “bullet” to format.' },
+  { value: 'verbatim', label: 'Verbatim', description: 'Keeps filler words unless Apple Intelligence cleanup is on.' },
 ] satisfies { value: Exclude<DictationStyle, 'legacy'>; label: string; description: string }[];
 
 const sessionPresets = [5, 10, 15, 30] satisfies SessionMinutes[];
@@ -77,11 +77,8 @@ export function DictationOutput({ dictation }: { dictation: Dictation }) {
 }
 
 export function StylePicker({ preferences, update }: { preferences: DictationPreferences; update: Update }) {
-  const footer = preferences.style === 'legacy'
-    ? 'Original formatting. Pick a style to switch.'
-    : dictationStyles.find(s => s.value === preferences.style)?.description ?? '';
   return (
-    <Section title="" footer={<Text>{footer}</Text>}>
+    <Section title="" footer={<Text>{preferences.style === 'legacy' ? 'Original formatting. Pick a style to switch.' : 'Styles format English only.'}</Text>}>
       <Picker
         label="Style"
         selection={preferences.style}
@@ -92,7 +89,10 @@ export function StylePicker({ preferences, update }: { preferences: DictationPre
         modifiers={[pickerStyle('inline')]}
       >
         {dictationStyles.map(style => (
-          <Text key={style.value} modifiers={[tag(style.value)]}>{style.label}</Text>
+          <VStack key={style.value} alignment="leading" spacing={2} modifiers={[tag(style.value)]}>
+            <Text>{style.label}</Text>
+            <Text modifiers={[font({ textStyle: 'footnote' }), foregroundStyle(color.muted)]}>{style.description}</Text>
+          </VStack>
         ))}
       </Picker>
     </Section>

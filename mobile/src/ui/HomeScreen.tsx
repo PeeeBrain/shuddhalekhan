@@ -306,7 +306,7 @@ function RecordControl({ app, intent, configured }: { app: App; intent: Intent; 
               : busy || loading ? undefined
               : `Records up to ${limit % 60 === 0 ? `${limit / 60} minutes` : `${limit} seconds`}${app.keyboardSession.active ? ' and ends the keyboard session' : ''}`}
             accessibilityState={{ disabled: off, busy: (busy && phase !== 'awaitingApproval') || loading }}
-            style={({ pressed }) => [home.button, shape, { backgroundColor: busy || loading ? color.raised : recording ? '#C62C31' : agent ? color.agentPrimary : color.primary, opacity: pressed || (off && !busy && !loading) ? 0.55 : 1 }]}
+            style={({ pressed }) => [home.button, shape, { backgroundColor: busy || loading ? color.raised : agent ? color.agentPrimary : color.primary, opacity: pressed || (off && !busy && !loading) ? 0.55 : 1 }]}
           >
             {recording ? <Glyph name="stop.fill" size={18} tint={color.onSignal} />
               : phase === 'awaitingApproval' ? null
@@ -343,7 +343,7 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
           <Text style={[type.title, home.timer, { color: session.remainingSeconds <= 60 ? color.ochre : color.blue }]} accessibilityLabel={`${count(m, 'minute')} ${count(Number(s), 'second')} left`}>
             {m}:{s}
           </Text>
-          <Button label="Stop" kind="destructive" small onPress={() => { void app.stopKeyboardSession(); }} />
+          <Button label="Stop" accessibilityLabel="Stop Keyboard Session" kind="destructive" small onPress={() => { void app.stopKeyboardSession(); }} />
         </View>
       </Card>
     );
@@ -371,6 +371,7 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
       </View>
       <Button
         label={session.starting ? 'Starting…' : 'Start'}
+        accessibilityLabel={session.starting ? 'Starting Keyboard Session' : 'Start Keyboard Session'}
         kind="secondary"
         small
         disabled={session.starting || denied || app.phase !== 'idle'}

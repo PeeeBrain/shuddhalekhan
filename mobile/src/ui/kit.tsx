@@ -38,8 +38,10 @@ export const type = StyleSheet.create({
 
 type ButtonKind = 'primary' | 'agent' | 'secondary' | 'ghost' | 'destructive';
 
-export function Button({ label, onPress, kind = 'secondary', small, wide, disabled }: {
+export function Button({ label, accessibilityLabel = label, onPress, kind = 'secondary', small, wide, disabled }: {
   label: string;
+  /** Spoken name when the visible label needs its row for context, like Start beside Keyboard Session. */
+  accessibilityLabel?: string;
   onPress: () => void;
   kind?: ButtonKind;
   small?: boolean;
@@ -52,7 +54,7 @@ export function Button({ label, onPress, kind = 'secondary', small, wide, disabl
     : (wide && kind !== 'ghost') || kind === 'secondary' ? color.raised : 'transparent';
   return (
     <Pressable
-      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }}
+      accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: !!disabled }}
       disabled={disabled} onPress={onPress}
       style={({ pressed }) => [styles.button, {
         backgroundColor, borderRadius: wide ? 15 : 11, opacity: disabled ? 0.4 : pressed ? 0.65 : 1,
