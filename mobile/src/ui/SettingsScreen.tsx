@@ -14,7 +14,7 @@ import { SARVAM_MODELS, SARVAM_MODES } from '@shuddhalekhan/shared/sarvam';
 import { AGENT_CUSTOM_INSTRUCTIONS_LIMIT } from '@shuddhalekhan/shared/agent-prompt';
 import type { ChatGptModel } from '../chatgpt';
 import { styleLabel, vocabularySummary } from '../dictation-preferences';
-import { languageBase, languageLabel, normalizeLanguage, parakeetLanguages, speechLanguages } from '../languages';
+import { isParakeetLanguage, languageBase, languageLabel, normalizeLanguage, parakeetLanguages, speechLanguages } from '../languages';
 import { speech } from '../native-speech';
 import { localModelKey, type LocalModelState } from '../on-device';
 import { agentProviders, selectAgentApiMode, selectAgentProvider, selectTranscriptionProvider, transcriptionProviders } from '../providers';
@@ -406,7 +406,7 @@ function RemoteTranscription({ draft, set, setDraft }: { draft: MobileSettings; 
         ) : null}
         {auth ? <Choice label="Authentication" value={draft.transcriptionAuth} options={auth} onChange={v => set('transcriptionAuth', v as MobileSettings['transcriptionAuth'])} /> : null}
         {auth && draft.transcriptionAuth === 'header' ? <Field label="Header Name" value={draft.transcriptionHeaderName} onChange={v => set('transcriptionHeaderName', v)} /> : null}
-        {keyed || (auth && draft.transcriptionAuth !== 'none') ? <Field label="API Key" secret value={draft.transcriptionKey} onChange={v => set('transcriptionKey', v)} /> : null}
+        {keyed || (auth && draft.transcriptionAuth !== 'none') ? <Field label="API Key" secret value={draft.transcriptionKey} onChange={v => set('transcriptionKey', v)} placeholder={!keyed && draft.transcriptionAuth === 'bearer' ? 'Optional' : undefined} /> : null}
       </Section>
       {provider === 'google-cloud-speech-v2' ? (
         <Section title="Service Account JSON" footer={<Text>Kept in the Keychain. The private key never leaves this iPhone.</Text>}>
@@ -546,7 +546,7 @@ function OnDevice({ draft, set, app }: { draft: MobileSettings; set: Set; app: A
   const footer = model.kind === 'unavailable' ? 'Needs the latest app and iOS 17 or later.'
     : model.kind === 'downloading' ? 'Keep the app open until it finishes.'
       : model.kind === 'installing' ? 'This can take a few minutes.'
-        : model.kind === 'ready' ? (draft.agentEnabled ? 'Agent Mode still sends transcripts to your agent provider.' : languages)
+        : model.kind === 'ready' ? (isParakeetLanguage(draft.language) && draft.agentEnabled ? 'Agent Mode still sends transcripts to your agent provider.' : languages)
           : model.kind === 'error' ? model.message
             : preparing ? 'Preparing…'
               : `About 500 MB. ${languages}`;
