@@ -145,7 +145,7 @@ export class MobileController {
       if (previousRunId) {
         try {
           await this.ports.activity?.clear(previousRunId);
-          if (this.savedRunId === previousRunId) this.savedRunId = null;
+          if (this.savedRunId === previousRunId) { this.savedRunId = null; this.update({ savedAnswerKept: false }); }
         }
         catch { this.update({ activityNotice: 'Couldn’t remove the saved Agent answer.', savedAnswerKept: true }); }
       }
@@ -497,7 +497,7 @@ export class MobileController {
       if (savedRunId) await this.ports.activity?.clear(savedRunId);
       if (this.savedRunId === savedRunId) this.savedRunId = null;
     }
-    catch { this.update({ error: 'Could not clear the saved agent result. Try again.' }); return; }
+    catch { this.update({ error: 'Couldn’t remove the saved answer. Try Clear again.' }); return; }
     if (this.state.phase !== 'idle' || this.operation) return;
     this.setConversation(null);
     this.history = [];

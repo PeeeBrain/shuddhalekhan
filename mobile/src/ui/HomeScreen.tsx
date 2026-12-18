@@ -124,7 +124,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
                 { text: 'Clear', style: 'destructive', onPress: app.clearResults },
               ])} /> : null}
           </View>
-          {error && (phase === 'loading' || !idle || intent === app.intent) ? (
+          {error && (phase === 'loading' || !idle || intent === app.intent || (intent === 'agent' && app.savedAnswerKept)) ? (
             <Card>
               <Text style={[type.body, { color: color.red }]} selectable accessibilityRole="alert">{error}</Text>
               {phase !== 'loading' ? <Button label="Dismiss" kind="ghost" small onPress={app.dismissError} /> : (

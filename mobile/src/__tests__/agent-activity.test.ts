@@ -219,6 +219,22 @@ test('Clear still targets the saved answer after a failed deletion followed by D
   expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null, savedAnswerKept: false });
 });
 
+test('a later run that removes the saved answer drops the still-saved card', async () => {
+  let attempts = 0;
+  const { port } = activityPort({ recover: async () => ({ runId: 'saved-run', phase: 'completed', response: 'An older answer.' }),
+    clear: async () => { if (++attempts === 1) throw new Error('Temporary deletion failure'); },
+  });
+  const controller = controllerFor('http://127.0.0.1:1', port);
+  await controller.initialize();
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(controller.getSnapshot().savedAnswerKept).toBe(true);
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(attempts).toBe(2);
+  expect(controller.getSnapshot().savedAnswerKept).toBe(false);
+});
+
 for (const settingsAvailable of [true, false]) test(`restoring a saved answer when settings ${settingsAvailable ? 'load' : 'fail'} makes no network call`, async () => {
   let cleared = false;
   let networkCalls = 0;

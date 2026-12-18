@@ -284,7 +284,7 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
                         : microphone === 'denied' ? 'Allow Microphone in iOS Settings, then start a keyboard session.' : 'Start a keyboard session above.',
           'Tap the field below.',
           'Hold the globe key and choose Shuddhalekhan.',
-          'Tap Dictate. Speak when you hear or see “Listening”, then tap ✓ to stop and insert. Or hold Dictate and release to finish.',
+          'Tap Dictate. Speak when you hear or see “Listening”, then tap Stop and Insert (✓). Or hold Dictate and release to finish.',
         ]} />
         {/* The app stays in front while practising, so re-read the keyboard checks when the field loses focus. */}
         <TextField text={practice} placeholder="Try the keyboard here" onFocusChange={focused => { if (!focused) refresh(); }} />
