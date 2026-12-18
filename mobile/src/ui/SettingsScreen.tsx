@@ -10,7 +10,7 @@ import {
   accessibilityLabel, autocorrectionDisabled, disabled, foregroundStyle, keyboardType, labelStyle, lineLimit, multilineTextAlignment, navigationTitle, pickerStyle,
   scrollDismissesKeyboard, tag, textContentType, textInputAutocapitalization, tint,
 } from '@expo/ui/swift-ui/modifiers';
-import { SARVAM_MODELS, SARVAM_MODES, sarvamLanguageCode } from '@shuddhalekhan/shared/sarvam';
+import { SARVAM_MODELS, SARVAM_MODES } from '@shuddhalekhan/shared/sarvam';
 import { AGENT_CUSTOM_INSTRUCTIONS_LIMIT } from '@shuddhalekhan/shared/agent-prompt';
 import type { ChatGptModel } from '../chatgpt';
 import { styleLabel, vocabularySummary } from '../dictation-preferences';
@@ -356,11 +356,11 @@ const scriptLabels: Record<TranscriptScript, string> = { native: 'Native Script'
 /** Says when a regional choice is sent as its base language, and what Roman output looks like. */
 function languageFooter(provider: string, language: string, script: TranscriptScript) {
   const base = languageBase(language);
-  // Sarvam maps every region to its one supported variant (English is en-IN).
-  const sarvam = provider === 'sarvam' ? sarvamLanguageCode(base) : undefined;
+  // Sarvam sends English as en-IN whatever region was picked; its other languages have one variant each.
+  const sarvamIndianEnglish = provider === 'sarvam' && base === 'en' && normalizeLanguage(language) !== 'en-IN';
   const regional = base !== normalizeLanguage(language) && !['azure-speech', 'google-cloud-speech-v2', 'nvidia-speech-nim', 'sarvam'].includes(provider);
   const notes = [
-    sarvam && sarvam !== normalizeLanguage(language) && language ? `Sarvam uses ${languageLabel(sarvam)}.` : '',
+    sarvamIndianEnglish ? 'Sarvam uses English (India).' : '',
     regional ? `This provider uses ${languageLabel(base)} without a regional setting.` : '',
     script === 'roman' ? 'Hindi and Marathi in Latin letters, like “tu kasa aahes”.' : '',
   ];
