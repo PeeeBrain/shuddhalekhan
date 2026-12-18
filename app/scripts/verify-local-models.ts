@@ -9,14 +9,17 @@ import { createManagedLocalTranscriber } from '../src/main/managed-local-runtime
 import { startLocalRuntimeProcess } from '../src/main/managed-local-process';
 import type { LocalRuntime } from '../src/main/managed-local-engine';
 
-// Downloads every pinned upstream part into --root (reused across runs), then transcribes on each model/backend.
+// Downloads the chosen models' pinned upstream parts into --root (reused across runs), then transcribes on each model/backend.
 const { values } = parseArgs({ args: process.argv.slice(2), options: {
-  root: { type: 'string' }, audio: { type: 'string' }, out: { type: 'string' },
+  root: { type: 'string' }, audio: { type: 'string' }, out: { type: 'string' }, models: { type: 'string', default: 'parakeet,granite' },
 } });
 if (!values.root || !values.audio || !values.out) throw new Error('Provide --root --audio --out.');
 const root = resolve(values.root);
 const audioPath = resolve(values.audio);
 const outputPath = resolve(values.out);
+const keys = values.models.split(',');
+const models = LOCAL_MODELS.filter(model => keys.includes(model.key));
+if (models.length !== keys.length) throw new Error(`Unknown model in --models: ${values.models}`);
 const workers: ReturnType<typeof createManagedLocalTranscriber>[] = [];
 
 void app.whenReady().then(async () => {
@@ -24,24 +27,26 @@ void app.whenReady().then(async () => {
   try {
     const bytes = await readFile(audioPath);
     const audio = new Uint8Array(bytes);
-    for (const model of LOCAL_MODELS) {
+    for (const model of models) {
       for (const backend of ['cpu', 'cuda'] as const) {
         const paths: string[] = [];
-        for (const manifest of [...(backend === 'cpu' ? [model.cpu] : model.cuda), LOCAL_FORMATTING_MODEL]) {
+        // Catalogue models run without the English formatter, as in the app.
+        const formatting = model.formatting ? [LOCAL_FORMATTING_MODEL] : [];
+        for (const manifest of [...(backend === 'cpu' ? [model.cpu] : model.cuda), ...formatting]) {
           const manager = createManagedLocalModelManager({ root, manifest });
           if ((await manager.getState()).kind !== 'ready') await manager.install();
           const state = await manager.getState();
           if (state.kind !== 'ready') throw new Error(`${manifest.id} did not become ready.`);
           paths.push(state.path);
         }
-        const formattingPath = paths.pop();
+        const formattingPath = model.formatting ? paths.pop() : undefined;
         const [modelPath, ...libraryPaths] = paths;
-        const runtime: LocalRuntime = { model: model.key, backend, modelPath, formattingPath,
+        const runtime: LocalRuntime = { model: model.key, engine: model.engine, backend, modelPath, formattingPath,
           ...(backend === 'cuda' ? { libraryPaths } : {}) };
         const worker = createManagedLocalTranscriber({ getModelPath: async () => modelPath, runtime,
-          getNumThreads: () => 10, startProcess: () => startLocalRuntimeProcess(runtime) });
+          numThreads: 10, startProcess: () => startLocalRuntimeProcess(runtime) });
         workers.push(worker);
-        const request = { audio, recognition: { language: 'en', task: 'transcribe' as const, dictionary: [], removeFillerWords: false } };
+        const request = { audio, recognition: { language: 'en', task: 'transcribe' as const, script: 'native' as const, dictionary: [], removeFillerWords: false } };
         await worker.warmup();
         const text = await worker.transcribe(request);
         if (!text.trim()) throw new Error(`${model.key}/${backend} returned an empty transcript.`);

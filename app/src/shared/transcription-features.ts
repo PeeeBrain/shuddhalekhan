@@ -1,4 +1,5 @@
 import { managedLocalSupportsDictionary } from './managed-local-selection';
+import { localModelInfo } from './local-models';
 import { hasControlCharacters as hasDictionaryControlCharacters } from '@shuddhalekhan/shared/validation';
 export { hasDictionaryControlCharacters };
 import type { AppConfig, TranscriptionSettingsPatch } from '../types/ipc';
@@ -10,15 +11,17 @@ type FeatureConfig = Pick<AppConfig, 'transcription' | 'managedLocal' | 'task' |
 
 
 
-export function resolveTranscriptionFeatures(config: FeatureConfig, localLanguages?: readonly string[]) {
+export function resolveTranscriptionFeatures(config: FeatureConfig) {
   const provider = config.transcription.activeProvider;
   const providers = config.transcription.providers;
-  const language: { kind: 'fixed'; value: 'en' | 'auto' } | { kind: 'select'; codes: readonly string[] | null } =
+  // A local model transcribes the languages it was trained on; one language needs no choice.
+  const local = provider === 'managed-local' ? localModelInfo(config.managedLocal.model) : undefined;
+  const language: { kind: 'fixed'; value: string } | { kind: 'select'; codes: readonly string[] | null } =
     provider === 'managed-local'
-      ? { kind: 'fixed', value: localLanguages && localLanguages.length > 1 ? 'auto' : 'en' }
+      ? local && local.languages.length > 1 ? { kind: 'select', codes: local.languages } : { kind: 'fixed', value: local?.languages[0] ?? 'en' }
       : { kind: 'select', codes: provider === 'sarvam' ? SARVAM_LANGUAGES.map(item => item.value) : null };
   let translation = false;
-  let automaticLanguageDetection = language.kind !== 'fixed' || language.value === 'auto';
+  let automaticLanguageDetection = provider === 'managed-local' ? local?.detectsLanguage === true : true;
   let dictionaryHints = true;
   let dictionaryMaxTerms: number | null = null;
   let dictionaryMaxTermLength: number | null = null;
@@ -77,8 +80,8 @@ export function resolveTranscriptionFeatures(config: FeatureConfig, localLanguag
 }
 
 /** Only active recognition options cross the provider boundary; saved vocabulary remains intact. */
-export function resolveRecognitionSettings(config: AppConfig, localLanguages?: readonly string[]) {
-  const features = resolveTranscriptionFeatures(config, localLanguages);
+export function resolveRecognitionSettings(config: AppConfig) {
+  const features = resolveTranscriptionFeatures(config);
   const incompatibleLocalVocabulary = config.transcription.activeProvider === 'managed-local'
     && getTranscriptionDictionaryError(config) !== null;
   return {
@@ -97,10 +100,16 @@ export function normalizeTranscriptionTransition(config: AppConfig, patch: Trans
   const features = resolveTranscriptionFeatures(next);
   if (!features.translation) next.task = 'transcribe';
   if (!features.scripts.includes(next.script)) next.script = 'roman';
-  // Local models ignore language hints; keep the saved preference for providers that accept them.
+  // A fixed language is applied at recognition time; keep the saved preference for engines that accept a choice.
   if (features.language.kind === 'select') {
+    const { codes } = features.language;
     if (next.transcription.activeProvider === 'sarvam' && !sarvamLanguageCode(next.language)) next.language = 'auto';
-    else if (!features.automaticLanguageDetection && next.language === 'auto') next.language = 'en';
+    else if (codes && next.transcription.activeProvider === 'managed-local' && !codes.includes(next.language)
+      && !(next.language === 'auto' && features.automaticLanguageDetection)) {
+      // Keep a regional choice (Sarvam's hi-IN) as its language when the model lists it.
+      const base = next.language.split('-')[0];
+      next.language = codes.includes(base) ? base : features.automaticLanguageDetection ? 'auto' : codes.includes('en') ? 'en' : codes[0];
+    } else if (!features.automaticLanguageDetection && next.language === 'auto') next.language = 'en';
   }
   return next;
 }

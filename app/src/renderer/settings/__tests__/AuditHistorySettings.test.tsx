@@ -46,6 +46,7 @@ function auditIpc(overrides: Pick<SettingsIpc, 'getAuditRuns' | 'getAuditRunDeta
     getManagedLocalModel: mock(unused),
     installManagedLocalModel: mock(unused),
     deleteManagedLocalModel: mock(unused),
+    cancelManagedLocalModelInstall: mock(unused),
     onManagedLocalModelStateChanged: mock(() => undefined),
     onOnboardingCompleted: mock(() => undefined),
     onAgentConfigChanged: mock(() => () => {}),

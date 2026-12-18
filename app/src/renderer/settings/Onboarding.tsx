@@ -9,6 +9,7 @@ import type { AppConfig, ManagedLocalModelState, RecordingActivationMode } from 
 import type { SettingsIpc } from './settings-ipc';
 import type { SettingsSectionId } from './settings-nav';
 import { useManagedLocalSnapshot } from './use-managed-local-snapshot';
+import { languageName, localModelInfo } from '../../shared/local-models';
 import { activeTrigger, useDesktopStatus } from './use-desktop-status';
 import { ipcErrorMessage } from './use-settings-persistence';
 import { Keycaps } from './ui/rows';
@@ -56,7 +57,8 @@ export function Onboarding({
   // GPU setup stays an explicit choice in Settings.
   const entry = snapshot?.catalog.find((item) => item.key === modelId);
   const legacy = entry?.cpu.legacy?.inUse ? entry.cpu.legacy : null;
-  const model = entry ? { name: entry.name, languages: entry.languages, ...entry.cpu } : null;
+  const info = localModelInfo(modelId);
+  const model = entry && info ? { name: info.name, languages: info.languages.map(languageName), ...entry.cpu } : null;
 
   const install = async () => {
     setInstallError('');
@@ -138,6 +140,10 @@ export function Onboarding({
                   <Button className="mt-4" onClick={() => void install()}>
                     {model.state.kind === 'error' ? actionLabel(model.state.action) : 'Download model'}
                   </Button>
+                ) : null}
+                {model.state.kind === 'downloading' ? (
+                  <Button className="mt-4" variant="secondary" onClick={() => void settingsIpc.cancelManagedLocalModelInstall({ model: modelId, backend: 'cpu' })
+                    .then(accept, () => void refresh())}>Cancel download</Button>
                 ) : null}
               </>
             ) : loadError ? (

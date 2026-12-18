@@ -72,6 +72,7 @@ import {
   managedLocalSnapshot,
   installManagedLocalModel,
   deleteManagedLocalModel,
+  cancelManagedLocalModel,
 } from './managed-local';
 import { applyDictationFormatter } from './dictation-formatter';
 import { getDictationFormatterApiKey } from './dictation-formatter-credential';
@@ -822,6 +823,7 @@ handle('browser-use:uninstall', async () => browserUseStatus(await browserUse.un
 
 handle('managed-local:get-model', managedLocalSnapshot);
 handle('managed-local:install-model', (_event, target: unknown) => installManagedLocalModel(target));
+handle('managed-local:cancel-install', (_event, target: unknown) => cancelManagedLocalModel(target));
 handle('managed-local:delete-model', (_event, target: unknown) => {
   if (recordingSession.isBusy()) throw new Error('Finish the current recording before deleting local model files.');
   return deleteManagedLocalModel(target);

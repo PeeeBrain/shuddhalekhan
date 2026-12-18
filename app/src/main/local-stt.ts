@@ -20,7 +20,7 @@ port.on('message', (event) => {
 async function handleMessage(message: unknown): Promise<void> {
   if (isLoadMessage(message)) {
     try {
-      const runtime = message.runtime ?? { model: 'parakeet' as const, backend: 'cpu' as const, modelPath: message.modelPath };
+      const runtime = message.runtime ?? { model: 'parakeet', engine: 'sherpa' as const, backend: 'cpu' as const, modelPath: message.modelPath };
       recognizer = await createLocalRecognizer(runtime, message.numThreads);
       // A real encode/decode catches missing CUDA dependencies and incompatible graphs before recording.
       await decodeManagedLocal(recognizer, { samples: new Float32Array(SAMPLE_RATE), sampleRate: SAMPLE_RATE });
@@ -39,7 +39,7 @@ async function handleMessage(message: unknown): Promise<void> {
   }
   try {
     const wave = decodePcm16Wave(message.audio);
-    const raw = await decodeManagedLocal(recognizer, wave, message.dictionary);
+    const raw = await decodeManagedLocal(recognizer, wave, message.dictionary, message.language);
     const text = message.removeFillerWords ? cleanFillerWords(raw) : raw;
     port.postMessage({ kind: 'result', requestId: message.requestId,
       text: recognizer.format?.(text, message.dictionary) ?? text });
@@ -49,7 +49,7 @@ async function handleMessage(message: unknown): Promise<void> {
 }
 
 const runtimeSchema = z.object({
-  model: z.enum(['parakeet', 'granite']), backend: z.enum(['cpu', 'cuda']), modelPath: z.string(), libraryPaths: z.array(z.string()).optional(),
+  model: z.string(), engine: z.enum(['sherpa', 'transcribe']), backend: z.enum(['cpu', 'cuda']), modelPath: z.string(), libraryPaths: z.array(z.string()).optional(),
   contextual: z.boolean().optional(),
   formattingPath: z.string().optional(),
 });
@@ -67,7 +67,7 @@ function isLoadMessage(message: unknown): message is {
 }
 
 function isTranscribeMessage(message: unknown): message is {
-  kind: 'transcribe'; requestId: string; audio: ArrayBuffer; dictionary: string[]; removeFillerWords: boolean;
+  kind: 'transcribe'; requestId: string; audio: ArrayBuffer; dictionary: string[]; removeFillerWords: boolean; language?: string;
 } {
   return Boolean(
     message && typeof message === 'object'
@@ -75,7 +75,8 @@ function isTranscribeMessage(message: unknown): message is {
     && 'requestId' in message && typeof message.requestId === 'string'
     && 'audio' in message && message.audio instanceof ArrayBuffer
     && 'dictionary' in message && localVocabularySchema.safeParse(message.dictionary).success
-    && 'removeFillerWords' in message && typeof message.removeFillerWords === 'boolean',
+    && 'removeFillerWords' in message && typeof message.removeFillerWords === 'boolean'
+    && (!('language' in message) || typeof message.language === 'string'),
   );
 }
 

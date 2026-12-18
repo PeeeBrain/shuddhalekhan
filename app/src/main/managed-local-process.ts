@@ -20,7 +20,7 @@ export async function startLocalRuntimeProcess(runtime: LocalRuntime) {
     serviceName: 'Shuddhalekhan local speech recognition', env, stdio: 'pipe',
   });
   const events = new EventEmitter();
-  let gpuVerified = runtime.backend !== 'cuda' || runtime.model !== 'parakeet';
+  let gpuVerified = runtime.backend !== 'cuda' || runtime.engine !== 'sherpa';
   let readyReceived = false;
   let verificationTimeout: ReturnType<typeof setTimeout> | undefined;
   let diagnostic = '';

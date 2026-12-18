@@ -11,7 +11,7 @@ import {
   validateWhisperLiveKitSettings,
 } from '../../shared/transcription-validation';
 import { isValidHttpFieldName } from '@shuddhalekhan/shared/validation';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ConfirmButton } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
@@ -50,7 +50,9 @@ import type {
 } from '../../types/ipc';
 import { useManagedLocalSnapshot } from './use-managed-local-snapshot';
 import { ipcErrorMessage } from './use-settings-persistence';
-import { DEFAULT_MANAGED_LOCAL } from '../../shared/managed-local-selection';
+import { DEFAULT_MANAGED_LOCAL, managedLocalDevice } from '../../shared/managed-local-selection';
+import { LOCAL_MODEL_INFO, languageName, localModelInfo } from '../../shared/local-models';
+import { LocalModelBrowser } from './LocalModelBrowser';
 import {
   getDictationConfigError,
   classifyFormatterEndpoint,
@@ -257,14 +259,14 @@ export function TranscriptionSettings({
   const localSelection = config.managedLocal ?? DEFAULT_MANAGED_LOCAL;
   const local = useManagedLocalSnapshot(
     settingsIpc,
-    provider === 'managed-local' ? `${localSelection.model}:${localSelection.devices[localSelection.model]}` : null,
+    provider === 'managed-local' ? `${localSelection.model}:${managedLocalDevice(localSelection)}` : null,
   );
   const localSnapshot = provider === 'managed-local' ? local.snapshot : null;
-  const features = resolveTranscriptionFeatures(config, localSnapshot?.model.languages);
+  const features = resolveTranscriptionFeatures(config);
   const credentialReady = useCredentialReady(providerCredentialKind(config, provider), settingsIpc);
   const status = providerStatus(config, credentialReady, localSnapshot ? localSnapshot.state.kind === 'ready' : null);
   const engineLabel = provider === 'managed-local'
-    ? localSnapshot?.catalog.find((item) => item.key === localSelection.model)?.name ?? localSnapshot?.model.name ?? 'Managed Local'
+    ? localModelInfo(localSelection.model)?.name ?? 'Managed Local'
     : provider === 'sarvam'
       ? SARVAM_MODEL_LABELS[config.transcription.providers.sarvam.model].replace(' (recommended)', '')
       : providerLabel(provider);
@@ -306,9 +308,14 @@ export function TranscriptionSettings({
   const { language: languageSupport } = features;
   const languageOptions = languageSupport.kind === 'fixed'
     ? []
-    : (provider === 'sarvam' ? SARVAM_LANGUAGES : WHISPER_LANGUAGES).filter((option) => option.value === 'auto'
-      ? features.automaticLanguageDetection
-      : languageSupport.codes?.includes(option.value) ?? true);
+    : provider === 'managed-local' && languageSupport.codes
+      // Every language the local model lists, English first, not only the ones cloud Whisper names.
+      ? [...features.automaticLanguageDetection ? [{ value: 'auto', label: 'Auto-detect' }] : [],
+        ...[...languageSupport.codes].sort((a, b) => Number(b === 'en') - Number(a === 'en') || languageLabel(a).localeCompare(languageLabel(b)))
+          .map((code) => ({ value: code, label: languageLabel(code) }))]
+      : (provider === 'sarvam' ? SARVAM_LANGUAGES : WHISPER_LANGUAGES).filter((option) => option.value === 'auto'
+        ? features.automaticLanguageDetection
+        : languageSupport.codes?.includes(option.value) ?? true);
   // Sarvam accepts plain codes like `hi` as `hi-IN`; show the mapped option instead of a blank select.
   const languageValue = provider === 'sarvam'
     ? sarvamLanguageCode(config.language) ?? config.language
@@ -533,13 +540,20 @@ export function TranscriptionSettings({
           />
         ) : null}
         {languageSupport.kind === 'fixed' ? (
-          <ReadOnlyRow
-            label="Spoken language"
-            value={languageLabel(languageSupport.value)}
-            description={languageSupport.value === 'auto'
-              ? `The installed model detects its supported languages automatically: ${localSnapshot?.model.languages.join(', ')}.`
-              : `${engineLabel} transcribes English only.`}
-          />
+          // A previous multilingual Parakeet install stays in use until its update is installed.
+          localSnapshot && localSnapshot.model.languages.length > 1 ? (
+            <ReadOnlyRow
+              label="Spoken language"
+              value="Auto-detect"
+              description={`The installed model detects its supported languages automatically: ${localSnapshot.model.languages.join(', ')}.`}
+            />
+          ) : (
+            <ReadOnlyRow
+              label="Spoken language"
+              value={languageLabel(languageSupport.value)}
+              description={`${engineLabel} transcribes ${languageLabel(languageSupport.value)} only.`}
+            />
+          )
         ) : (
           <SelectRow
             label="Spoken language"
@@ -599,16 +613,19 @@ function providerLabel(provider: TranscriptionProviderId): string {
 function languageLabel(code: string): string {
   return WHISPER_LANGUAGES.find((option) => option.value === code)?.label
     ?? SARVAM_LANGUAGES.find((option) => option.value === code)?.label
-    ?? code;
+    ?? languageName(code);
 }
 
 /** Explains what main changed while saving a transition, or null when it saved what was asked. */
 function describeNormalization(requested: AppConfig, saved: AppConfig): string | null {
-  const engine = providerLabel(saved.transcription.activeProvider);
+  const engine = saved.transcription.activeProvider === 'managed-local'
+    ? localModelInfo(saved.managedLocal.model)?.name ?? providerLabel('managed-local')
+    : providerLabel(saved.transcription.activeProvider);
   const notes: string[] = [];
   if (requested.task !== saved.task) notes.push(`Task is now Transcribe because ${engine} doesn't translate.`);
   if (requested.script !== saved.script) notes.push(`Output script is now Roman because ${engine} doesn't write code-mixed text.`);
-  if (requested.language !== saved.language) {
+  // hi-IN saved as hi is the same language, not a change worth a notice.
+  if (requested.language.split('-')[0] !== saved.language.split('-')[0]) {
     notes.push(`Spoken language is now ${languageLabel(saved.language)} because ${engine} doesn't support ${languageLabel(requested.language)}.`);
   }
   return notes.join(' ') || null;
@@ -673,11 +690,18 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
   transition: Transition;
 }) {
   const selection = config.managedLocal ?? DEFAULT_MANAGED_LOCAL;
-  const device = selection.devices[selection.model];
+  const device = managedLocalDevice(selection);
   const { snapshot, loadError, refresh, accept } = local;
-  const [busy, setBusy] = useState(false);
+  // Models with an install, cancel or delete in flight; each model's actions are serial, models run in parallel.
+  const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
+  const busy = busyKeys.has(selection.model);
   const [error, setError] = useState('');
-  const modelGroupName = useId();
+  // A download outlives the render that started it; its switch reads the selection as it is when it finishes.
+  const latestSelection = useRef<typeof selection | null>(selection);
+  useEffect(() => {
+    latestSelection.current = selection;
+    return () => { latestSelection.current = null; };
+  }, [selection]);
   const deviceErrorId = useId();
   const [draftThreads, setDraftThreads] = useState<number | null>(null);
   const threadsId = useId();
@@ -695,6 +719,8 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
 
   const catalog = snapshot?.catalog;
   const entry = catalog?.find((item) => item.key === selection.model);
+  const info = localModelInfo(selection.model);
+  const modelName = info?.name ?? snapshot?.model.name ?? 'this model';
   const cpu: ManagedLocalArtifact | null = entry?.cpu ?? null;
   const gpu = entry?.cuda;
   const runtime = snapshot?.runtime;
@@ -706,70 +732,88 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
     devices: { ...selection.devices, [selection.model]: next },
   }, FIELD_ID_LOCAL_DEVICE);
 
-  // shortcut: artifact actions are serial; allow parallel downloads if main supports them.
-  const runAction = async (backend: ManagedLocalTarget['backend'], action: 'install' | 'delete' | 'delete-legacy') => {
-    const target = entry ? { model: selection.model, backend } : undefined;
+  const setKeyBusy = (key: string, value: boolean) => setBusyKeys((current) => {
+    const next = new Set(current);
+    if (value) next.add(key); else next.delete(key);
+    return next;
+  });
+  const runAction = async (target: ManagedLocalTarget, action: 'install' | 'cancel' | 'delete' | 'delete-legacy') => {
     setError('');
-    setBusy(true);
+    if (action !== 'cancel') setKeyBusy(target.model, true);
     try {
-      accept(await (action === 'install'
-        ? settingsIpc.installManagedLocalModel(target)
-        : settingsIpc.deleteManagedLocalModel(target && action === 'delete-legacy' ? { ...target, legacy: true } : target)));
+      const next = await (action === 'install' ? settingsIpc.installManagedLocalModel(target)
+        : action === 'cancel' ? settingsIpc.cancelManagedLocalModelInstall(target)
+          : settingsIpc.deleteManagedLocalModel(action === 'delete-legacy' ? { ...target, legacy: true } : target));
+      accept(next);
+      return next;
     } catch (actionError) {
-      setError(ipcErrorMessage(actionError, action === 'install'
-        ? 'Installation failed. Retry.'
-        : 'Could not delete these files. Retry.'));
+      setError(ipcErrorMessage(actionError, action === 'install' ? 'Installation failed. Retry.'
+        : action === 'cancel' ? 'Could not cancel the download. Retry.' : 'Could not delete these files. Retry.'));
       void refresh();
+      return null;
     } finally {
-      setBusy(false);
+      if (action !== 'cancel') setKeyBusy(target.model, false);
     }
   };
+  const switchModel = (key: string, from = selection) => void transition({ managedLocal: { ...from, model: key } }, FIELD_ID_LOCAL_MODEL);
+  // Counts the user's own model choices, so a download never overrides one made while it ran, even a return to the first model.
+  const modelChoices = useRef(0);
+  // Downloads the user cancelled: their files may still finish for another setup, but must not take over Dictation.
+  const cancelledDownloads = useRef(new Set<string>());
+  const chooseModel = (key: string) => {
+    modelChoices.current++;
+    switchModel(key);
+  };
+  const cancelDownload = (key: string) => {
+    cancelledDownloads.current.add(key);
+    void runAction({ model: key, backend: 'cpu' }, 'cancel');
+  };
+  /** Downloads a model's CPU files, then switches to it unless the user chose or cancelled meanwhile, or left Settings. */
+  const downloadModel = async (key: string) => {
+    cancelledDownloads.current.delete(key);
+    const startedWith = selection.model;
+    const choices = modelChoices.current;
+    const next = await runAction({ model: key, backend: 'cpu' }, 'install');
+    const files = next?.catalog.find((item) => item.key === key);
+    const latest = latestSelection.current;
+    if (!files || files.cpu.state.kind !== 'ready' || !latest || cancelledDownloads.current.has(key)) return;
+    if (modelChoices.current !== choices || latest.model !== startedWith || startedWith === key) return;
+    // A saved GPU-only choice for this model would refuse to run without its GPU files; leave the working model selected.
+    if (managedLocalDevice(latest, key) === 'cuda' && files.cuda && files.cuda.state.kind !== 'ready') return;
+    switchModel(key, latest);
+  };
+  const spokenLanguage = config.language !== 'auto' && LOCAL_MODEL_INFO.some((model) => model.languages.includes(config.language))
+    ? config.language : 'all';
 
   return (
     <div className="border-b border-border/50 py-3.5">
-      {catalog && catalog.length > 1 ? (
-        <fieldset className="divide-y divide-border/60">
-          <legend className="mb-1 text-sm font-medium">Local speech model</legend>
-          {catalog.map((item) => {
-            const selected = item.key === selection.model;
-            return (
-              <label key={item.key} className="flex cursor-pointer items-start gap-3 py-3">
-                <input
-                  type="radio"
-                  name={modelGroupName}
-                  value={item.key}
-                  checked={selected}
-                  className="mt-1 accent-primary"
-                  // The model decides language and dictionary support, so main normalizes the switch.
-                  onChange={() => void transition({ managedLocal: { ...selection, model: item.key } }, FIELD_ID_LOCAL_MODEL)}
-                />
-                <span className="min-w-0 space-y-0.5">
-                  <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                    {item.name}
-                    {item.key === DEFAULT_MANAGED_LOCAL.model ? <Tag tone="info">Recommended</Tag> : null}
-                  </span>
-                  <span className="block text-xs leading-5 text-muted-foreground">{item.description}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {[
-                      item.languages.join(', '),
-                      item.cpu.state.kind === 'ready' || item.cpu.legacy?.inUse ? 'Installed' : null,
-                      item.cuda?.state.kind === 'ready' ? 'GPU ready' : null,
-                    ].filter(Boolean).join(' · ')}
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-          {persistence.fieldErrors[FIELD_ID_LOCAL_MODEL] ? (
-            <p role="alert" className="text-xs text-destructive">{persistence.fieldErrors[FIELD_ID_LOCAL_MODEL]}</p>
-          ) : null}
-        </fieldset>
-      ) : (
-        <p className="text-sm font-medium">
-          Local speech model
-          {snapshot ? <span className="ml-2 text-xs font-normal text-muted-foreground">{entry?.name ?? snapshot.model.name}</span> : null}
+      <div className="space-y-0.5">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          {info?.name ?? 'Local speech model'}
+          {selection.model === DEFAULT_MANAGED_LOCAL.model ? <Tag tone="info">Recommended</Tag> : null}
         </p>
-      )}
+        {info ? <p className="text-xs leading-5 text-muted-foreground">{info.description}</p> : null}
+        {persistence.fieldErrors[FIELD_ID_LOCAL_MODEL] ? (
+          <p role="alert" className="text-xs text-destructive">{persistence.fieldErrors[FIELD_ID_LOCAL_MODEL]}</p>
+        ) : null}
+      </div>
+      <Disclosure label={`Choose from ${LOCAL_MODEL_INFO.length} local models`} className="mt-3 border-t border-border/50 pt-3">
+        <LocalModelBrowser
+          entries={catalog ?? []}
+          selected={selection.model}
+          initialLanguage={spokenLanguage}
+          busy={busyKeys}
+          languageLabel={languageLabel}
+          onDownload={(key) => void downloadModel(key)}
+          onCancel={cancelDownload}
+          onUse={chooseModel}
+          onDelete={(key) => {
+            const files = catalog?.find((item) => item.key === key)?.cpu;
+            // A model running on a previous release's files deletes those.
+            void runAction({ model: key, backend: 'cpu' }, files?.state.kind !== 'ready' && files?.legacy?.inUse ? 'delete-legacy' : 'delete');
+          }}
+        />
+      </Disclosure>
       {!snapshot ? (
         <p className="mt-1 text-xs text-muted-foreground">{loadError ? 'Could not check local speech models.' : 'Checking status…'}</p>
       ) : null}
@@ -805,18 +849,21 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
       {/* Keyed by model so a delete question asked about one model never outlives the selection. */}
       {cpu ? (
         <div key={selection.model} className="mt-2 divide-y divide-border/50 border-t border-border/50">
-          <p className="py-3 text-xs leading-5 text-muted-foreground">
-            Setup includes local punctuation and capitalization for CPU and GPU. Existing installs keep working; install any remaining files to enable it.
-          </p>
+          {info?.builtIn ? (
+            <p className="py-3 text-xs leading-5 text-muted-foreground">
+              Setup includes local punctuation and capitalization for CPU and GPU. Existing installs keep working; install any remaining files to enable it.
+            </p>
+          ) : null}
           <ArtifactRow
-            title={entry ? 'CPU files' : 'Model files'}
-            modelName={entry?.name ?? snapshot?.model.name ?? 'this model'}
+            title="CPU files"
+            modelName={modelName}
             artifact={cpu}
             installLabel={cpu.legacy?.inUse ? 'Install update' : 'Install'}
-            deleteLabel={entry ? 'Delete CPU files' : 'Delete model'}
+            deleteLabel="Delete CPU files"
             busy={busy}
-            onInstall={() => void runAction('cpu', 'install')}
-            onDelete={() => void runAction('cpu', 'delete')}
+            onInstall={() => void runAction({ model: selection.model, backend: 'cpu' }, 'install')}
+            onCancel={() => void runAction({ model: selection.model, backend: 'cpu' }, 'cancel')}
+            onDelete={() => void runAction({ model: selection.model, backend: 'cpu' }, 'delete')}
           />
           {cpu.legacy ? (
             <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
@@ -837,20 +884,23 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
                     : `These files are no longer used. Frees ${formatMegabytes(cpu.legacy.installedBytes)}.`,
                   confirmLabel: 'Delete',
                 }}
-                onConfirm={() => void runAction('cpu', 'delete-legacy')}>Delete previous files</ConfirmButton>
+                onConfirm={() => void runAction({ model: selection.model, backend: 'cpu' }, 'delete-legacy')}>Delete previous files</ConfirmButton>
             </div>
           ) : null}
           {gpu && showGpuFiles ? (
             <ArtifactRow
               title="GPU files"
-              modelName={entry?.name ?? 'this model'}
+              modelName={modelName}
               artifact={gpu}
               optional
               installLabel="Install"
               deleteLabel="Delete GPU files"
+              deleteNote={selection.model === 'parakeet' ? undefined
+                : 'Every local model except Parakeet shares these GPU files, so they all lose GPU support.'}
               busy={busy}
-              onInstall={() => void runAction('cuda', 'install')}
-              onDelete={() => void runAction('cuda', 'delete')}
+              onInstall={() => void runAction({ model: selection.model, backend: 'cuda' }, 'install')}
+              onCancel={() => void runAction({ model: selection.model, backend: 'cuda' }, 'cancel')}
+              onDelete={() => void runAction({ model: selection.model, backend: 'cuda' }, 'delete')}
             />
           ) : null}
         </div>
@@ -921,7 +971,8 @@ function RuntimeStatus({ runtime }: { runtime: ManagedLocalModelSnapshot['runtim
   );
 }
 
-function ArtifactRow({ title, modelName, artifact, optional = false, installLabel, deleteLabel, busy, onInstall, onDelete }: {
+function ArtifactRow({ title, modelName, artifact, optional = false, installLabel, deleteLabel, deleteNote, busy, onInstall, onCancel, onDelete }: {
+  deleteNote?: string;
   title: string;
   modelName: string;
   artifact: ManagedLocalArtifact;
@@ -930,6 +981,7 @@ function ArtifactRow({ title, modelName, artifact, optional = false, installLabe
   deleteLabel: string;
   busy: boolean;
   onInstall: () => void;
+  onCancel: () => void;
   onDelete: () => void;
 }) {
   const { state } = artifact;
@@ -960,11 +1012,13 @@ function ArtifactRow({ title, modelName, artifact, optional = false, installLabe
         <ConfirmButton disabled={busy}
           confirm={{
             title: `${deleteLabel} for ${modelName}?`,
-            description: `Using ${optional ? 'the GPU' : 'this model'} again means downloading these files again.`,
+            description: [deleteNote, `Using ${optional ? 'the GPU' : 'this model'} again means downloading these files again.`].filter(Boolean).join(' '),
             confirmLabel: 'Delete',
           }}
           onConfirm={onDelete}>{deleteLabel}</ConfirmButton>
-      ) : state.kind === 'downloading' || state.kind === 'installing' ? null : (
+      ) : state.kind === 'downloading' ? (
+        <Button variant="ghost" size="sm" aria-label={`Cancel ${title} download`} onClick={onCancel}><X aria-hidden /> Cancel</Button>
+      ) : state.kind === 'installing' ? null : (
         <Button size="sm" variant={optional && state.kind !== 'error' ? 'secondary' : 'default'} disabled={busy} onClick={onInstall}>
           {state.kind === 'error'
             ? state.action === 'resume' ? 'Resume' : state.action === 'repair' ? 'Repair' : 'Retry'

@@ -48,7 +48,7 @@ function rig({ failLoad = false, crashDecode = false, startup, identity = { devi
       await startup;
       return (selection.devices[selection.model] === 'auto' ? ['cuda', 'cpu'] as const
         : [selection.devices[selection.model] === 'cuda' ? 'cuda' : 'cpu'] as const)
-        .map(backend => ({ model: selection.model, backend, modelPath: 'model' }));
+        .map(backend => ({ model: selection.model, engine: 'sherpa' as const, backend, modelPath: 'model' }));
     },
     createWorker(runtime, numThreads) {
       return createManagedLocalTranscriber({ getModelPath: async () => runtime.modelPath,
@@ -65,6 +65,16 @@ function rig({ failLoad = false, crashDecode = false, startup, identity = { devi
 }
 
 describe('Managed Local recording decode', () => {
+  it("caps a recording at the model's hard audio limit, so a long take stops instead of failing after the user finishes", async () => {
+    const { engine, settings } = rig();
+    settings.selection.devices['canary-180m-flash'] = 'cpu';
+    try {
+      expect(engine.forRecording().capabilities.maxDurationSeconds).toBeNull();
+      settings.selection.model = 'canary-180m-flash';
+      expect(engine.forRecording().capabilities.maxDurationSeconds).toBe(400);
+    } finally { await engine.shutdown(); }
+  });
+
   it('decodes with the model, device and threads the recording began with, and reuses the warm worker', async () => {
     const { engine, settings, processes } = rig();
     settings.selection.devices.parakeet = 'cpu';

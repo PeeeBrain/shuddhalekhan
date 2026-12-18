@@ -271,6 +271,9 @@ export async function checkTranscriptionReadiness(
 ): Promise<import('../types/ipc').TranscriptionReadiness> {
   const provider = config.transcription.activeProvider;
   if (provider === 'managed-local') {
+    // A saved language the selected model cannot transcribe blocks recording; say so before warming up.
+    const settingsError = validateProviderReadiness(provider, config, credentialVault)[0];
+    if (settingsError) return { providerId: provider, state: 'unavailable' as const, message: settingsError, checkedAt: new Date().toISOString() };
     const state = await getManagedLocalModelManager().getState();
     if (state.kind === 'ready') {
       try {

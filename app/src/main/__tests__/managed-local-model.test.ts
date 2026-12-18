@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import {
   createManagedLocalModelManager,
+  InstallCancelled,
   replaceDirectory,
   selectArchiveMembers,
   validateArchiveEntries,
@@ -64,6 +65,71 @@ describe('managed local model lifecycle', () => {
     expect(await readFile(join(root, 'test-model-1/encoder.onnx'))).toEqual(onnx);
     expect(await readFile(join(root, 'test-model-1/encoder.weights'))).toEqual(weights);
   });
+  it('cancels a download mid-stream, discards its partial file and reports the model as not downloaded', async () => {
+    const root = await tempRoot();
+    const bytes = new TextEncoder().encode('gguf weights that never finish');
+    const states: string[] = [];
+    let sent!: () => void;
+    const firstChunk = new Promise<void>(resolve => { sent = resolve; });
+    const manager = createManagedLocalModelManager({ root,
+      manifest: { id: 'catalogue-model', version: 'abc1234', name: 'Catalogue model', languages: ['en'], installedBytes: bytes.byteLength,
+        downloadBytes: bytes.byteLength, requiredFiles: ['model.gguf'],
+        files: [{ name: 'model.gguf', url: 'https://models.example/model.gguf', bytes: bytes.byteLength,
+          sha256: createHash('sha256').update(bytes).digest('hex') }] },
+      // Sends the first half, then stalls until the request is aborted, like a slow multi-GB download.
+      fetchArtifact: async (_url, init) => new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.slice(0, 10));
+          sent();
+          init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+        },
+      })),
+      onStateChanged: state => states.push(state.kind),
+    });
+
+    const install = manager.install();
+    await firstChunk;
+    await manager.cancel();
+
+    await expect(install).rejects.toBeInstanceOf(InstallCancelled);
+    expect(states).toContain('downloading');
+    expect(states.at(-1)).toBe('missing');
+    expect(await manager.getInstallState()).toEqual({ kind: 'missing', modelId: 'catalogue-model' });
+    await expect(access(join(root, 'catalogue-model-abc1234.partial-model.gguf'))).rejects.toThrow();
+  });
+
+  it('downloads again for an install that starts while a cancelled download is still cleaning up', async () => {
+    // Another setup sharing this file asks for it right after the user cancelled their own download.
+    const root = await tempRoot();
+    const bytes = new TextEncoder().encode('shared gguf weights');
+    let requests = 0;
+    let sent!: () => void;
+    const firstChunk = new Promise<void>(resolve => { sent = resolve; });
+    const manager = createManagedLocalModelManager({ root,
+      manifest: { id: 'shared-model', version: 'abc1234', name: 'Shared model', languages: ['en'], installedBytes: bytes.byteLength,
+        downloadBytes: bytes.byteLength, requiredFiles: ['model.gguf'],
+        files: [{ name: 'model.gguf', url: 'https://models.example/model.gguf', bytes: bytes.byteLength,
+          sha256: createHash('sha256').update(bytes).digest('hex') }] },
+      fetchArtifact: async (_url, init) => ++requests > 1 ? new Response(bytes) : new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.slice(0, 5));
+          sent();
+          init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+        },
+      })),
+    });
+
+    const cancelled = manager.install();
+    await firstChunk;
+    const cancelling = manager.cancel();
+    const fresh = manager.install();
+    await cancelling;
+
+    await expect(cancelled).rejects.toBeInstanceOf(InstallCancelled);
+    await fresh;
+    expect((await manager.getInstallState()).kind).toBe('ready');
+  });
+
   it('names selected members as the archive spells them, so GNU tar finds "./"-prefixed entries', () => {
     // Upstream punctuation archives are packed with "./"; GNU tar needs exact member names.
     const listing = ['./', './test-model/', './test-model/tokens.txt', './test-model/unused.bin'];

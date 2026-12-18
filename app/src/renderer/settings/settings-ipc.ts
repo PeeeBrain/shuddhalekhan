@@ -57,6 +57,7 @@ export interface SettingsIpc {
   /** Omit `target` for the selected model's primary install (Auto means CPU). */
   installManagedLocalModel: (target?: ManagedLocalTarget) => Promise<ManagedLocalModelSnapshot>;
   deleteManagedLocalModel: (target?: ManagedLocalDeleteTarget) => Promise<ManagedLocalModelSnapshot>;
+  cancelManagedLocalModelInstall: (target: ManagedLocalTarget) => Promise<ManagedLocalModelSnapshot>;
   onManagedLocalModelStateChanged: (callback: (state: ManagedLocalModelState) => void) => Unsubscribe | undefined;
   getComputerUseStatus: () => Promise<ComputerUseStatus>;
   installComputerUse: () => Promise<ComputerUseStatus>;
@@ -164,6 +165,7 @@ export function createSettingsIpc(electronAPI: ElectronAPI | undefined): Setting
     getManagedLocalModel: () => requireElectronApi(electronAPI).invoke('managed-local:get-model'),
     installManagedLocalModel: (target) => requireElectronApi(electronAPI).invoke('managed-local:install-model', target),
     deleteManagedLocalModel: (target) => requireElectronApi(electronAPI).invoke('managed-local:delete-model', target),
+    cancelManagedLocalModelInstall: (target) => requireElectronApi(electronAPI).invoke('managed-local:cancel-install', target),
     onManagedLocalModelStateChanged: (callback) => requireElectronApi(electronAPI).subscribe('managed-local:model-state-changed', callback),
     getComputerUseStatus: () => requireElectronApi(electronAPI).invoke('computer-use:get-status'),
     installComputerUse: () => requireElectronApi(electronAPI).invoke('computer-use:install'),
