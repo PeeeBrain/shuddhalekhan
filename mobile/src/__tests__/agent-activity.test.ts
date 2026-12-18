@@ -219,6 +219,17 @@ test('Clear still targets the saved answer after a failed deletion followed by D
   expect(controller.getSnapshot()).toMatchObject({ transcript: '', response: '', runId: null, savedAnswerKept: false });
 });
 
+test('cancelling an Agent recording says no tool could have started', async () => {
+  const { port } = activityPort();
+  const controller = controllerFor('http://127.0.0.1:1', port);
+  await controller.initialize();
+  await controller.startRecording('agent');
+  expect(controller.getSnapshot().phase).toBe('recording');
+  controller.cancel();
+  await when(controller, () => controller.getSnapshot().phase === 'idle');
+  expect(controller.getSnapshot().status).toBe('Command cancelled.');
+});
+
 test('a later run that removes the saved answer drops the still-saved card', async () => {
   let attempts = 0;
   const { port } = activityPort({ recover: async () => ({ runId: 'saved-run', phase: 'completed', response: 'An older answer.' }),

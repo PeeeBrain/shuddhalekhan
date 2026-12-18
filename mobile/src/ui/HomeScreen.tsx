@@ -150,7 +150,7 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
             </Card>
           ) : null}
 
-          {phase === 'loading' && error ? null : writing ? (
+          {writing && phase === 'loading' && error ? null : writing ? (
             <>
               {idle ? (
                 <View style={home.tools}>

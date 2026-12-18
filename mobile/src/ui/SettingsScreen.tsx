@@ -171,7 +171,7 @@ export function SettingsScreen({ app, initialPage, initialDraft, onClose }: { ap
 
           <NavigationDestination value="style">
             <Page actions={actions} title="Style">
-              {dictation.preferences ? <StylePicker preferences={dictation.preferences} update={dictation.update} /> : null}
+              {dictation.preferences ? <StylePicker preferences={dictation.preferences} update={dictation.update} language={app.settings.language} /> : null}
             </Page>
           </NavigationDestination>
 

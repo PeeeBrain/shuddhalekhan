@@ -8,7 +8,7 @@ import {
   monospacedDigit, pickerStyle, submitLabel, tag, textInputAutocapitalization,
 } from '@expo/ui/swift-ui/modifiers';
 import { styleLabel, vocabularySummary, type DictationPreferences, type DictationStyle, type SessionMinutes } from '../dictation-preferences';
-import { isParakeetLanguage, languageLabel } from '../languages';
+import { isParakeetLanguage, languageBase, languageLabel } from '../languages';
 import { agentCredentialsReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
 import { color } from './kit';
@@ -76,9 +76,11 @@ export function DictationOutput({ dictation }: { dictation: Dictation }) {
   );
 }
 
-export function StylePicker({ preferences, update }: { preferences: DictationPreferences; update: Update }) {
+export function StylePicker({ preferences, update, language }: { preferences: DictationPreferences; update: Update; language: string }) {
+  const footer = preferences.style === 'legacy' ? 'Original formatting. Pick a style to switch.'
+    : languageBase(language) !== 'en' ? 'Choose English in Transcription settings to use Polished, Casual, or Notes.' : '';
   return (
-    <Section title="" footer={<Text>{preferences.style === 'legacy' ? 'Original formatting. Pick a style to switch.' : 'Choose English in Transcription settings to use Polished, Casual, or Notes.'}</Text>}>
+    <Section title="" footer={footer ? <Text>{footer}</Text> : undefined}>
       <Picker
         label="Style"
         selection={preferences.style}

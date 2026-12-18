@@ -469,12 +469,14 @@ export class MobileController {
         : error ? { ...base, phase: 'failed', status: 'Open Shuddhalekhan for details.' }
         : { ...base, phase: 'completed', status: '', response: this.state.response.slice(0, 200_000) });
     }
+    // Tools can only have started once the agent was running.
+    const agentRan = this.state.phase === 'running' || this.state.phase === 'awaitingApproval';
     this.operation = null;
     this.keyboardRun = false;
     this.approvalDecision = null;
     this.update({ phase: 'idle', approval: null, approvalNotified: false,
       status: this.state.intent === 'dictation' ? (operation.takeKept ? 'Done.' : active.signal.aborted ? 'Take discarded.' : error ? 'Dictation failed.' : 'Done.')
-        : this.interrupted ? 'Interrupted. Tools already started may still finish. Start a new command when ready.' : active.signal.aborted ? 'Cancelled. Tools already started may still finish.' : error ? 'Could not complete the command.' : 'Done.',
+        : this.interrupted ? 'Interrupted. Tools already started may still finish. Start a new command when ready.' : active.signal.aborted ? (agentRan ? 'Cancelled. Tools already started may still finish.' : 'Command cancelled.') : error ? 'Could not complete the command.' : 'Done.',
       error: active.signal.aborted ? null : error ? settingsError(error) : null,
     });
   }
