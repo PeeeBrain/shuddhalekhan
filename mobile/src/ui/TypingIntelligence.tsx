@@ -36,8 +36,8 @@ function useTapLearning() {
 
 const status: Record<TapLearningState['kind'], { title: string; detail: string }> = {
   off: { title: 'Off', detail: 'Turning learning off keeps your tap data until you reset it.' },
-  turningOn: { title: 'Waiting for Keyboard', detail: 'Turns on once the keyboard picks it up with Full Access.' },
-  resetPending: { title: 'Reset Pending', detail: 'Resets once the keyboard picks it up with Full Access.' },
+  turningOn: { title: 'Waiting for Keyboard', detail: 'Switch to Shuddhalekhan during a keyboard session with Full Access.' },
+  resetPending: { title: 'Reset Pending', detail: 'Switch to Shuddhalekhan during a keyboard session with Full Access to finish resetting.' },
   sessionOnly: { title: 'Learning (Temporary)', detail: 'Without Full Access, learned taps are forgotten when the keyboard closes.' },
   learning: { title: 'Learning', detail: 'Autocorrect uses your taps once it has enough of them.' },
   standingBy: { title: 'Not in Use', detail: 'Your recent taps fit the standard keys better, or your keyboard language doesn’t use tap learning.' },

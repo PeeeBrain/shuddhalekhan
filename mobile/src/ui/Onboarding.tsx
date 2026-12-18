@@ -8,6 +8,7 @@ import { transcriptionReady } from '../providers';
 import type { useMobileApp } from '../useMobileApp';
 import { ActionRow, Button, ReducedMotionContext, color, styles as kit, type } from './kit';
 import type { SettingsPage } from './SettingsScreen';
+import type { MobileSettings } from '../settings';
 import { useDictation } from './useDictation';
 
 type App = ReturnType<typeof useMobileApp>;
@@ -18,7 +19,7 @@ type Step = 'welcome' | 'microphone' | 'model';
  * prompt from an explicit tap, and an offer to download Parakeet when nothing can transcribe yet.
  * Every step can be skipped; Home and Settings cover anything left undone. `onDone` may name a Settings page to open.
  */
-export function Onboarding({ app, onDone }: { app: App; onDone: (page?: SettingsPage) => void }) {
+export function Onboarding({ app, onDone }: { app: App; onDone: (page?: SettingsPage, draft?: Partial<MobileSettings>) => void }) {
   const { readiness, requestMicrophone } = useDictation();
   const [step, setStep] = useState<Step>('welcome');
   const microphone = readiness?.microphone ?? 'undetermined';
@@ -43,13 +44,6 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
     } finally {
       setStarting(false);
     }
-  };
-  // A failed download already switched the source to On This iPhone; switch back so Transcription opens on Speech Provider.
-  const chooseProvider = async () => {
-    if (settings.transcriptionSource === 'on-device' && localModel.kind !== 'ready') {
-      await app.saveSettings({ ...settings, transcriptionSource: 'endpoint' }).catch(() => undefined);
-    }
-    onDone('transcription');
   };
 
   return (
@@ -82,14 +76,14 @@ export function Onboarding({ app, onDone }: { app: App; onDone: (page?: Settings
             )}
           </Page>
         ) : (
-          <ModelStep app={app} starting={starting} microphoneOff={microphone === 'denied'} onDownload={() => { void download(); }} onDone={onDone} onProvider={() => { void chooseProvider(); }} />
+          <ModelStep app={app} starting={starting} microphoneOff={microphone === 'denied'} onDownload={() => { void download(); }} onDone={onDone} onProvider={() => onDone('transcription', { transcriptionSource: 'endpoint' })} />
         )}
       </Reveal>
     </SafeAreaView>
   );
 }
 
-function ModelStep({ app, starting, microphoneOff, onDownload, onDone, onProvider }: { app: App; starting: boolean; microphoneOff: boolean; onDownload: () => void; onProvider: () => void; onDone: (page?: SettingsPage) => void }) {
+function ModelStep({ app, starting, microphoneOff, onDownload, onDone, onProvider }: { app: App; starting: boolean; microphoneOff: boolean; onDownload: () => void; onProvider: () => void; onDone: (page?: SettingsPage, draft?: Partial<MobileSettings>) => void }) {
   const model = app.localModel;
   const ready = model.kind === 'ready' && !microphoneOff;
   const busy = app.phase !== 'idle' || starting;

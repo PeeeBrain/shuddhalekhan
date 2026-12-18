@@ -67,12 +67,19 @@ export function HomeScreen({ app, picked, setPicked, onOpenSettings, onReviewApp
   // "Done." stays off screen but is still spoken, so a finished run is never silent. Nothing is spoken while
   // the microphone is opening or recording: it would hear it, and the button already says what is happening.
   const micOpen = phase === 'requestingPermission' || phase === 'recording';
-  const spoken = micOpen ? '' : error || app.activityNotice || line || (status === 'Done.' ? status : '');
+  const spoken = micOpen ? '' : error || line || (status === 'Done.' ? status : '');
   const mounted = useRef(false);
   useEffect(() => {
     if (mounted.current && spoken) AccessibilityInfo.announceForAccessibility(spoken);
     mounted.current = true;
   }, [spoken]);
+  // Notices (an expired approval, background work stopped) are announced once each, apart from progress.
+  const notice = micOpen ? '' : app.activityNotice;
+  const noticeMounted = useRef(false);
+  useEffect(() => {
+    if (noticeMounted.current && notice) AccessibilityInfo.announceForAccessibility(notice);
+    noticeMounted.current = true;
+  }, [notice]);
 
   return (
     <SafeAreaView style={home.screen}>
@@ -344,8 +351,7 @@ function KeyboardSession({ app, denied, minutes, onSetUp }: { app: App; denied: 
   const model = app.localModel;
   const detail = !supported ? `Parakeet doesn’t support ${languageLabel(app.settings.language)}.`
     : model.kind === 'unavailable' ? 'Update Shuddhalekhan to use Parakeet.'
-      : model.kind === 'downloading' ? `Downloading Parakeet… ${Math.round(model.fraction * 100)}%`
-        : model.kind === 'installing' || app.preparingModel ? 'Preparing Parakeet…'
+      : model.kind === 'downloading' || model.kind === 'installing' || model.kind === 'checking' || app.preparingModel ? 'Available when Parakeet is ready.'
           : !ready ? 'Needs the on-device Parakeet model.'
             : denied ? 'Needs microphone access.'
               : session.endedReason ? `Last session ended: ${session.endedReason.replace(/\.?$/, '.')}`

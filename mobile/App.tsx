@@ -9,6 +9,7 @@ import { speech } from './src/native-speech';
 import { HomeScreen } from './src/ui/HomeScreen';
 import { Onboarding } from './src/ui/Onboarding';
 import { SettingsScreen, type SettingsPage } from './src/ui/SettingsScreen';
+import type { MobileSettings } from './src/settings';
 import { ReducedMotionContext } from './src/ui/kit';
 
 export default function App() {
@@ -43,7 +44,7 @@ function Main() {
     if (app.status === 'Dictation ready to copy.') setPicked('dictation');
   }, [app.status, app.transcript]);
   // null = Home; otherwise Settings, opened at an optional page.
-  const [settings, setSettings] = useState<{ page?: SettingsPage } | null>(null);
+  const [settings, setSettings] = useState<{ page?: SettingsPage; draft?: Partial<MobileSettings> } | null>(null);
   const [reviewingApproval, setReviewingApproval] = useState<string | null>(null);
   // First run is derived, not stored: a microphone iOS has never asked about means nobody has set this app up.
   // Undecided (null) for the one native read at launch, so Home never flashes before onboarding.
@@ -61,8 +62,8 @@ function Main() {
 
   return (
     <>
-      {onboarding === null ? null : onboarding ? <Onboarding app={app} onDone={page => { setOnboarding(false); if (page) setSettings({ page }); }} /> : settings ? (
-        <SettingsScreen app={app} initialPage={settings.page} onClose={() => setSettings(null)} />
+      {onboarding === null ? null : onboarding ? <Onboarding app={app} onDone={(page, draft) => { setOnboarding(false); if (page) setSettings({ page, draft }); }} /> : settings ? (
+        <SettingsScreen app={app} initialPage={settings.page} initialDraft={settings.draft} onClose={() => setSettings(null)} />
       ) : (
         <HomeScreen app={app} picked={picked} setPicked={setPicked} onOpenSettings={page => setSettings({ page })} onReviewApproval={() => setReviewingApproval(app.approval?.approvalId ?? null)} />
       )}

@@ -36,8 +36,9 @@ const LAN = "Use your computer’s LAN IP, not localhost.";
 const USAGE_URL = 'https://chatgpt.com/settings/usage';
 
 /** Native SwiftUI settings: one draft shared by every drill-down page, committed by Save. */
-export function SettingsScreen({ app, initialPage, onClose }: { app: App; initialPage?: SettingsPage; onClose: () => void }) {
-  const [draft, setDraft] = useState(app.settings);
+// `initialDraft` opens with unsaved changes, e.g. onboarding's Use a Speech Provider after a download set On This iPhone.
+export function SettingsScreen({ app, initialPage, initialDraft, onClose }: { app: App; initialPage?: SettingsPage; initialDraft?: Partial<MobileSettings>; onClose: () => void }) {
+  const [draft, setDraft] = useState(() => ({ ...app.settings, ...initialDraft }));
   const [saving, setSaving] = useState(false);
   const [path, setPath] = useState<string[]>(initialPage ? [initialPage] : []);
   const dictation = useDictation();
@@ -237,7 +238,7 @@ export function SettingsScreen({ app, initialPage, onClose }: { app: App; initia
                   <Field label="Bearer Token" placeholder="Optional" secret value={server.token}
                     onChange={token => setServer(server.id, { token, toolPolicies: {} })} />
                 </Section>
-                <Section title="" footer={<Text>New tools ask every time.</Text>}>
+                <Section title="" footer={Object.keys(server.toolPolicies ?? {}).length ? <Text>New tools ask every time.</Text> : undefined}>
                   <Nav value={`tools:${server.id}`} title="Tool Approval" detail={policySummary(server)} />
                 </Section>
                 <Section title="">
