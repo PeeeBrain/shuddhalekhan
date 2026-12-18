@@ -375,7 +375,7 @@ function localModelHint(model: App['localModel']): string {
     case 'ready': return '';
     case 'downloading': return `Downloading Parakeet… ${Math.round(model.fraction * 100)}%`;
     case 'installing': return 'Preparing Parakeet. This can take a few minutes.';
-    case 'unavailable': return 'Parakeet needs the latest app.';
+    case 'unavailable': return 'Update Shuddhalekhan to use Parakeet.';
     case 'error': return 'Parakeet couldn’t be installed.';
     case 'missing': return 'Parakeet isn’t downloaded.';
   }

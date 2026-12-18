@@ -121,7 +121,7 @@ export const keyRows = (keys: TapLearningKeys) => keys.letters.map((letter, i) =
     title: letter.toUpperCase(),
     detail: keys.landTaps[i] > 0 ? `Taps land ${describeOffset(keys.landX[i], keys.landY[i])} (about ${keys.landTaps[i]} taps). Centre: ${centre}.`
       : moved ? `Not enough taps of its own to show where they land. Centre: ${centre}, following the keys around it.`
-      : 'Not enough taps to show yet',
+      : 'Not enough taps to show yet.',
   };
 });
 

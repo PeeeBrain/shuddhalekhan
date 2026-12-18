@@ -64,5 +64,5 @@ test('a key with too few taps of its own still shows a centre that moved with it
   const keys = { ...stored({}).report.keys!, landX: [0], landY: [0], landTaps: [0], centreX: [0], centreY: [9] };
   expect(keyDiagram(keys, 300).keys[0]).toMatchObject({ taps: 0, moved: true });
   expect(keyRows(keys)[0].detail).toContain('Centre: moved 9% low');
-  expect(keyRows({ ...keys, centreY: [0] })[0].detail).toBe('Not enough taps to show yet');
+  expect(keyRows({ ...keys, centreY: [0] })[0].detail).toBe('Not enough taps to show yet.');
 });
