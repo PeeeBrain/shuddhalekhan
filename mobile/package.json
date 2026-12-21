@@ -31,14 +31,14 @@
     "@types/bun": "^1.4.5",
     "@types/mdast": "4.0.4",
     "@types/react": "~19.3.4",
-    "oxlint": "1.98.0",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
     "ios": "expo start --ios",
-    "lint": "oxlint . --max-warnings 0",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix",
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.test.json",
     "test": "bun test src/__tests__ keyboard-bench",
     "export:ios": "expo export --platform ios"
   },

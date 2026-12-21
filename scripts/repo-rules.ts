@@ -1,4 +1,4 @@
-// Repo rules oxlint cannot express. Runs first in the root `bun run lint`; each failure names the rule it broke.
+// Repo rules `bun lint` cannot express. Runs first in the root `bun run lint`; each failure names the rule it broke.
 import { existsSync, readFileSync } from 'node:fs';
 
 const git = (...args: string[]) => {

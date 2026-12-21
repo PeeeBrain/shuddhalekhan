@@ -16,12 +16,12 @@
     "preview": "electron-vite preview",
     "postinstall": "electron-builder install-app-deps",
     "dist": "electron-builder",
-    "lint": "oxlint . --max-warnings 0 && bun scripts/sync-local-models.ts --check",
-    "lint:fix": "oxlint . --fix",
+    "lint": "bun lint --no-script --max-warnings 0 && bun scripts/sync-local-models.ts --check",
+    "lint:fix": "bun lint --no-script --fix",
     "test": "bun test --parallel=4",
     "test:watch": "bun test --watch",
     "verify:whisper": "bun scripts/verify-whisper-endpoint.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check --no-script"
   },
   "dependencies": {
     "@ai-sdk/azure": "4.0.148",
@@ -66,9 +66,7 @@
     "electron": "43.10.1",
     "electron-builder": "^26.18.1",
     "electron-vite": "^5.0.0",
-    "oxlint": "1.98.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "7.1.2",
     "vite": "^7.3.8"
   },
   "engines": {
