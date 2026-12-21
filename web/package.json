@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "bun check -b && vite build",
+    "build": "bun check --no-script -b && vite build",
     "preview": "vite preview",
-    "typecheck": "bun check -b --no-pretty",
-    "lint": "bun lint --max-warnings 0",
-    "lint:fix": "bun lint --fix"
+    "typecheck": "bun check --no-script -b --no-pretty",
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.5.4",

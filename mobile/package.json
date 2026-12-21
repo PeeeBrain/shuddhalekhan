@@ -36,9 +36,9 @@
   "scripts": {
     "start": "expo start",
     "ios": "expo start --ios",
-    "lint": "bun lint --max-warnings 0",
-    "lint:fix": "bun lint --fix",
-    "typecheck": "bun check && bun check -p tsconfig.test.json",
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix",
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.test.json",
     "test": "bun test src/__tests__ keyboard-bench",
     "export:ios": "expo export --platform ios"
   },
