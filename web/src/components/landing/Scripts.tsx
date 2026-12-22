@@ -20,7 +20,7 @@ export function Scripts() {
             <dt className="font-semibold">
               {name} {note && <span className="font-normal text-soft lg:block">{note}</span>}
             </dt>
-            <dd lang={lang} className="text-[clamp(1.875rem,8.4vw,3rem)] leading-[1.45] font-medium whitespace-nowrap text-voice lg:text-[clamp(2.75rem,4.6vw,5.5rem)]">
+            <dd lang={lang} className="text-[clamp(1.875rem,8.4vw,3rem)] leading-[1.45] font-medium text-voice lg:text-[clamp(2.75rem,4.6vw,5.5rem)]">
               {text}
             </dd>
           </div>

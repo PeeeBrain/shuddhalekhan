@@ -99,14 +99,14 @@ export function Hero() {
 
   return (
     <section className="pt-2 lg:pt-4">
-      <div className="word relative grid gap-x-12 gap-y-10 px-gutter pb-14 lg:grid-cols-12 lg:pb-20">
+      <div className="word relative grid gap-x-12 gap-y-7 px-gutter pb-14 lg:grid-cols-12 lg:pb-20">
         <div className="lg:col-span-7">
           <VoiceWord recording={phase === 'recording'} waiting={phase !== 'ready'} />
-          <h1 className="mt-6 text-[clamp(2.125rem,1.5rem+1.9vw,3.25rem)] lg:mt-8">Voice typing for Windows, Linux and iPhone</h1>
-          <p className="mt-4 max-w-[50ch] text-soft">
-            On Windows and Linux, hold a shortcut and talk. On iPhone, use the keyboard’s mic key. Free and open source.
+          <h1 className="mt-4 text-[clamp(2.125rem,1.5rem+1.9vw,3.25rem)] lg:mt-8">Voice typing for Windows, Linux and iPhone</h1>
+          <p className="mt-3 max-w-[50ch] text-soft lg:mt-4">
+            On Windows and Linux, press a shortcut and talk. On iPhone, use the keyboard’s mic key. Free and open source.
           </p>
-          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 font-semibold">
+          <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 font-semibold lg:mt-6">
             <a href="#download" className={`${CTA} lg:hidden`}>
               Download
             </a>
@@ -123,7 +123,7 @@ export function Hero() {
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <button
               type="button"
-              className="min-h-11 min-w-32 touch-none border border-voice px-4 pt-0.5 text-lg font-semibold text-voice select-none hover:bg-tint active:bg-voice active:text-white"
+              className="min-h-11 min-w-48 touch-none border border-voice px-4 pt-0.5 text-lg font-semibold text-voice select-none hover:bg-tint active:bg-voice active:text-white"
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -146,9 +146,9 @@ export function Hero() {
                 release();
               }}
             >
-              {phase === 'recording' ? 'Stop' : 'Hold to talk'}
+              {phase === 'recording' ? 'Stop' : 'Tap or hold to talk'}
             </button>
-            <p className="text-soft">Or tap. This plays a sample; your mic stays off.</p>
+            <p className="text-soft">Plays a sample; your mic stays off.</p>
           </div>
 
           {/* The opening take is not announced, only the ones a visitor plays. */}
@@ -159,7 +159,7 @@ export function Hero() {
           <div className="relative mt-3">
             <p className="ruled min-h-[calc(var(--line)*3)] text-[clamp(1.5rem,1.2rem+0.9vw,2rem)]">
               {phase === 'ready' && typed}
-              <span aria-hidden="true" key={phase} className="caret ml-1 inline-block h-[0.9em] w-0.5 translate-y-[0.1em] bg-voice" />
+              <span aria-hidden="true" key={phase} className="caret ml-1 inline-block h-[0.85em] w-0.5 translate-y-[0.08em] bg-voice" />
             </p>
             {phase === 'recording' && <RecordingPill seconds={seconds} />}
           </div>

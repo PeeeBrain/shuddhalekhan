@@ -18,11 +18,11 @@ function drawField(context: CanvasRenderingContext2D, _width: number, _height: n
   }
 }
 
-/** The desktop recording pill at its real size. Sits on the last writing line of a positioned parent. */
+/** The desktop recording pill at its real size. Sits on the first writing line of a positioned parent, or the last where there is room. */
 export function RecordingPill({ seconds }: { seconds: number }) {
   const canvasRef = useVoiceCanvas(true, drawField);
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0.5 flex lg:bottom-1.5 justify-center">
+    <div className="pointer-events-none absolute inset-x-0 top-0.5 flex justify-center lg:top-auto lg:bottom-1.5">
       <div className="pill flex h-10 w-40 items-center gap-2.5 pr-3 pl-1.5 font-app">
         <span className="pill-glyph flex size-7 shrink-0 items-center justify-center">
           <Mic className="size-3.5" aria-hidden="true" />

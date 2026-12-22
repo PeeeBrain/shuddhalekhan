@@ -7,20 +7,21 @@ type Asset = { name: string; browser_download_url: string };
 
 let latestAssets: Promise<Asset[]> | undefined;
 
-function getLatestAssets() {
-  latestAssets ??= fetch(LATEST_RELEASE_API, {
+async function fetchLatestAssets() {
+  const response = await fetch(LATEST_RELEASE_API, {
     headers: { Accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(3000),
-  })
-    .then((response) => {
-      if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-      return response.json() as Promise<{ assets?: Asset[] }>;
-    })
-    .then((release) => release.assets ?? [])
-    .catch(() => {
-      latestAssets = undefined;
-      return [];
-    });
+  });
+  if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+  const release: { assets?: Asset[] } = await response.json();
+  return release.assets ?? [];
+}
+
+function getLatestAssets() {
+  latestAssets ??= fetchLatestAssets().catch(() => {
+    latestAssets = undefined;
+    return [];
+  });
   return latestAssets;
 }
 

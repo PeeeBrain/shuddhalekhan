@@ -114,7 +114,7 @@ function Run({ command }: { command: Command }) {
           </li>
         )}
       </ul>
-      <div className="min-h-[14.5rem] min-w-0 lg:col-span-5">
+      <div className="min-w-0 lg:min-h-[14.5rem] lg:col-span-5">
         {choice ? (
           <>
             <p id={outcomeId} className="text-xl leading-tight font-medium">
