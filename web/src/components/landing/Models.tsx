@@ -69,7 +69,7 @@ export function Models() {
         <h2 className="lg:col-span-7">Bring your own models</h2>
         <div className="lg:col-span-5">
           <p className="max-w-[44ch] text-soft">
-            Dictate offline with any of 55 speech models on Windows and Linux, or use a provider you already pay for. No account and no telemetry.
+            Dictate offline with any of 55 speech models on Windows and Linux, or use a provider you already pay for. No Shuddhalekhan account and no telemetry.
           </p>
           {!reducedMotion && (
             <button type="button" onClick={() => setPaused(!paused)} className="link mt-3">

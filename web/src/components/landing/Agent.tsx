@@ -50,14 +50,6 @@ type Command = {
 };
 
 export function Agent() {
-  const [open, setOpen] = useState<number | null>(0);
-  const [choice, setChoice] = useState<Choice | null>(null);
-
-  const toggle = (index: number) => {
-    setOpen(open === index ? null : index);
-    setChoice(null);
-  };
-
   return (
     <section id="agent" className="bg-agent-tint pt-14 pb-10 lg:pt-20 lg:pb-12">
       <div className="grid items-end gap-x-12 gap-y-4 px-gutter lg:grid-cols-12">
@@ -70,28 +62,37 @@ export function Agent() {
       <p className="mt-8 px-gutter pb-2 text-soft lg:mt-10">Samples to try. Nothing here really runs.</p>
       <ul>
         {COMMANDS.map((command, index) => (
-          <li key={command.say} className="mx-gutter border-t border-ink/20">
-            <h3>
-              <button
-                type="button"
-                aria-expanded={open === index}
-                onClick={() => toggle(index)}
-                className={`flex w-full items-start justify-between gap-4 pt-5 pb-3.5 text-left text-[clamp(1.375rem,1.1rem+1.1vw,2.125rem)] leading-tight font-medium ${open === index ? '' : 'text-soft hover:text-ink'}`}
-              >
-                “{command.say}”
-                <ChevronDown className={`mt-1 size-6 shrink-0 ${open === index ? 'rotate-180' : ''}`} aria-hidden="true" />
-              </button>
-            </h3>
-            {open === index && <Run command={command} choice={choice} onChoose={setChoice} />}
-          </li>
+          <Sample key={command.say} command={command} startsOpen={index === 0} />
         ))}
       </ul>
     </section>
   );
 }
 
-function Run({ command, choice, onChoose }: { command: Command; choice: Choice | null; onChoose: (choice: Choice | null) => void }) {
+/** Samples open independently, so opening one never moves it by collapsing another above it. */
+function Sample({ command, startsOpen }: { command: Command; startsOpen: boolean }) {
+  const [open, setOpen] = useState(startsOpen);
+  return (
+    <li className="mx-gutter border-t border-ink/20">
+      <h3>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={`flex w-full items-start justify-between gap-4 pt-5 pb-3.5 text-left text-[clamp(1.375rem,1.1rem+1.1vw,2.125rem)] leading-tight font-medium ${open ? '' : 'text-soft hover:text-ink'}`}
+        >
+          “{command.say}”
+          <ChevronDown className={`mt-1 size-6 shrink-0 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </button>
+      </h3>
+      {open && <Run command={command} />}
+    </li>
+  );
+}
+
+function Run({ command }: { command: Command }) {
   const { using, how, done, ask } = command;
+  const [choice, setChoice] = useState<Choice | null>(null);
   // Answering swaps the card for its outcome and back, so focus follows to whichever replaced it.
   const [restarted, setRestarted] = useState(false);
   const outcomeId = useId();
@@ -107,21 +108,19 @@ function Run({ command, choice, onChoose }: { command: Command; choice: Choice |
             <Check className="mt-0.5 size-5 shrink-0 text-agent" aria-hidden="true" /> {step}
           </li>
         ))}
-        {choice === 'always-allow' && (
-          <li className="flex items-start gap-2.5">
-            <Check className="mt-0.5 size-5 shrink-0 text-agent" aria-hidden="true" /> {ask.tool} won’t ask again
-          </li>
-        )}
         {choice === 'denied' && (
           <li className="flex items-start gap-2.5">
-            <X className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> Denied: {ask.title}
+            <X className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> Denied: {ask.tool}
           </li>
         )}
       </ul>
-      <div className="min-h-[14.5rem] min-w-0 lg:col-span-5" aria-live="polite">
+      <div className="min-h-[14.5rem] min-w-0 lg:col-span-5">
         {choice ? (
           <>
-            <p id={outcomeId} className="text-xl leading-tight font-medium">{choice === 'denied' ? command.denied : command.approved}</p>
+            <p id={outcomeId} className="text-xl leading-tight font-medium">
+              {choice === 'denied' ? command.denied : command.approved}
+              {choice === 'always-allow' && ` Next time, ${ask.tool} won’t ask.`}
+            </p>
             <button
               type="button"
               autoFocus
@@ -129,14 +128,14 @@ function Run({ command, choice, onChoose }: { command: Command; choice: Choice |
               className="link mt-3"
               onClick={() => {
                 setRestarted(true);
-                onChoose(null);
+                setChoice(null);
               }}
             >
               Start over
             </button>
           </>
         ) : (
-          <Approval ask={ask} onChoose={onChoose} focus={restarted} />
+          <Approval ask={ask} onChoose={setChoice} focus={restarted} />
         )}
       </div>
     </div>
@@ -146,7 +145,7 @@ function Run({ command, choice, onChoose }: { command: Command; choice: Choice |
 function Approval({ ask, onChoose, focus }: { ask: Command['ask']; onChoose: (choice: Choice) => void; focus: boolean }) {
   const button = 'h-10 rounded-md px-4 text-[15px] font-medium';
   return (
-    <div className="rounded-md bg-app font-app text-app-text [--focus:var(--color-app-text)]">
+    <div role="group" aria-label={ask.title} className="rounded-md bg-app font-app text-app-text [--focus:var(--color-app-text)]">
       <div className="flex flex-wrap items-center gap-x-2.5 px-5 pt-4 text-[15px]">
         <ShieldQuestion className="size-4 text-app-warning" aria-hidden="true" />
         <span className="font-semibold">Approval needed</span>

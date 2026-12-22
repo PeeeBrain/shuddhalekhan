@@ -28,7 +28,11 @@ export function Iphone() {
   const [seen, setSeen] = useState(false);
 
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => entry!.isIntersecting && setSeen(true), { threshold: 0.6 });
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry!.isIntersecting) return;
+      setSeen(true);
+      observer.disconnect();
+    }, { threshold: 0.6 });
     observer.observe(ref.current!);
     return () => observer.disconnect();
   }, []);

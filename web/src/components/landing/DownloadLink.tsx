@@ -8,7 +8,10 @@ type Asset = { name: string; browser_download_url: string };
 let latestAssets: Promise<Asset[]> | undefined;
 
 function getLatestAssets() {
-  latestAssets ??= fetch(LATEST_RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
+  latestAssets ??= fetch(LATEST_RELEASE_API, {
+    headers: { Accept: 'application/vnd.github+json' },
+    signal: AbortSignal.timeout(3000),
+  })
     .then((response) => {
       if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
       return response.json() as Promise<{ assets?: Asset[] }>;
@@ -23,7 +26,7 @@ function getLatestAssets() {
 
 type DownloadLinkProps = Omit<ComponentProps<'a'>, 'href' | 'onClick'> & { file: '.exe' | '.deb' | '.rpm' | '.ipa' };
 
-/** Downloads the latest release's `file`. Opens the release page when GitHub can't be asked or the click is modified. */
+/** Downloads the latest release's `file`. Opens the release page when GitHub doesn't answer in time or the click is modified. */
 export function DownloadLink({ file, ...props }: DownloadLinkProps) {
   const releasePage = `${REPO}/releases/latest`;
 

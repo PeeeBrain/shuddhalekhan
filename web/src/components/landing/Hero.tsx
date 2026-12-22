@@ -38,12 +38,15 @@ export function Hero() {
   const pressedAt = useRef<number | null>(null);
   const releasedAt = useRef(0);
   const [touched, setTouched] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
 
   const start = () => {
+    setCancelled(false);
     setSeconds(0);
     setPhase('recording');
   };
   const stop = () => {
+    pressedAt.current = null;
     setTake((current) => (current + 1) % TAKES.length);
     setPhase('transcribing');
   };
@@ -67,6 +70,7 @@ export function Hero() {
   const cancel = () => {
     if (pressedAt.current === null) return;
     pressedAt.current = null;
+    setCancelled(true);
     setPhase('ready');
   };
 
@@ -149,7 +153,7 @@ export function Hero() {
 
           {/* The opening take is not announced, only the ones a visitor plays. */}
           <p role="status" className="sr-only">
-            {touched && (phase === 'recording' ? 'Recording sample' : phase === 'transcribing' ? 'Transcribing sample' : `Typed: ${typed}`)}
+            {touched && (phase === 'recording' ? 'Recording sample' : phase === 'transcribing' ? 'Transcribing sample' : cancelled ? 'Sample cancelled' : `Typed: ${typed}`)}
           </p>
 
           <div className="relative mt-3">
