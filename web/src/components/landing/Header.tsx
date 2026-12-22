@@ -1,47 +1,29 @@
-import { Wordmark } from '@/components/brand/Logo';
-import { Button } from '@/components/ui/button';
+import { REPO } from '@/lib/links';
 
-const NAV_LINKS = [
-  { href: '#dictation', label: 'Dictation' },
+const LINKS = [
   { href: '#agent-mode', label: 'Agent Mode' },
-  { href: '#providers', label: 'Providers' },
+  { href: '#providers', label: 'Models' },
+  { href: '#iphone', label: 'iPhone' },
+  { href: '#download', label: 'Download' },
 ];
 
-/* Translucent bar: content scrolls under it; solid when transparency is reduced. */
 export function Header() {
   return (
-    <header className="fixed inset-x-0 top-0 z-50 border-b border-border/50 bg-background/75 backdrop-blur-xl backdrop-saturate-150 [@media(prefers-reduced-transparency:reduce)]:bg-background [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
-        <a href="#" aria-label="Shuddhalekhan home" className="rounded-sm">
-          <Wordmark />
-        </a>
-
-        <nav className="hidden items-center gap-8 md:flex" aria-label="Primary">
-          {NAV_LINKS.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              className="rounded-sm text-[13px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
-            >
-              {link.label}
-            </a>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-5">
-          <a
-            href="https://github.com/PeeeBrain/shuddhalekhan"
-            target="_blank"
-            rel="noreferrer"
-            className="hidden rounded-sm text-[13px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground sm:block"
-          >
-            GitHub
+    <header className="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-1 px-gutter py-2">
+      <a href="#top" className="flex min-w-0 flex-wrap items-center gap-x-2.5 text-lg font-semibold">
+        <img src="/icon.png" alt="" width={28} height={28} className="size-7" />
+        Shuddhalekhan
+      </a>
+      <nav aria-label="Primary" className="flex flex-wrap gap-x-5 gap-y-1 sm:gap-x-7">
+        {LINKS.map(({ href, label }) => (
+          <a key={href} href={href} className={`hover:text-voice ${href === '#download' ? '' : 'max-md:hidden'}`}>
+            {label}
           </a>
-          <Button asChild size="sm" className="h-8 rounded-full px-4 text-[13px] font-semibold transition-[background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.97]">
-            <a href="#download">Download</a>
-          </Button>
-        </div>
-      </div>
+        ))}
+        <a href={REPO} className="hover:text-voice max-sm:hidden">
+          GitHub
+        </a>
+      </nav>
     </header>
   );
 }
