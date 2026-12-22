@@ -26,6 +26,13 @@ const TAP_MS = 350;
 const TRANSCRIBE_MS = 450;
 const MAX_SECONDS = 12;
 
+/** The visitor's desktop, when there is an app for it. Android also calls itself Linux. */
+const DESKTOP = /Windows NT/.test(navigator.userAgent)
+  ? 'Windows'
+  : /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+    ? 'Linux'
+    : null;
+
 const CTA = 'bg-voice px-5 pt-3 pb-2.5 text-lg text-white hover:bg-ink';
 
 type Phase = 'ready' | 'recording' | 'transcribing';
@@ -107,15 +114,21 @@ export function Hero() {
             Press a shortcut and talk. Free and open source.
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 font-semibold lg:mt-6">
-            <a href="#download" className={`${CTA} lg:hidden`}>
-              Download
-            </a>
-            <DownloadLink file=".exe" className={`${CTA} max-lg:hidden`}>
-              Download for Windows
-            </DownloadLink>
-            <a href="#download" className="link max-lg:hidden">
-              Linux and iPhone
-            </a>
+            {/* Linux goes to the list, since a browser doesn't say which package the distribution uses. */}
+            {DESKTOP === 'Windows' ? (
+              <DownloadLink file=".exe" className={CTA}>
+                Download for Windows
+              </DownloadLink>
+            ) : (
+              <a href="#download" className={CTA}>
+                Download{DESKTOP && ` for ${DESKTOP}`}
+              </a>
+            )}
+            {DESKTOP && (
+              <a href="#download" className="link">
+                {DESKTOP === 'Windows' ? 'Linux' : 'Windows'} and iPhone
+              </a>
+            )}
           </div>
         </div>
 
