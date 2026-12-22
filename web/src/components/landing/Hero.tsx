@@ -26,6 +26,8 @@ const TAP_MS = 350;
 const TRANSCRIBE_MS = 450;
 const MAX_SECONDS = 12;
 
+const CTA = 'bg-voice px-5 pt-3 pb-2.5 text-lg text-white hover:bg-ink';
+
 type Phase = 'ready' | 'recording' | 'transcribing';
 
 export function Hero() {
@@ -35,7 +37,7 @@ export function Hero() {
   const [seconds, setSeconds] = useState(0);
   const pressedAt = useRef<number | null>(null);
   const releasedAt = useRef(0);
-  const touched = useRef(false);
+  const [touched, setTouched] = useState(false);
 
   const start = () => {
     setSeconds(0);
@@ -47,10 +49,10 @@ export function Hero() {
   };
 
   const press = () => {
-    touched.current = true;
+    setTouched(true);
     if (phase === 'recording') {
       stop();
-    } else if (phase === 'ready') {
+    } else {
       pressedAt.current = performance.now();
       start();
     }
@@ -77,31 +79,31 @@ export function Hero() {
 
   // One take plays on load, unless the visitor gets there first.
   useEffect(() => {
-    if (reducedMotion) return undefined;
-    const timers = [
-      setTimeout(() => !touched.current && start(), 700),
-      setTimeout(() => !touched.current && stop(), 3300),
-    ];
+    if (reducedMotion || touched) return undefined;
+    const timers = [setTimeout(start, 700), setTimeout(stop, 3300)];
     return () => timers.forEach(clearTimeout);
-  }, [reducedMotion]);
+  }, [reducedMotion, touched]);
 
   const isKey = (event: KeyboardEvent) => event.key === ' ' || event.key === 'Enter';
   const { said, typed } = TAKES[take]!;
 
   return (
-    <section>
+    <section className="pt-2 lg:pt-4">
       <div className="word relative grid gap-x-12 gap-y-10 px-gutter pb-14 lg:grid-cols-12 lg:pb-20">
         <div className="lg:col-span-7">
           <VoiceWord recording={phase === 'recording'} waiting={phase !== 'ready'} />
           <h1 className="mt-6 text-[clamp(2.125rem,1.5rem+1.9vw,3.25rem)] lg:mt-8">Voice typing for Windows, Linux and iPhone</h1>
-          <p className="mt-4 max-w-[42ch] text-soft">
-            Hold a shortcut and talk. When you let go, the text goes into the app you’re using. Free and open source.
+          <p className="mt-4 max-w-[50ch] text-soft">
+            On Windows and Linux, hold a shortcut and talk. On iPhone, use the keyboard’s mic key. Free and open source.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 font-semibold">
-            <DownloadLink file=".exe" className="bg-voice px-5 pt-3 pb-2.5 text-lg text-white hover:bg-ink">
+            <a href="#download" className={`${CTA} lg:hidden`}>
+              Download
+            </a>
+            <DownloadLink file=".exe" className={`${CTA} max-lg:hidden`}>
               Download for Windows
             </DownloadLink>
-            <a href="#download" className="link">
+            <a href="#download" className="link max-lg:hidden">
               Linux and iPhone
             </a>
           </div>
@@ -136,20 +138,29 @@ export function Hero() {
             >
               {phase === 'recording' ? 'Stop' : 'Hold to talk'}
             </button>
-            <p className="text-soft">
-              {phase === 'recording' ? 'Listening' : phase === 'transcribing' ? 'Transcribing' : 'Or tap to start, and tap again to stop.'}
-            </p>
+            <p className="text-soft">Or tap. This plays a sample; your mic stays off.</p>
           </div>
 
-          <div aria-live="polite">
+          <div aria-live={touched ? 'polite' : 'off'}>
+            <p className="sr-only">{phase === 'recording' ? 'Recording sample' : phase === 'transcribing' ? 'Transcribing sample' : ''}</p>
             <p className="ruled mt-3 min-h-[calc(var(--line)*3)] text-[clamp(1.5rem,1.2rem+0.9vw,2rem)]">
               {phase === 'ready' && typed}
               <span aria-hidden="true" key={phase} className="caret ml-1 inline-block h-[0.9em] w-0.5 translate-y-[0.1em] bg-voice" />
             </p>
-            <p className="mt-4 min-h-6 text-soft">
+            <p className="mt-4 min-h-[2lh] text-soft xl:min-h-[1lh]">
               {phase === 'ready' && (
                 <>
-                  You said: {said.map(([text, filler], i) => (filler ? <s key={i}>{text}</s> : <span key={i}>{text}</span>))}
+                  Spoken:{' '}
+                  {said.map(([text, filler], i) =>
+                    filler ? (
+                      <s key={i}>
+                        {text}
+                        <span className="sr-only">(removed) </span>
+                      </s>
+                    ) : (
+                      <span key={i}>{text}</span>
+                    ),
+                  )}
                 </>
               )}
             </p>

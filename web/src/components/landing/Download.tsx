@@ -12,13 +12,13 @@ const FOOTER_LINKS = [
 
 export function Download() {
   return (
-    <footer id="download" className="bg-voice pt-14 text-white lg:pt-20">
+    <footer id="download" className="bg-voice pt-14 text-white [--focus:white] lg:pt-20">
       <h2 className="px-gutter">Download</h2>
       <dl className="mt-8 lg:mt-10">
         <Platform name="Windows" note="Windows 10 and 11, x64">
           <File file=".exe">Installer</File>
         </Platform>
-        <Platform name="Linux" note="On X11 it types into your app. On Wayland it copies the text for you to paste; KDE can paste it, as an opt-in test.">
+        <Platform name="Linux" note="On X11 it types into your app. On Wayland you copy the text yourself, except on KDE, which has an opt-in paste test.">
           <File file=".deb">Ubuntu, Debian</File>
           <File file=".rpm">Fedora, RHEL</File>
         </Platform>
@@ -59,7 +59,7 @@ function Platform({ name, note, children }: { name: string; note: ReactNode; chi
   return (
     <div className="grid items-baseline gap-x-12 gap-y-3 mx-gutter border-t border-white/25 pt-5 pb-4 lg:grid-cols-12">
       <dt className="text-[clamp(1.5rem,1.2rem+0.9vw,2rem)] leading-tight font-medium lg:col-span-3">{name}</dt>
-      <dd className="max-w-[46ch] lg:col-span-4">{note}</dd>
+      <dd className="max-w-[46ch] text-pretty lg:col-span-4">{note}</dd>
       <dd className="flex flex-wrap gap-3 lg:col-span-5 lg:justify-end">{children}</dd>
     </div>
   );

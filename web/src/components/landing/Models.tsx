@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useReducedMotion } from '@/lib/voice';
 
 /* Logos from svgl.app (light variants), saved under public/logos. */
 type Model = { name: string; logo?: string };
@@ -52,7 +53,9 @@ const ROWS: { use: string; seconds: number; reverse?: boolean; models: Model[] }
 export function Models() {
   const ref = useRef<HTMLElement>(null);
   const [inView, setInView] = useState(false);
-  const [stopped, setStopped] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const stopped = paused || reducedMotion;
 
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setInView(entry!.isIntersecting));
@@ -62,17 +65,24 @@ export function Models() {
 
   return (
     <section id="models" ref={ref} className="py-14 lg:py-20">
-      <div className="grid items-end gap-x-12 gap-y-4 px-gutter lg:grid-cols-12">
+      <div className="grid items-start gap-x-12 gap-y-4 px-gutter lg:grid-cols-12">
         <h2 className="lg:col-span-7">Bring your own models</h2>
-        <p className="max-w-[44ch] text-soft lg:col-span-5">
-          Download any of 55 speech models and dictate offline, or use a provider you already pay for. No account and no telemetry.
-        </p>
+        <div className="lg:col-span-5">
+          <p className="max-w-[44ch] text-soft">
+            Dictate offline with any of 55 speech models on Windows and Linux, or use a provider you already pay for. No account and no telemetry.
+          </p>
+          {!reducedMotion && (
+            <button type="button" onClick={() => setPaused(!paused)} className="link mt-3">
+              {paused ? 'Resume scrolling' : 'Pause scrolling'}
+            </button>
+          )}
+        </div>
       </div>
       <dl className="mt-8 lg:mt-10">
         {ROWS.map(({ use, seconds, reverse, models }) => (
-          <div key={use} className="pb-5">
+          <div key={use} className="pb-5 last:pb-0">
             <dt className="px-gutter text-soft">{use}</dt>
-            <dd className="marquee mt-1 overflow-hidden" data-paused={stopped || !inView}>
+            <dd className="marquee mt-1 overflow-hidden" data-stopped={stopped} data-paused={!inView}>
               <div className="marquee-track flex w-max" data-reverse={reverse} style={{ '--duration': `${seconds}s` } as React.CSSProperties}>
                 {[0, 1].map((copy) => (
                   <ul key={copy} aria-hidden={copy === 1} className="flex shrink-0 items-center gap-x-12 pr-12">
@@ -89,9 +99,6 @@ export function Models() {
           </div>
         ))}
       </dl>
-      <button type="button" onClick={() => setStopped(!stopped)} className="link mx-gutter motion-reduce:hidden">
-        {stopped ? 'Resume scrolling' : 'Pause scrolling'}
-      </button>
     </section>
   );
 }

@@ -1,7 +1,8 @@
+/* The Roman line is what packages/shared/src/romanize.ts writes for the native one. */
 const SCRIPTS = [
-  { name: 'Native', lang: 'mr', text: 'उद्या मीटिंग आहे का?' },
-  { name: 'Code-mixed', note: 'with Sarvam', lang: 'mr', text: 'उद्या meeting आहे का?' },
-  { name: 'Roman', lang: 'mr-Latn', text: 'udya miting ahe ka?' },
+  { name: 'Native', lang: 'mr', text: 'उद्या डेमो आहे का?' },
+  { name: 'Code-mixed', note: 'with Sarvam', lang: 'mr', text: 'उद्या demo आहे का?' },
+  { name: 'Roman', lang: 'mr-Latn', text: 'udya demo ahe ka?' },
 ];
 
 export function Scripts() {
@@ -10,7 +11,7 @@ export function Scripts() {
       <div className="lg:col-span-5">
         <h2>Three ways to write Hindi and Marathi</h2>
         <p className="mt-4 max-w-[42ch] text-soft">
-          Pick an output script and everything you dictate comes out that way. This is “Is there a meeting tomorrow?” in Marathi.
+          Pick an output script and everything you dictate comes out that way. This is “Is there a demo tomorrow?” in Marathi.
         </p>
       </div>
       <dl className="space-y-4 lg:col-span-7 lg:space-y-1">

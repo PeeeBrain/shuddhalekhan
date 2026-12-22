@@ -46,6 +46,8 @@
 
 :root {
   color-scheme: light;
+  /* Focus rings sit on the surface around a control, so each dark surface sets its own. */
+  --focus: var(--color-ink);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
 }
@@ -74,7 +76,7 @@
 
   a,
   button {
-    @apply cursor-pointer rounded-sm outline-offset-3 focus-visible:outline-3 focus-visible:outline-current;
+    @apply cursor-pointer rounded-sm outline-offset-3 outline-(--focus) focus-visible:outline-3;
   }
 
   ::selection {
@@ -95,12 +97,16 @@
 
 /* The name. Its headline runs off both edges and is the page's level meter; lengths are shares of the name's width. */
 .word {
-  --word: calc(100vw - 2 * var(--spacing-gutter));
+  container-type: inline-size;
+  /* Full width on a phone, held back on a tablet. */
+  --word: min(100cqi, 34rem);
+  /* Overlap that hides the seam between the letters and the line. */
+  --lip: clamp(0.25px, var(--word) * 0.001, 1px);
 }
 
 @media (min-width: 64rem) {
   /* Seven of twelve columns with 3rem gaps. */
-  .word { --word: calc((100vw - 2 * var(--spacing-gutter) + 3rem) * 7 / 12 - 3rem); }
+  .word { --word: calc((100cqi + 3rem) * 7 / 12 - 3rem); }
 
   /* The demo hangs below the headline's widest swing. */
   .word-demo { padding-top: calc(var(--word) * 0.1343 + 1rem); }
@@ -109,9 +115,8 @@
 .word-line {
   position: absolute;
   inset-inline: 0;
-  /* A pixel over each edge hides the seam with the letters. */
-  top: calc(var(--word) * 0.0585 - 1px);
-  height: calc(var(--word) * 0.0173 + 2px);
+  top: calc(var(--word) * 0.0585 - var(--lip));
+  height: calc(var(--word) * 0.0173 + 2 * var(--lip));
   background: var(--color-voice);
 }
 
@@ -183,7 +188,7 @@
   from { opacity: 0; transform: scale(0.9); }
 }
 
-/* Provider strips: each list renders twice and the track slides by one copy. */
+/* Provider strips: each list renders twice and the track slides by one copy. Stopped, the names wrap so all can be read. */
 .marquee-track {
   animation: marquee var(--duration, 60s) linear infinite;
 }
@@ -217,8 +222,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .marquee-track { width: auto; animation: none; }
-  .marquee-track > ul { flex-shrink: 1; flex-wrap: wrap; row-gap: 0.75rem; }
-  .marquee-track > ul[aria-hidden="true"] { display: none; }
-}
+.marquee[data-stopped="true"] .marquee-track { width: auto; padding-inline: var(--spacing-gutter); animation: none; }
+.marquee[data-stopped="true"] ul { flex-shrink: 1; flex-wrap: wrap; row-gap: 0.25rem; padding-right: 0; }
+.marquee[data-stopped="true"] ul[aria-hidden="true"] { display: none; }
