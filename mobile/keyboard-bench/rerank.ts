@@ -136,17 +136,13 @@ export function score({ hidden, weights: w }: Net, x: Float32Array, count: numbe
 
 /** Decisions packed for training: decision i's candidates are rows `rows[i]` to `rows[i + 1]`. */
 export type Decisions = { x: Float32Array; rows: Uint32Array; targets: Uint8Array };
-export function pack(read: ReturnType<typeof reader>, decisions: Iterable<{ word: Word; target: number }>): Decisions {
-  const chunks: Float32Array[] = [], rows = [0], targets: number[] = [];
-  for (const { word, target } of decisions) {
-    // Nothing to learn from one candidate, or when the word isn't among them.
-    if (target < 0 || word.candidates.length < 2) continue;
-    chunks.push(read(word).slice(0, word.candidates.length * F));
-    rows.push(rows[rows.length - 1] + word.candidates.length); targets.push(target);
-  }
-  const x = new Float32Array(rows[rows.length - 1] * F);
-  chunks.forEach((c, i) => x.set(c, rows[i] * F));
-  return { x, rows: Uint32Array.from(rows), targets: Uint8Array.from(targets) };
+export function pack(read: ReturnType<typeof reader>, decisions: { word: Word; target: number }[]): Decisions {
+  // Nothing to learn from one candidate, or when the word isn't among them.
+  const kept = decisions.filter(({ word, target }) => target >= 0 && word.candidates.length > 1), rows = new Uint32Array(kept.length + 1);
+  kept.forEach(({ word }, i) => { rows[i + 1] = rows[i] + word.candidates.length; });
+  const x = new Float32Array(rows[kept.length] * F);
+  kept.forEach(({ word }, i) => x.set(read(word).subarray(0, word.candidates.length * F), rows[i] * F));
+  return { x, rows, targets: Uint8Array.from(kept, ({ target }) => target) };
 }
 
 export type Training = { hidden: number; epochs: number; rate: number; batch: number; seed: number };

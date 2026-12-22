@@ -232,7 +232,8 @@ final class AutocorrectEngine {
         didSet { if oldValue?.model !== decoder?.model { userWordsBuilt = nil; useOwnWords(decoder?.model) } }
     }
     /// Decides among `decoder`'s readings in place of its margins, while `decoder` reads the word
-    /// list this was trained for (`AutocorrectEngine+Reranking`).
+    /// list this was trained for, and says which words are Hindi or Marathi, `decoder` or not
+    /// (`AutocorrectEngine+Reranking`).
     var reranker: TapReranker? {
         didSet { if oldValue !== reranker { decoderCache = nil } }
     }

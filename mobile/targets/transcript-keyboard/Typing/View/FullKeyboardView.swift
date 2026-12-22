@@ -618,7 +618,8 @@ final class FullKeyboardView: UIView {
         }
         let model = settings.spatialAutocorrect ? words : nil
         func reranker(for model: TypingDecoderModel?) -> TapReranker? { settings.tapReranker.flatMap { $0.model === model ? $0 : nil } }
-        engine.autocorrect.reranker = reranker(for: model)
+        // Kept with Spatial autocorrect off: it also tells swipes and capitals Hindi and Marathi words from names.
+        engine.autocorrect.reranker = reranker(for: words)
         if engine.autocorrect.decoder?.model !== model {
             engine.autocorrect.decoder = model.map { TypingDecoder(model: $0) }
             engine.refreshSuggestions()
