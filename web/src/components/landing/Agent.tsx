@@ -8,7 +8,7 @@ const COMMANDS = [
   {
     say: 'Open a pull request with this week’s release notes',
     using: 'Your connected tools',
-    how: 'Add MCP servers, or install plugins like Linear, Notion and Sentry.',
+    how: 'Linear, Notion, Sentry or any MCP server.',
     done: ['Listed 14 commits', 'Wrote the release notes'],
     ask: { source: 'GitHub', tool: 'create_pull_request', title: 'Create pull request', fields: [['title', 'Release notes, week 51'], ['base', 'main']] },
     approved: 'Opened a pull request against main with this week’s release notes.',
@@ -17,7 +17,7 @@ const COMMANDS = [
   {
     say: 'What’s new in Python 3.15?',
     using: 'A browser on your computer',
-    how: 'It drives its own Chrome profile, never yours. Click the live view to take over.',
+    how: 'Its own Chrome profile, never yours.',
     done: ['Opened a new browser session'],
     ask: {
       source: 'Browser Use',
@@ -31,7 +31,7 @@ const COMMANDS = [
   {
     say: 'Export this spread\u00ADsheet as a PDF',
     using: 'Apps on your computer',
-    how: 'It reads windows, clicks and fills in fields through the interface screen readers use.',
+    how: 'Reads windows, clicks and fills in fields.',
     done: ['Read the LibreOffice Calc window', 'Opened the File menu'],
     ask: { source: 'Computer Use', tool: 'desktop_click', title: 'Click', fields: [['app', 'LibreOffice Calc'], ['element', 'Export as PDF…']] },
     approved: 'Exported budget.pdf next to the spreadsheet.',
@@ -51,15 +51,9 @@ type Command = {
 
 export function Agent() {
   return (
-    <section id="agent" className="bg-agent-tint pt-14 pb-10 lg:pt-20 lg:pb-12">
-      <div className="grid items-end gap-x-12 gap-y-4 px-gutter lg:grid-cols-12">
-        <h2 className="lg:col-span-7">Agent Mode carries out spoken commands</h2>
-        <p className="max-w-[44ch] text-soft lg:col-span-5">
-          Use a second shortcut to give a command. New tools ask before they run, until you set them to always allow.
-        </p>
-      </div>
-
-      <p className="mt-8 px-gutter pb-2 text-soft lg:mt-10">Samples to try. Nothing here really runs.</p>
+    <section id="agent-mode" className="bg-agent-tint pt-14 pb-10 lg:pt-20 lg:pb-12">
+      <h2 className="px-gutter">Agent Mode carries out spoken commands</h2>
+      <p className="mt-4 px-gutter pb-2 text-soft">Try a sample</p>
       <ul>
         {COMMANDS.map((command, index) => (
           <Sample key={command.say} command={command} startsOpen={index === 0} />
@@ -102,7 +96,7 @@ function Run({ command }: { command: Command }) {
         <p className="text-xl font-semibold">{using}</p>
         <p className="mt-1 max-w-[36ch] text-soft">{how}</p>
       </div>
-      <ul className="space-y-1.5 lg:col-span-4">
+      <ul className="min-w-0 space-y-1.5 wrap-anywhere lg:col-span-4">
         {done.map((step) => (
           <li key={step} className="flex items-start gap-2.5">
             <Check className="mt-0.5 size-5 shrink-0 text-agent" aria-hidden="true" /> {step}
@@ -117,7 +111,7 @@ function Run({ command }: { command: Command }) {
       <div className="min-w-0 lg:min-h-[14.5rem] lg:col-span-5">
         {choice ? (
           <>
-            <p id={outcomeId} className="text-xl leading-tight font-medium">
+            <p id={outcomeId} className="text-xl leading-tight font-medium wrap-anywhere">
               {choice === 'denied' ? command.denied : command.approved}
               {choice === 'always-allow' && ` Next time, ${ask.tool} won’t ask.`}
             </p>
@@ -145,11 +139,11 @@ function Run({ command }: { command: Command }) {
 function Approval({ ask, onChoose, focus }: { ask: Command['ask']; onChoose: (choice: Choice) => void; focus: boolean }) {
   const button = 'min-h-10 rounded-md px-4 text-[0.9375rem] font-medium';
   return (
-    <div role="group" aria-label={ask.title} className="rounded-md bg-app font-app text-app-text [--focus:var(--color-app-text)]">
+    <div role="group" aria-label={ask.title} className="rounded-md bg-app font-app wrap-anywhere text-app-text [--focus:var(--color-app-text)]">
       <div className="flex flex-wrap items-center gap-x-2.5 px-5 pt-4 text-[0.9375rem]">
         <ShieldQuestion className="size-4 text-app-warning" aria-hidden="true" />
         <span className="font-semibold">Approval needed</span>
-        <span className="min-w-0 text-[0.8125rem] wrap-anywhere text-app-soft sm:ml-auto">{ask.source}: {ask.tool}</span>
+        <span className="min-w-0 text-[0.8125rem] text-app-soft sm:ml-auto">{ask.source}: {ask.tool}</span>
       </div>
       <div className="px-5 pt-4 pb-5 text-[0.9375rem] leading-6">
         <p className="text-xl font-semibold">{ask.title}</p>
@@ -159,7 +153,7 @@ function Approval({ ask, onChoose, focus }: { ask: Command['ask']; onChoose: (ch
             {ask.fields.map(([key, value]) => (
               <div key={key} className="contents">
                 <dt className="text-app-soft">{key}</dt>
-                <dd className="wrap-anywhere">{value}</dd>
+                <dd>{value}</dd>
               </div>
             ))}
           </dl>
@@ -167,7 +161,7 @@ function Approval({ ask, onChoose, focus }: { ask: Command['ask']; onChoose: (ch
       </div>
       <div className="flex flex-wrap justify-end gap-2 border-t border-app-line p-3">
         {!ask.note && (
-          <button type="button" onClick={() => onChoose('always-allow')} className={`${button} mr-auto px-2 hover:bg-app-raised`}>
+          <button type="button" onClick={() => onChoose('always-allow')} className={`${button} mr-auto px-2 text-left hover:bg-app-raised`}>
             Always allow
           </button>
         )}

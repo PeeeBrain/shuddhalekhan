@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SIDELOAD_GUIDE } from '@/lib/links';
 
 const ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 const KEY = { width: 88, height: 104, gap: 12, rowGap: 20 };
@@ -42,10 +43,13 @@ export function Iphone() {
       <div className="lg:col-span-7 lg:pb-20">
         <h2>A full keyboard for iPhone</h2>
         <p className="mt-4 max-w-[42ch] text-soft">
-          Type, swipe or dictate in other apps. Speech recognition can run on the phone. The orange key takes commands for the agent. It needs a keyboard session started in the app, and so does dictation before iOS 26.
+          Type, swipe or dictate. The orange key is for the agent.
         </p>
         <p className="mt-3 max-w-[42ch] text-soft">
-          It isn’t in the App Store. You install it from a computer with a free Apple ID, and re-sign it every seven days.
+          <a className="link" href={SIDELOAD_GUIDE}>
+            Sideload it with iLoader
+          </a>{' '}
+          to get started.
         </p>
       </div>
 

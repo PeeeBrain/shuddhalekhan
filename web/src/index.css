@@ -188,7 +188,7 @@
   from { opacity: 0; transform: scale(0.9); }
 }
 
-/* Provider strips: each list renders twice and the track slides by one copy. Stopped, the names wrap so all can be read. */
+/* Provider strips: each list renders five times, enough for a wide screen, and the track slides by one copy. Stopped, the names wrap so all can be read. */
 .marquee-track {
   animation: marquee var(--duration, 60s) linear infinite;
 }
@@ -203,7 +203,7 @@
 }
 
 @keyframes marquee {
-  to { transform: translateX(-50%); }
+  to { transform: translateX(-20%); }
 }
 
 /* The swipe draws once, when the keyboard comes into view. */

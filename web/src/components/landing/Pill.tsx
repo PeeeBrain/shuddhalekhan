@@ -23,9 +23,9 @@ export function RecordingPill({ seconds }: { seconds: number }) {
   const canvasRef = useVoiceCanvas(true, drawField);
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0.5 flex justify-center lg:top-auto lg:bottom-1.5">
-      <div className="pill flex h-10 w-40 items-center gap-2.5 pr-3 pl-1.5 font-app">
-        <span className="pill-glyph flex size-7 shrink-0 items-center justify-center">
-          <Mic className="size-3.5" aria-hidden="true" />
+      <div className="pill flex h-[40px] w-[160px] items-center gap-[10px] pr-[12px] pl-[6px] font-app">
+        <span className="pill-glyph flex size-[28px] shrink-0 items-center justify-center">
+          <Mic className="size-[14px]" aria-hidden="true" />
         </span>
         <span className="flex flex-1 justify-center">
           <canvas ref={canvasRef} className="h-[26px] w-[58px]" aria-hidden="true" />

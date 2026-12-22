@@ -104,7 +104,7 @@ export function Hero() {
           <VoiceWord recording={phase === 'recording'} waiting={phase !== 'ready'} />
           <h1 className="mt-4 text-[clamp(2.125rem,1.5rem+1.9vw,3.25rem)] lg:mt-8">Voice typing for Windows, Linux and iPhone</h1>
           <p className="mt-3 max-w-[50ch] text-soft lg:mt-4">
-            On Windows and Linux, press a shortcut and talk. On iPhone, use the keyboard’s mic key. Free and open source.
+            Press a shortcut and talk. Free and open source.
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 font-semibold lg:mt-6">
             <a href="#download" className={`${CTA} lg:hidden`}>
@@ -149,7 +149,7 @@ export function Hero() {
             >
               {phase === 'recording' ? 'Stop' : 'Tap or hold to talk'}
             </button>
-            <p id="demo-note" className="text-soft">Plays a sample; your mic stays off.</p>
+            <p id="demo-note" className="text-soft">Plays a sample, mic off.</p>
           </div>
 
           {/* The opening take is not announced, only the ones a visitor plays. */}
