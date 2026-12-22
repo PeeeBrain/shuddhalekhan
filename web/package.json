@@ -12,14 +12,10 @@
     "lint:fix": "bun lint --no-script --fix"
   },
   "dependencies": {
-    "@radix-ui/react-slot": "^1.5.4",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
+    "@fontsource-variable/anek-devanagari": "^5.3.1",
     "lucide-react": "^1.94.0",
-    "motion": "^13.5.1",
     "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "tailwind-merge": "^3.7.3"
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

@@ -1,0 +1,165 @@
+import { useState } from 'react';
+import { Check, ShieldQuestion, X } from 'lucide-react';
+
+type Choice = 'approved' | 'denied' | 'always-allow';
+
+/* Card titles, tool names and buttons match the app's approval card. */
+const COMMANDS = [
+  {
+    say: 'Open a pull request with this week’s release notes',
+    using: 'Your connected tools',
+    how: 'Add MCP servers, or install plugins like Linear, Notion and Sentry.',
+    done: ['Listed 14 commits', 'Wrote the release notes'],
+    ask: { source: 'GitHub', tool: 'create_pull_request', title: 'Create pull request', fields: [['title', 'Release notes, week 51'], ['base', 'main']] },
+    approved: 'Opened a pull request against main with this week’s release notes.',
+    denied: 'The release notes are written. No pull request was opened.',
+  },
+  {
+    say: 'What’s new in Python 3.15?',
+    using: 'A browser',
+    how: 'It drives its own Chrome profile, never yours. Click the live view to take over.',
+    done: ['Opened a new browser session'],
+    ask: {
+      source: 'Browser Use',
+      tool: 'browser_open',
+      title: 'Allow the agent on docs.python.org?',
+      note: 'It can read and act on docs.python.org and its subdomains until this browser session ends.',
+    },
+    approved: 'Lazy imports with the new “lazy import” syntax, and UTF-8 as the default text encoding.',
+    denied: 'You didn’t allow docs.python.org, so the page wasn’t opened.',
+  },
+  {
+    say: 'Export this spreadsheet as a PDF',
+    using: 'Your desktop apps',
+    how: 'It reads windows, clicks and fills in fields through the interface screen readers use.',
+    done: ['Read the LibreOffice Calc window', 'Opened the File menu'],
+    ask: { source: 'Computer Use', tool: 'desktop_click', title: 'Click', fields: [['app', 'LibreOffice Calc'], ['element', 'Export as PDF…']] },
+    approved: 'Exported budget.pdf next to the spreadsheet.',
+    denied: 'The spreadsheet is still open. Nothing was exported.',
+  },
+] satisfies Command[];
+
+type Command = {
+  say: string;
+  using: string;
+  how: string;
+  done: string[];
+  ask: { source: string; tool: string; title: string; note?: string; fields?: string[][] };
+  approved: string;
+  denied: string;
+};
+
+export function Agent() {
+  const [open, setOpen] = useState(0);
+  const [choice, setChoice] = useState<Choice | null>(null);
+
+  const show = (index: number) => {
+    setOpen(index);
+    setChoice(null);
+  };
+
+  return (
+    <section id="agent" className="bg-agent pt-14 pb-10 lg:pt-20 lg:pb-12">
+      <div className="grid items-end gap-x-12 gap-y-4 px-gutter lg:grid-cols-12">
+        <h2 className="lg:col-span-7">Agent Mode carries out spoken commands</h2>
+        <p className="max-w-[44ch] text-xl lg:col-span-5">
+          Use a second shortcut to give a command. New tools ask before they run, until you set them to always allow.
+        </p>
+      </div>
+
+      <ul className="mt-8 lg:mt-10">
+        {COMMANDS.map((command, index) => (
+          <li key={command.say} className="border-t-2 border-ink px-gutter">
+            <h3>
+              <button
+                type="button"
+                aria-expanded={open === index}
+                onClick={() => show(index)}
+                className={`w-full pt-6 pb-3 text-left text-[clamp(1.75rem,1rem+2.6vw,3.5rem)] leading-none font-semibold tracking-[-0.015em] ${open === index ? '' : 'opacity-65 hover:opacity-100'}`}
+              >
+                “{command.say}”
+              </button>
+            </h3>
+            {open === index && <Run command={command} choice={choice} onChoose={setChoice} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Run({ command, choice, onChoose }: { command: Command; choice: Choice | null; onChoose: (choice: Choice | null) => void }) {
+  const { using, how, done, ask } = command;
+  return (
+    <div className="grid gap-x-12 gap-y-8 pt-3 pb-10 lg:grid-cols-12">
+      <div className="lg:col-span-3">
+        <p className="text-2xl font-semibold">{using}</p>
+        <p className="mt-1 max-w-[36ch]">{how}</p>
+      </div>
+      <ul className="space-y-1.5 text-xl lg:col-span-4">
+        {done.map((step) => (
+          <li key={step} className="flex items-start gap-2.5">
+            <Check className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> {step}
+          </li>
+        ))}
+        {choice === 'denied' && (
+          <li className="flex items-start gap-2.5">
+            <X className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> Denied: {ask.title}
+          </li>
+        )}
+      </ul>
+      <div className="min-h-[15.5rem] min-w-0 lg:col-span-5" aria-live="polite">
+        {choice ? (
+          <>
+            <p className="text-2xl leading-tight font-semibold">{choice === 'denied' ? command.denied : command.approved}</p>
+            <button type="button" className="link mt-3 font-semibold" onClick={() => onChoose(null)}>
+              Ask again
+            </button>
+          </>
+        ) : (
+          <Approval ask={ask} onChoose={onChoose} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Approval({ ask, onChoose }: { ask: Command['ask']; onChoose: (choice: Choice) => void }) {
+  const button = 'h-10 rounded-md px-4 text-[15px] font-medium';
+  return (
+    <div className="rounded-md bg-app font-app text-app-text">
+      <div className="flex flex-wrap items-center gap-x-2.5 px-5 pt-4 text-[15px]">
+        <ShieldQuestion className="size-4 text-app-warning" aria-hidden="true" />
+        <span className="font-semibold">Approval needed</span>
+        <span className="sm:ml-auto text-[13px] text-app-soft">{ask.source}: {ask.tool}</span>
+      </div>
+      <div className="px-5 pt-4 pb-5 text-[15px] leading-6">
+        <p className="text-xl font-semibold">{ask.title}</p>
+        {ask.note && <p className="mt-1.5 text-app-soft">{ask.note}</p>}
+        {ask.fields && (
+          <dl className="mt-2 grid grid-cols-[5rem_1fr] gap-y-1">
+            {ask.fields.map(([key, value]) => (
+              <div key={key} className="contents">
+                <dt className="text-app-soft">{key}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+      <div className="flex flex-wrap justify-end gap-2 border-t border-app-line p-3">
+        {!ask.note && (
+          <button type="button" onClick={() => onChoose('always-allow')} className={`${button} mr-auto px-2 hover:bg-app-raised`}>
+            Always allow
+          </button>
+        )}
+        <button type="button" onClick={() => onChoose('denied')} className={`${button} bg-app-raised hover:bg-app-line`}>
+          Deny
+        </button>
+        <button type="button" onClick={() => onChoose('approved')} className={`${button} bg-app-voice text-app hover:bg-app-text`}>
+          {ask.note ? 'Allow' : 'Approve'}
+        </button>
+      </div>
+    </div>
+  );
+}

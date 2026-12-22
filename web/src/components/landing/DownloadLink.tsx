@@ -1,0 +1,38 @@
+import type { ComponentProps, MouseEvent } from 'react';
+import { REPO } from '@/lib/links';
+
+const LATEST_RELEASE_API = 'https://api.github.com/repos/PeeeBrain/shuddhalekhan/releases/latest';
+
+type Asset = { name: string; browser_download_url: string };
+
+let latestAssets: Promise<Asset[]> | undefined;
+
+function getLatestAssets() {
+  latestAssets ??= fetch(LATEST_RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
+    .then((response) => {
+      if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+      return response.json() as Promise<{ assets?: Asset[] }>;
+    })
+    .then((release) => release.assets ?? [])
+    .catch(() => {
+      latestAssets = undefined;
+      return [];
+    });
+  return latestAssets;
+}
+
+type DownloadLinkProps = Omit<ComponentProps<'a'>, 'href' | 'onClick'> & { file: '.exe' | '.deb' | '.rpm' | '.ipa' };
+
+/** Downloads the latest release's `file`. Opens the release page when GitHub can't be asked or the click is modified. */
+export function DownloadLink({ file, ...props }: DownloadLinkProps) {
+  const releasePage = `${REPO}/releases/latest`;
+
+  const handleClick = async (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const asset = (await getLatestAssets()).find(({ name }) => name.toLowerCase().endsWith(file));
+    window.location.assign(asset?.browser_download_url ?? releasePage);
+  };
+
+  return <a href={releasePage} onClick={handleClick} {...props} />;
+}

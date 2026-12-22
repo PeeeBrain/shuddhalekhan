@@ -1,21 +1,23 @@
+import { Agent } from '@/components/landing/Agent';
+import { Download } from '@/components/landing/Download';
 import { Header } from '@/components/landing/Header';
 import { Hero } from '@/components/landing/Hero';
-import { AgentSection } from '@/components/landing/AgentSection';
-import { Principles } from '@/components/landing/Principles';
-import { Story } from '@/components/landing/Story';
-import { Cta } from '@/components/landing/Cta';
+import { Iphone } from '@/components/landing/Iphone';
+import { Models } from '@/components/landing/Models';
+import { Scripts } from '@/components/landing/Scripts';
 
 export function LandingPage() {
   return (
-    <div className="min-h-screen overflow-x-clip">
+    <div id="top" className="overflow-x-clip">
       <Header />
       <main>
         <Hero />
-        <AgentSection />
-        <Principles />
-        <Story />
+        <Scripts />
+        <Models />
+        <Agent />
+        <Iphone />
       </main>
-      <Cta />
+      <Download />
     </div>
   );
 }
