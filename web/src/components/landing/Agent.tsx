@@ -137,7 +137,7 @@ function Run({ command }: { command: Command }) {
 }
 
 function Approval({ ask, onChoose, focus }: { ask: Command['ask']; onChoose: (choice: Choice) => void; focus: boolean }) {
-  const button = 'min-h-10 rounded-md px-4 text-[0.9375rem] font-medium';
+  const button = 'min-h-11 rounded-md px-4 text-[0.9375rem] font-medium';
   return (
     <div role="group" aria-label={ask.title} className="rounded-md bg-app font-app wrap-anywhere text-app-text [--focus:var(--color-app-text)]">
       <div className="flex flex-wrap items-center gap-x-2.5 px-5 pt-4 text-[0.9375rem]">
@@ -145,11 +145,11 @@ function Approval({ ask, onChoose, focus }: { ask: Command['ask']; onChoose: (ch
         <span className="font-semibold">Approval needed</span>
         <span className="min-w-0 text-[0.8125rem] text-app-soft sm:ml-auto">{ask.source}: {ask.tool}</span>
       </div>
-      <div className="px-5 pt-4 pb-5 text-[0.9375rem] leading-6">
+      <div className="@container px-5 pt-4 pb-5 text-[0.9375rem] leading-6">
         <p className="text-xl font-semibold">{ask.title}</p>
         {ask.note && <p className="mt-1.5 text-app-soft">{ask.note}</p>}
         {ask.fields && (
-          <dl className="mt-2 grid grid-cols-[minmax(max-content,min(4.5rem,30%))_1fr] gap-x-2 gap-y-1">
+          <dl className="mt-2 grid gap-y-1 @[14rem]:grid-cols-[5rem_1fr]">
             {ask.fields.map(([key, value]) => (
               <div key={key} className="contents">
                 <dt className="text-app-soft">{key}</dt>

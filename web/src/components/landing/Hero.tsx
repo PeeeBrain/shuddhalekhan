@@ -26,10 +26,10 @@ const TAP_MS = 350;
 const TRANSCRIBE_MS = 450;
 const MAX_SECONDS = 12;
 
-/** The visitor's desktop, when there is an app for it. Android also calls itself Linux. */
+/** The visitor's desktop, when there is an app for it. Android also calls itself Linux, on tablets without saying Android, so touch-first devices don't count. */
 const DESKTOP = /Windows NT/.test(navigator.userAgent)
   ? 'Windows'
-  : /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+  : /Linux(?!.*Android)/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches
     ? 'Linux'
     : null;
 

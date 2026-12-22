@@ -7,26 +7,24 @@ type Model = { name: string; logo?: string };
 const ROWS: { use: string; seconds: number; reverse?: boolean; models: Model[] }[] = [
   {
     use: 'Local speech',
-    seconds: 50,
+    seconds: 42,
     models: [
       { name: 'Parakeet', logo: 'nvidia' },
       { name: 'Whisper', logo: 'openai' },
       { name: 'Qwen3-ASR', logo: 'qwen' },
       { name: 'Voxtral', logo: 'mistral' },
-      { name: 'Granite', logo: 'ibm' },
       { name: 'Cohere Transcribe', logo: 'cohere' },
     ],
   },
   {
     use: 'Cloud speech',
-    seconds: 42,
+    seconds: 34,
     reverse: true,
     models: [
       { name: 'OpenAI', logo: 'openai' },
       { name: 'Sarvam' },
       { name: 'Azure Speech', logo: 'azure' },
       { name: 'Google Cloud', logo: 'google-cloud' },
-      { name: 'NVIDIA NIM', logo: 'nvidia' },
     ],
   },
   {
