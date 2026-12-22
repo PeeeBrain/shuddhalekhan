@@ -29,7 +29,7 @@ const COMMANDS = [
     denied: 'You didn’t allow docs.python.org, so the page wasn’t opened.',
   },
   {
-    say: 'Export this spreadsheet as a PDF',
+    say: 'Export this spread\u00ADsheet as a PDF',
     using: 'Apps on your computer',
     how: 'It reads windows, clicks and fills in fields through the interface screen readers use.',
     done: ['Read the LibreOffice Calc window', 'Opened the File menu'],
@@ -143,23 +143,23 @@ function Run({ command }: { command: Command }) {
 }
 
 function Approval({ ask, onChoose, focus }: { ask: Command['ask']; onChoose: (choice: Choice) => void; focus: boolean }) {
-  const button = 'h-10 rounded-md px-4 text-[15px] font-medium';
+  const button = 'min-h-10 rounded-md px-4 text-[0.9375rem] font-medium';
   return (
     <div role="group" aria-label={ask.title} className="rounded-md bg-app font-app text-app-text [--focus:var(--color-app-text)]">
-      <div className="flex flex-wrap items-center gap-x-2.5 px-5 pt-4 text-[15px]">
+      <div className="flex flex-wrap items-center gap-x-2.5 px-5 pt-4 text-[0.9375rem]">
         <ShieldQuestion className="size-4 text-app-warning" aria-hidden="true" />
         <span className="font-semibold">Approval needed</span>
-        <span className="sm:ml-auto text-[13px] text-app-soft">{ask.source}: {ask.tool}</span>
+        <span className="min-w-0 text-[0.8125rem] wrap-anywhere text-app-soft sm:ml-auto">{ask.source}: {ask.tool}</span>
       </div>
-      <div className="px-5 pt-4 pb-5 text-[15px] leading-6">
+      <div className="px-5 pt-4 pb-5 text-[0.9375rem] leading-6">
         <p className="text-xl font-semibold">{ask.title}</p>
         {ask.note && <p className="mt-1.5 text-app-soft">{ask.note}</p>}
         {ask.fields && (
-          <dl className="mt-2 grid grid-cols-[5rem_1fr] gap-y-1">
+          <dl className="mt-2 grid grid-cols-[minmax(max-content,min(4.5rem,30%))_1fr] gap-x-2 gap-y-1">
             {ask.fields.map(([key, value]) => (
               <div key={key} className="contents">
                 <dt className="text-app-soft">{key}</dt>
-                <dd>{value}</dd>
+                <dd className="wrap-anywhere">{value}</dd>
               </div>
             ))}
           </dl>
@@ -171,12 +171,14 @@ function Approval({ ask, onChoose, focus }: { ask: Command['ask']; onChoose: (ch
             Always allow
           </button>
         )}
-        <button type="button" onClick={() => onChoose('denied')} className={`${button} bg-app-raised hover:bg-app-line`}>
-          Deny
-        </button>
-        <button type="button" autoFocus={focus} onClick={() => onChoose('approved')} className={`${button} bg-app-voice text-app hover:bg-app-text`}>
-          {ask.note ? 'Allow' : 'Approve'}
-        </button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => onChoose('denied')} className={`${button} bg-app-raised hover:bg-app-line`}>
+            Deny
+          </button>
+          <button type="button" autoFocus={focus} onClick={() => onChoose('approved')} className={`${button} bg-app-voice text-app hover:bg-app-text`}>
+            {ask.note ? 'Allow' : 'Approve'}
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -41,7 +41,7 @@
 
   --font-sans: "Anek", "Nirmala UI", "Noto Sans Devanagari", system-ui, sans-serif;
   --font-app: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
-  --spacing-gutter: clamp(1.25rem, 2.5vw, 2.5rem);
+  --spacing-gutter: clamp(min(1.25rem, 6.25vw), 2.5vw, 2.5rem);
 }
 
 :root {
@@ -54,7 +54,7 @@
 
 @layer base {
   body {
-    @apply min-w-80 bg-white font-sans text-[1.125rem] leading-snug text-ink;
+    @apply bg-white font-sans text-[1.125rem] leading-snug text-ink;
   }
 
   h1,

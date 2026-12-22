@@ -9,12 +9,12 @@ const LINKS = [
 
 export function Header() {
   return (
-    <header className="flex h-16 items-center justify-between gap-6 px-gutter">
-      <a href="#top" className="flex items-center gap-2.5 text-lg font-semibold">
+    <header className="flex min-h-16 flex-wrap items-center justify-between gap-x-6 px-gutter">
+      <a href="#top" className="flex min-w-0 flex-wrap items-center gap-x-2.5 text-lg font-semibold">
         <img src="/icon.png" alt="" width={28} height={28} className="size-7" />
         Shuddhalekhan
       </a>
-      <nav aria-label="Primary" className="flex gap-5 sm:gap-7">
+      <nav aria-label="Primary" className="flex flex-wrap gap-x-5 sm:gap-x-7">
         {LINKS.map(({ href, label }) => (
           <a key={href} href={href} className={`hover:text-voice ${href === '#download' ? '' : 'max-md:hidden'}`}>
             {label}

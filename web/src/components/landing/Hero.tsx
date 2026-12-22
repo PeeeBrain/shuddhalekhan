@@ -123,7 +123,8 @@ export function Hero() {
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <button
               type="button"
-              className="min-h-11 min-w-48 touch-none border border-voice px-4 pt-0.5 text-lg font-semibold text-voice select-none hover:bg-tint active:bg-voice active:text-white"
+              aria-describedby="demo-note"
+              className="min-h-11 min-w-[min(100%,12rem)] touch-none border border-voice px-4 pt-0.5 text-lg font-semibold text-voice select-none hover:bg-tint active:bg-voice active:text-white"
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -148,7 +149,7 @@ export function Hero() {
             >
               {phase === 'recording' ? 'Stop' : 'Tap or hold to talk'}
             </button>
-            <p className="text-soft">Plays a sample; your mic stays off.</p>
+            <p id="demo-note" className="text-soft">Plays a sample; your mic stays off.</p>
           </div>
 
           {/* The opening take is not announced, only the ones a visitor plays. */}

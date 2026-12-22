@@ -67,8 +67,9 @@ function Platform({ name, note, children }: { name: string; note: ReactNode; chi
 
 function File({ file, children }: { file: '.exe' | '.deb' | '.rpm' | '.ipa'; children: ReactNode }) {
   return (
-    <DownloadLink file={file} className="bg-white px-4 pt-2.5 pb-2 font-semibold text-voice hover:bg-ink hover:text-white">
-      {children} <span className="font-normal">{file}</span>
+    <DownloadLink file={file} className="inline-flex min-h-11 items-center gap-1 bg-white px-4 pt-0.5 font-semibold text-voice hover:bg-ink hover:text-white">
+      {children}
+      <span className="font-normal">{file}</span>
     </DownloadLink>
   );
 }
