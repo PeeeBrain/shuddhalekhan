@@ -90,16 +90,15 @@ export function Hero() {
 
   return (
     <section>
-      <VoiceWord recording={phase === 'recording'} waiting={phase !== 'ready'} />
-
-      <div className="grid gap-x-12 gap-y-10 px-gutter pt-6 pb-14 lg:grid-cols-12 lg:pb-16">
-        <div className="lg:col-span-5">
-          <h1 className="text-[clamp(2.5rem,1.4rem+3.1vw,4.25rem)]">Voice typing for Windows, Linux and iPhone</h1>
-          <p className="mt-5 max-w-[42ch] text-xl text-soft">
+      <div className="word relative grid gap-x-12 gap-y-10 px-gutter pb-14 lg:grid-cols-12 lg:pb-20">
+        <div className="lg:col-span-7">
+          <VoiceWord recording={phase === 'recording'} waiting={phase !== 'ready'} />
+          <h1 className="mt-6 text-[clamp(2.125rem,1.5rem+1.9vw,3.25rem)] lg:mt-8">Voice typing for Windows, Linux and iPhone</h1>
+          <p className="mt-4 max-w-[42ch] text-soft">
             Hold a shortcut and talk. When you let go, the text goes into the app you’re using. Free and open source.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 font-semibold">
-            <DownloadLink file=".exe" className="bg-voice px-6 pt-3.5 pb-3 text-xl text-white hover:bg-ink">
+            <DownloadLink file=".exe" className="bg-voice px-5 pt-3 pb-2.5 text-lg text-white hover:bg-ink">
               Download for Windows
             </DownloadLink>
             <a href="#download" className="link">
@@ -108,11 +107,11 @@ export function Hero() {
           </div>
         </div>
 
-        <div className="lg:col-span-7">
+        <div className="word-demo lg:col-span-5">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <button
               type="button"
-              className="min-h-12 touch-none border-2 border-voice px-5 pt-1 text-xl font-semibold text-voice select-none hover:bg-tint active:bg-voice active:text-white"
+              className="min-h-11 touch-none border border-voice px-4 pt-0.5 text-lg font-semibold text-voice select-none hover:bg-tint active:bg-voice active:text-white"
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -143,9 +142,9 @@ export function Hero() {
           </div>
 
           <div aria-live="polite">
-            <p className="ruled mt-3 min-h-[calc(var(--line)*3)] text-[clamp(1.75rem,1.2rem+1.7vw,2.75rem)] font-medium">
+            <p className="ruled mt-3 min-h-[calc(var(--line)*3)] text-[clamp(1.5rem,1.2rem+0.9vw,2rem)]">
               {phase === 'ready' && typed}
-              <span aria-hidden="true" key={phase} className="caret ml-1 inline-block h-[0.9em] w-[3px] translate-y-[0.1em] bg-voice" />
+              <span aria-hidden="true" key={phase} className="caret ml-1 inline-block h-[0.9em] w-0.5 translate-y-[0.1em] bg-voice" />
             </p>
             <p className="mt-4 min-h-6 text-soft">
               {phase === 'ready' && (

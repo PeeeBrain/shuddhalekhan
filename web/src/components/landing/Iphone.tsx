@@ -34,21 +34,21 @@ export function Iphone() {
   }, []);
 
   return (
-    <section id="iphone" className="grid gap-x-12 gap-y-10 bg-tint px-gutter pt-14 lg:grid-cols-12 lg:pt-20">
-      <div className="lg:col-span-5 lg:pb-20">
+    <section id="iphone" className="grid gap-x-12 gap-y-10 px-gutter pt-14 lg:grid-cols-12 lg:pt-20">
+      <div className="lg:col-span-7 lg:pb-20">
         <h2>A full keyboard for iPhone</h2>
-        <p className="mt-5 max-w-[42ch] text-xl text-soft">
+        <p className="mt-4 max-w-[42ch] text-soft">
           Type, swipe or dictate in any app. Speech recognition can run on the phone, and the orange key sends a command to the agent.
         </p>
-        <p className="mt-4 max-w-[42ch] text-xl text-soft">
+        <p className="mt-3 max-w-[42ch] text-soft">
           It isn’t in the App Store. You install it from a computer with a free Apple ID, and re-sign it every seven days.
         </p>
       </div>
 
-      <div ref={ref} data-seen={seen} className="self-end lg:col-span-7">
-        <p className="mx-auto max-w-[52rem] pb-4 text-[clamp(1.75rem,1.2rem+1.7vw,2.75rem)] font-medium">
+      <div ref={ref} data-seen={seen} className="self-end lg:col-span-5">
+        <p className="mx-auto max-w-[42rem] pb-4 lg:max-w-none text-[clamp(1.5rem,1.2rem+0.9vw,2rem)]">
           Want to get coffee
-          <span aria-hidden="true" className="ml-1 inline-block h-[0.9em] w-[3px] translate-y-[0.1em] bg-voice" />
+          <span aria-hidden="true" className="ml-1 inline-block h-[0.9em] w-0.5 translate-y-[0.1em] bg-voice" />
         </p>
         <Keyboard />
       </div>
@@ -60,7 +60,7 @@ function Keyboard() {
   return (
     <svg
       viewBox="-20 0 1040 600"
-      className="mx-auto block w-full max-w-[52rem] font-app"
+      className="mx-auto block w-full max-w-[42rem] lg:max-w-none font-app"
       role="img"
       aria-label="The Shuddhalekhan keyboard: an agent key, word suggestions and a microphone key above the letters, with a swipe across c, o, f and e"
     >
@@ -85,7 +85,7 @@ function Keyboard() {
           </text>
         </g>
       ))}
-      <path d={SWIPE} pathLength={1} className="trail fill-none stroke-voice" strokeWidth={22} strokeLinecap="round" strokeLinejoin="round" opacity={0.8} />
+      <path d={SWIPE} pathLength={1} className="trail fill-none stroke-voice" strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" opacity={0.7} />
       <g className="fill-white">
         <rect x={0} y={484} width={238} height={96} rx={14} />
         <rect x={250} y={484} width={500} height={96} rx={14} />

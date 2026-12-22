@@ -23,10 +23,11 @@
   --color-ink: #0b1030;
   --color-soft: #4c5478;
   /* Blue is Dictation, vermilion is Agent Mode, as in the app. */
-  --color-voice: #0a3bd6;
-  --color-tint: #e6edfd;
-  --color-rule: #b9c9f3;
-  --color-agent: #ff5f33;
+  --color-voice: #2b4bb3;
+  --color-tint: #eff3fb;
+  --color-rule: #ccd6ee;
+  --color-agent: #e8734f;
+  --color-agent-tint: #fdf1ec;
 
   /* The app's own surfaces, for the pill and the approval card. */
   --color-app: #191715;
@@ -56,15 +57,15 @@
 
   h1,
   h2 {
-    font-weight: 700;
-    font-stretch: 88%;
-    line-height: 0.98;
-    letter-spacing: -0.02em;
+    font-weight: 600;
+    font-stretch: 94%;
+    line-height: 1.05;
+    letter-spacing: -0.015em;
     text-wrap: balance;
   }
 
   h2 {
-    font-size: clamp(2.5rem, 1.6rem + 3vw, 4.5rem);
+    font-size: clamp(1.875rem, 1.5rem + 1.4vw, 2.75rem);
   }
 
   p {
@@ -89,22 +90,29 @@
 }
 
 .link:hover {
-  text-decoration-thickness: 3px;
+  text-decoration-thickness: 2px;
 }
 
-/* The name. Its headline runs off both edges and is the page's level meter. */
+/* The name. Its headline runs off both edges and is the page's level meter; lengths are shares of the name's width. */
 .word {
-  --band-top: 21.97%;
-  --band-height: 10.04%;
+  --word: calc(100vw - 2 * var(--spacing-gutter));
+}
+
+@media (min-width: 64rem) {
+  /* Seven of twelve columns with 3rem gaps. */
+  .word { --word: calc((100vw - 2 * var(--spacing-gutter) + 3rem) * 7 / 12 - 3rem); }
+
+  /* The demo hangs below the headline's widest swing. */
+  .word-demo { padding-top: calc(var(--word) * 0.1343 + 1rem); }
 }
 
 .word-line {
   position: absolute;
   inset-inline: 0;
   /* A pixel over each edge hides the seam with the letters. */
-  top: calc(var(--band-top) - 1px);
-  height: calc(var(--band-height) + 2px);
-  background: currentColor;
+  top: calc(var(--word) * 0.0585 - 1px);
+  height: calc(var(--word) * 0.0173 + 2px);
+  background: var(--color-voice);
 }
 
 /* Twice the distance to the headline's centre, so the canvas is centred on it. */
@@ -113,7 +121,9 @@
   inset-inline: 0;
   top: 0;
   width: 100%;
-  height: 53.98%;
+  height: calc(var(--word) * 0.1343);
+  color: var(--color-voice);
+  pointer-events: none;
 }
 
 .word-ink {
@@ -134,14 +144,14 @@
 
 /* Writing paper: the rules sit under each line of typed text. */
 .ruled {
-  --line: 3.25rem;
+  --line: 2.75rem;
   line-height: var(--line);
-  background-image: linear-gradient(to top, var(--color-rule) 2px, transparent 2px);
+  background-image: linear-gradient(to top, var(--color-rule) 1px, transparent 1px);
   background-size: 100% var(--line);
 }
 
 @media (min-width: 64rem) {
-  .ruled { --line: 4rem; }
+  .ruled { --line: 3.25rem; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

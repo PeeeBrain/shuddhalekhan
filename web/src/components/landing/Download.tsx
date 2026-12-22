@@ -38,9 +38,9 @@ export function Download() {
         </Platform>
       </dl>
 
-      <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6 border-t-2 border-white/35 px-gutter pt-8 pb-8">
+      <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6 mx-gutter border-t border-white/25 pt-8 pb-8">
         <div className="flex max-w-full flex-wrap items-end gap-x-5 gap-y-3">
-          <Word className="w-[min(100%,19rem)]" />
+          <Word className="w-[min(100%,13rem)]" />
           <p className="max-w-[24ch]">Shuddhalekhan is Marathi for “correct writing”.</p>
         </div>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-7 gap-y-2">
@@ -57,8 +57,8 @@ export function Download() {
 
 function Platform({ name, note, children }: { name: string; note: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid items-baseline gap-x-12 gap-y-3 border-t-2 border-white/35 px-gutter pt-5 pb-4 lg:grid-cols-12">
-      <dt className="text-[clamp(2rem,1.2rem+2.6vw,3.75rem)] leading-none font-semibold lg:col-span-3">{name}</dt>
+    <div className="grid items-baseline gap-x-12 gap-y-3 mx-gutter border-t border-white/25 pt-5 pb-4 lg:grid-cols-12">
+      <dt className="text-[clamp(1.5rem,1.2rem+0.9vw,2rem)] leading-tight font-medium lg:col-span-3">{name}</dt>
       <dd className="max-w-[46ch] lg:col-span-4">{note}</dd>
       <dd className="flex flex-wrap gap-3 lg:col-span-5 lg:justify-end">{children}</dd>
     </div>
@@ -67,7 +67,7 @@ function Platform({ name, note, children }: { name: string; note: ReactNode; chi
 
 function File({ file, children }: { file: '.exe' | '.deb' | '.rpm' | '.ipa'; children: ReactNode }) {
   return (
-    <DownloadLink file={file} className="bg-white px-5 pt-3 pb-2.5 text-xl font-semibold text-voice hover:bg-ink hover:text-white">
+    <DownloadLink file={file} className="bg-white px-4 pt-2.5 pb-2 font-semibold text-voice hover:bg-ink hover:text-white">
       {children} <span className="font-normal">{file}</span>
     </DownloadLink>
   );

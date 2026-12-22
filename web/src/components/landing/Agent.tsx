@@ -59,23 +59,23 @@ export function Agent() {
   };
 
   return (
-    <section id="agent" className="bg-agent pt-14 pb-10 lg:pt-20 lg:pb-12">
+    <section id="agent" className="bg-agent-tint pt-14 pb-10 lg:pt-20 lg:pb-12">
       <div className="grid items-end gap-x-12 gap-y-4 px-gutter lg:grid-cols-12">
         <h2 className="lg:col-span-7">Agent Mode carries out spoken commands</h2>
-        <p className="max-w-[44ch] text-xl lg:col-span-5">
+        <p className="max-w-[44ch] text-soft lg:col-span-5">
           Use a second shortcut to give a command. New tools ask before they run, until you set them to always allow.
         </p>
       </div>
 
       <ul className="mt-8 lg:mt-10">
         {COMMANDS.map((command, index) => (
-          <li key={command.say} className="border-t-2 border-ink px-gutter">
+          <li key={command.say} className="mx-gutter border-t border-ink/20">
             <h3>
               <button
                 type="button"
                 aria-expanded={open === index}
                 onClick={() => show(index)}
-                className={`w-full pt-6 pb-3 text-left text-[clamp(1.75rem,1rem+2.6vw,3.5rem)] leading-none font-semibold tracking-[-0.015em] ${open === index ? '' : 'opacity-65 hover:opacity-100'}`}
+                className={`w-full pt-5 pb-3.5 text-left text-[clamp(1.375rem,1.1rem+1.1vw,2.125rem)] leading-tight font-medium ${open === index ? '' : 'text-soft hover:text-ink'}`}
               >
                 “{command.say}”
               </button>
@@ -93,13 +93,13 @@ function Run({ command, choice, onChoose }: { command: Command; choice: Choice |
   return (
     <div className="grid gap-x-12 gap-y-8 pt-3 pb-10 lg:grid-cols-12">
       <div className="lg:col-span-3">
-        <p className="text-2xl font-semibold">{using}</p>
-        <p className="mt-1 max-w-[36ch]">{how}</p>
+        <p className="text-xl font-semibold">{using}</p>
+        <p className="mt-1 max-w-[36ch] text-soft">{how}</p>
       </div>
-      <ul className="space-y-1.5 text-xl lg:col-span-4">
+      <ul className="space-y-1.5 lg:col-span-4">
         {done.map((step) => (
           <li key={step} className="flex items-start gap-2.5">
-            <Check className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> {step}
+            <Check className="mt-0.5 size-5 shrink-0 text-agent" aria-hidden="true" /> {step}
           </li>
         ))}
         {choice === 'denied' && (
@@ -108,11 +108,11 @@ function Run({ command, choice, onChoose }: { command: Command; choice: Choice |
           </li>
         )}
       </ul>
-      <div className="min-h-[15.5rem] min-w-0 lg:col-span-5" aria-live="polite">
+      <div className="min-h-[14.5rem] min-w-0 lg:col-span-5" aria-live="polite">
         {choice ? (
           <>
-            <p className="text-2xl leading-tight font-semibold">{choice === 'denied' ? command.denied : command.approved}</p>
-            <button type="button" className="link mt-3 font-semibold" onClick={() => onChoose(null)}>
+            <p className="text-xl leading-tight font-medium">{choice === 'denied' ? command.denied : command.approved}</p>
+            <button type="button" className="link mt-3" onClick={() => onChoose(null)}>
               Ask again
             </button>
           </>

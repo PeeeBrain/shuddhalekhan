@@ -9,8 +9,8 @@ const LINKS = [
 
 export function Header() {
   return (
-    <header className="flex h-16 items-center justify-between gap-6 px-gutter font-medium">
-      <a href="#top" className="flex items-center gap-2.5 text-xl font-bold">
+    <header className="flex h-16 items-center justify-between gap-6 px-gutter">
+      <a href="#top" className="flex items-center gap-2.5 text-lg font-semibold">
         <img src="/icon.png" alt="" width={28} height={28} className="size-7" />
         Shuddhalekhan
       </a>
