@@ -149,7 +149,7 @@ function Approval({ ask, onChoose, focus }: { ask: Command['ask']; onChoose: (ch
         <p className="text-xl font-semibold">{ask.title}</p>
         {ask.note && <p className="mt-1.5 text-app-soft">{ask.note}</p>}
         {ask.fields && (
-          <dl className="mt-2 grid gap-y-1 @[14rem]:grid-cols-[5rem_1fr]">
+          <dl className="mt-2 grid gap-x-2 gap-y-1 @[14rem]:grid-cols-[4.5rem_1fr]">
             {ask.fields.map(([key, value]) => (
               <div key={key} className="contents">
                 <dt className="text-app-soft">{key}</dt>

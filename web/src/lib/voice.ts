@@ -70,7 +70,11 @@ export function useVoiceCanvas(active: boolean, draw: Draw, onRest?: () => void)
       if (!active) restRef.current?.();
       return undefined;
     }
-    if (!active && voice.level === 0) return undefined;
+    // Also reached when recording ended before a frame ran, as in a background tab.
+    if (!active && voice.level === 0) {
+      restRef.current?.();
+      return undefined;
+    }
 
     const startedAt = performance.now();
     let last = startedAt;

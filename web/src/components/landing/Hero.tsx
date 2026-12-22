@@ -29,7 +29,7 @@ const MAX_SECONDS = 12;
 /** The visitor's desktop, when there is an app for it. Android also calls itself Linux, on tablets without saying Android, so touch-first devices don't count. */
 const DESKTOP = /Windows NT/.test(navigator.userAgent)
   ? 'Windows'
-  : /Linux(?!.*Android)/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches
+  : /^(?!.*Android).*Linux/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches
     ? 'Linux'
     : null;
 
@@ -132,7 +132,7 @@ export function Hero() {
           </div>
         </div>
 
-        <div className="word-demo lg:col-span-5">
+        <div id="dictation" className="word-demo lg:col-span-5">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <button
               type="button"
