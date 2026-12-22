@@ -15,7 +15,10 @@ echo "$runtime $root" | tee -a "$out/versions.txt"
     \( -iname '*hi[-_.]*' -o -iname '*mr[-_.]*' -o -iname '*translit*' -o -iname '*latn*' -o -iname '*hindi*' -o -iname '*marathi*' \) 2>/dev/null | head -300
   echo "--- bundles"; ls "$root/System/Library/TextInput" 2>/dev/null
   echo "--- linguistic data"; ls "$root/System/Library/LinguisticData" 2>/dev/null
-} > "$out/language-data.txt" || true
+  data="$root/System/Library/LinguisticData"
+  for b in hi hi-Translit mr mul_IN en; do echo "--- $b"; (cd "$data/RequiredAssets_$b.bundle" && find . -type f -exec ls -l {} + | awk '{print $5, $9}'; plutil -p Info.plist); done
+  for l in hi mr; do plutil -p "$root/System/Library/TextInput/TextInput_$l.bundle/InputMode_$l.plist"; done
+} > "$out/language-data.txt" 2>&1 || true
 phone="$(xcrun simctl create probe com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")"
 trap 'xcrun simctl delete "$phone" || true' EXIT
 xcrun simctl bootstatus "$phone" -b
@@ -23,8 +26,10 @@ sim() { xcrun simctl spawn "$phone" "$@"; }
 sim defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 xcodegen generate
 xcodebuild build-for-testing -quiet -project AppleKeyboard.xcodeproj -scheme Probe -destination "id=$phone" -derivedDataPath build
-probe() { TEST_RUNNER_OUT="$out" xcodebuild test-without-building -project AppleKeyboard.xcodeproj -scheme Probe -destination "id=$phone" -derivedDataPath build -only-testing:"Probe/Probe/$1" 2>&1 | tail -40; }
+probe() { TEST_RUNNER_OUT="$out" xcodebuild test-without-building -project AppleKeyboard.xcodeproj -scheme Probe -destination "id=$phone" -derivedDataPath build -only-testing:"Probe/Probe/$1" 2>&1 | tail -40 || true; }
 keyboards() { { echo "--- $1"; sim defaults read -g AppleKeyboards; sim defaults read com.apple.keyboard.preferences; } >> "$out/keyboards.txt" 2>&1 || true; }
 keyboards before
 if [[ "$arm" == trilingual ]]; then probe testAddKeyboards; keyboards after; fi
 probe testType
+probe testTypeFast
+probe testTypeFaster

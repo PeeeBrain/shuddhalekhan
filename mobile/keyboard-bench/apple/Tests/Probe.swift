@@ -86,14 +86,19 @@ final class Probe: XCTestCase {
         ("keep-mr", "mi udya yeto mhanun sangitla", "mi udya yeto mhanun sangitla"),
     ]
 
-    func testType() {
+    func testType() { type(fast: nil) }
+    func testTypeFast() { type(fast: 0.12) }
+    func testTypeFaster() { type(fast: 0.07) }
+
+    func type(fast: Double?) {
+        let label = fast.map { "fast-\($0)" } ?? "typed"
         let app = XCUIApplication()
         app.launch()
         let field = app.textViews["text"]
         XCTAssert(field.waitForExistence(timeout: 20))
         write("modes\t" + app.staticTexts["modes"].label, to: "typed.tsv")
         for name in ["Continue", "Not Now"] where app.buttons[name].waitForExistence(timeout: 3) { app.buttons[name].tap() }
-        shoot("ready", app)
+        shoot("ready-\(label)", app)
 
         let keyboard = app.keyboards.firstMatch
         guard keyboard.waitForExistence(timeout: 10) else { return XCTFail("no software keyboard") }
@@ -113,16 +118,19 @@ final class Probe: XCTestCase {
             app.buttons["Clear"].tap()
             var steps: [String] = []
             for word in letters.split(separator: " ") {
-                for letter in word + " " {
-                    let at = centres[letter]!
-                    origin.withOffset(CGVector(dx: at.x, dy: at.y)).tap()
-                    taps += 1
+                let points = (word + " ").map { centres[$0]! }
+                taps += points.count
+                if let fast {
+                    var error: NSError?
+                    if !FastTaps(points.map { NSValue(cgPoint: $0) }, fast, &error) { write("fast taps failed: \(String(describing: error))", to: "typed.tsv"); return }
+                } else {
+                    for at in points { origin.withOffset(CGVector(dx: at.x, dy: at.y)).tap() }
                 }
                 steps.append((field.value as? String ?? "?").trimmingCharacters(in: .whitespaces))
             }
-            write(["typed", kind, meant, letters, steps.last ?? "", steps.joined(separator: " | ")].joined(separator: "\t"), to: "typed.tsv")
+            write([label, kind, meant, letters, steps.last ?? "", steps.joined(separator: " | ")].joined(separator: "\t"), to: "typed.tsv")
         }
-        write(String(format: "speed\t%d taps\t%.1f s", taps, Date().timeIntervalSince(began)), to: "typed.tsv")
-        shoot("end", app)
+        write(String(format: "speed\t\(label)\t%d taps\t%.1f s", taps, Date().timeIntervalSince(began)), to: "typed.tsv")
+        shoot("end-\(label)", app)
     }
 }

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm: [english, trilingual]
+        arm: [trilingual]
     steps:
       - uses: actions/checkout@v6
       - run: command -v xcodegen || brew install xcodegen

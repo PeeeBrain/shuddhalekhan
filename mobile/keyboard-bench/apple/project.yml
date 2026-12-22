@@ -11,6 +11,7 @@ targets:
     type: bundle.ui-testing
     platform: iOS
     sources: [Tests]
+    settings: { base: { SWIFT_OBJC_BRIDGING_HEADER: Tests/FastTaps.h } }
     dependencies: [{ target: TypeHere }]
 schemes:
   Probe:
