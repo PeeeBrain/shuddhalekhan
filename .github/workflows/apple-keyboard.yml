@@ -1,0 +1,28 @@
+name: Apple keyboard probe
+
+# Types on Apple's own keyboard in Xcode's simulator. Runs only on this branch.
+on:
+  push:
+    branches: [bench/apple-keyboard-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [english, trilingual]
+    steps:
+      - uses: actions/checkout@v6
+      - run: command -v xcodegen || brew install xcodegen
+      - run: mobile/keyboard-bench/apple/run.sh ${{ matrix.arm }} out
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.arm }}
+          path: out
+          retention-days: 7
