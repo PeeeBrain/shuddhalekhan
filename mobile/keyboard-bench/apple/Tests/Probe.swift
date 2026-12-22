@@ -160,6 +160,7 @@ final class Probe: XCTestCase {
     func testMessages() throws {
         let env = ProcessInfo.processInfo.environment, typed = URL(fileURLWithPath: env["TYPED"]!)
         let app = XCUIApplication()
+        if env["AUTOCORRECT"] == "off" { app.launchArguments = ["-plain"] }
         app.launch()
         let field = app.textViews["text"], keyboard = app.keyboards.firstMatch, clear = app.buttons["Clear"]
         guard keyboard.waitForExistence(timeout: 20) else { return XCTFail("no keyboard") }
@@ -203,6 +204,7 @@ final class Probe: XCTestCase {
             // Taps the simulator dropped are its fault, not autocorrect's: type such a message once more.
             for attempt in 0..<2 {
                 clear.tap()
+                for _ in 0..<10 where !settled().isEmpty { clear.tap() }
                 for (word, offsets) in zip(f[1].split(separator: " "), f[2].split(separator: " ")) {
                     let points = zip(word, offsets.split(separator: ";")).map { letter, offset in
                         let d = offset.split(separator: ",").map { Double($0)! }, centre = centres[letter]!

@@ -17,11 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arm: hindi, posts: hi typical 2400 }
-          - { arm: hindi, posts: hi sloppy 2400 }
-          - { arm: marathi }
-          - { arm: marathi-first }
-          - { arm: three }
+          - { arm: three, posts: mr typical 2400 }
+          - { arm: three, posts: mr sloppy 2400 }
+          - { arm: marathi, posts: mr typical 2400 }
+          - { arm: three, posts: both typical 2400 }
+          - { arm: three, posts: both sloppy 2400 }
+          - { arm: hindi-off, posts: hi typical 800 }
     steps:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2

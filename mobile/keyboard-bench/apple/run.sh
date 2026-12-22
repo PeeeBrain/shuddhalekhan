@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Types on Apple's own keyboard in Xcode's simulator (macOS only) and records what it does.
-# Usage: run.sh <hindi|marathi|marathi-first|three> <out-dir> [<mr|hi|both> <typical|sloppy> <words>]
+# Usage: run.sh <hindi|hindi-off|marathi|marathi-first|three> <out-dir> [<mr|hi|both> <typical|sloppy> <words>]
 # With a message kind it types taps.ts' messages and leaves only which words came out right.
 set -euo pipefail
 arm="$1"; mkdir -p "$2"; out="$(cd "$2" && pwd)"
@@ -40,13 +40,15 @@ await() {
 one() { local parts=(); for m in "$@"; do case "$m" in
   *-Translit) l="$([[ $m == hi* ]] && echo Hindi || echo Marathi)"; parts+=("$m@sw=QWERTY-$l;hw=Automatic;ml=100");;
   *) parts+=("$m@sw=QWERTY;hw=Automatic;ml=100");; esac; done
-  sim defaults write -g AppleKeyboards -array "${parts[@]}" 'emoji@sw=Emoji'; }
+  sim defaults write -g AppleKeyboards -array "${parts[@]}" 'emoji@sw=Emoji'; expanded; }
+# Without this iOS takes the list for one it has yet to fill in, and uses the region's own instead.
+expanded() { sim defaults write -g AppleKeyboardsExpanded -int 1; }
 
 if [[ "$arm" != marathi-first ]]; then
   sim defaults write -g AppleLanguages -array en-IN
   sim defaults write -g AppleLocale en_IN
   [[ "$arm" == marathi ]] && one en_IN mr_Latn mr-Translit
-  [[ "$arm" == three ]] && sim defaults write -g AppleKeyboards -array 'en_IN@sw=QWERTY;hw=Automatic' 'mr-Translit@sw=QWERTY-Marathi;hw=Automatic' 'hi-Translit@sw=QWERTY-Hindi;hw=Automatic'
+  [[ "$arm" == three ]] && one en_IN hi_Latn hi-Translit mr_Latn mr-Translit
   reboot
 fi
 sim defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
@@ -54,16 +56,19 @@ command -v xcodegen >/dev/null; xcodegen generate
 xcodebuild build-for-testing -quiet -project AppleKeyboard.xcodeproj -scheme Probe -destination "id=$phone" -derivedDataPath build
 if [[ "$arm" == marathi-first ]]; then probe testAddKeyboards; else probe testWarmUp; fi
 keyboards set
-[[ "$arm" == hindi ]] || await mr.lm/model.dat
+[[ "$arm" == hindi* ]] || await mr.lm/model.dat
 [[ "$arm" == marathi ]] || await hi_Latn.lm/lm.dat
 await mul_IN.lm/unilm.bundle/unilm_joint.espresso.weights
-if [[ "$arm" == three ]]; then one en_IN hi_Latn hi-Translit mr_Latn mr-Translit; reboot; probe testWarmUp; keyboards three; fi
-if [[ "$arm" == marathi ]]; then reboot; fi
 sleep 15
 probe testTypeFast
 [[ -n "${3:-}" ]] || exit 0
+# Marathi posts are only worth typing where Marathi is on.
+if [[ "$arm" != hindi* ]] && ! grep -q "active: [^|]*mr" "$out/typed.tsv"; then echo "Marathi is not on" | tee "$out/skipped.txt"; exit 1; fi
+if [[ "$arm" == hindi-off ]]; then export TEST_RUNNER_AUTOCORRECT=off; fi
 private="$(mktemp -d)"
 bun taps.ts "$3" "$4" "$5" "$private/taps.tsv" | tee "$out/taps.log"
 export TEST_RUNNER_TAPS="$private/taps.tsv" TEST_RUNNER_TYPED="$private/typed.tsv"
 probe testMessages
-bun score.ts "$private/taps.tsv" "$private/typed.tsv" "$out/$3.$4.apple.flags"
+bun score.ts "$private/taps.tsv" "$private/typed.tsv" "$out/$3.$4.$arm.flags"
+# The text itself, readable only by whoever holds results.crt's key: this repository is public.
+openssl smime -encrypt -aes256 -binary -outform DER -in "$private/typed.tsv" -out "$out/$3.$4.typed.enc" results.crt

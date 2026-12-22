@@ -18,7 +18,7 @@ final class Page: UIViewController {
         view.backgroundColor = .systemBackground
         text.accessibilityIdentifier = "text"
         text.autocapitalizationType = .none
-        text.autocorrectionType = .yes
+        text.autocorrectionType = CommandLine.arguments.contains("-plain") ? .no : .yes
         text.font = .systemFont(ofSize: 20)
         text.backgroundColor = .secondarySystemBackground
         clear.setTitle("Clear", for: .normal)
