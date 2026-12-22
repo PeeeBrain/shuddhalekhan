@@ -162,7 +162,7 @@ export function Hero() {
             >
               {phase === 'recording' ? 'Stop' : 'Tap or hold to talk'}
             </button>
-            <p id="demo-note" className="text-soft">Plays a sample, mic off.</p>
+            <p id="demo-note" className="text-soft">Sample only, mic off.</p>
           </div>
 
           {/* The opening take is not announced, only the ones a visitor plays. */}
