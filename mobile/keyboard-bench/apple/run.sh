@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Types on Apple's own keyboard in Xcode's simulator (macOS only) and records what it does.
-# Usage: run.sh <english|trilingual-us|trilingual-in> <out-dir>
+# Usage: run.sh <english|trilingual-ui|trilingual-direct> <out-dir>
 set -euo pipefail
 arm="$1"; mkdir -p "$2"; out="$(cd "$2" && pwd)"
 cd "$(dirname "$0")"
@@ -23,7 +23,7 @@ phone="$(xcrun simctl create probe com.apple.CoreSimulator.SimDeviceType.iPhone-
 trap 'xcrun simctl delete "$phone" || true' EXIT
 xcrun simctl bootstatus "$phone" -b
 sim() { xcrun simctl spawn "$phone" "$@"; }
-if [[ "$arm" == trilingual-in ]]; then
+if [[ "$arm" == trilingual-* ]]; then
   sim defaults write -g AppleLanguages -array en-IN
   sim defaults write -g AppleLocale en_IN
   xcrun simctl shutdown "$phone"; xcrun simctl bootstatus "$phone" -b
@@ -38,8 +38,20 @@ if [[ "$arm" == trilingual-* ]]; then
   data="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data"
   assets() { { echo "--- $1"; find "$data" -type f -ipath '*Linguistic*' -size +20k -exec ls -l {} + 2>/dev/null | awk '{print $5, $NF}' | sed "s#$data##"; } >> "$out/downloads.txt"; }
   assets before
-  probe testAddKeyboards; keyboards after
-  sleep 90; assets after
+  if [[ "$arm" == trilingual-ui ]]; then probe testAddKeyboards; else
+    sim defaults write -g AppleKeyboards -array 'en_IN@sw=QWERTY;hw=Automatic;ml=100' 'hi_Latn@sw=QWERTY;hw=Automatic;ml=100' \
+      'hi-Translit@sw=QWERTY-Hindi;hw=Automatic;ml=100' 'mr_Latn@sw=QWERTY;hw=Automatic;ml=100' 'mr-Translit@sw=QWERTY-Marathi;hw=Automatic;ml=100' 'emoji@sw=Emoji'
+    xcrun simctl shutdown "$phone"; xcrun simctl bootstatus "$phone" -b
+    probe testWarmUp
+  fi
+  keyboards after
+  # iOS downloads each language's data once its keyboard is on.
+  for _ in $(seq 30); do
+    [[ -n "$(find "$data" -path '*mr.lm/model.dat' -print -quit 2>/dev/null)" && -n "$(find "$data" -path '*hi_Latn.lm/lm.dat' -print -quit 2>/dev/null)" ]] && break
+    sleep 10
+  done
+  sleep 15; assets after
+  find "$data" -path '*mr*' \( -name '*.dat' -o -name '*.idx' -o -name '*.bin' \) 2>/dev/null | sed 's#.*AssetsV2/##' >> "$out/downloads.txt"
 fi
 probe testTypeFast
 probe testType

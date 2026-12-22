@@ -47,25 +47,22 @@ final class Probe: XCTestCase {
         row.tap()
         sleep(1)
         shoot("keyboards", settings)
-        for language in ["Hindi", "Marathi"] {
-            guard tap("Add New Keyboard") else { return }
-            sleep(1)
-            shoot("list", settings)
-            guard tap(language) else { return }
-            sleep(1)
-            shoot(language, settings)
-            for choice in ["Transliteration", "Add to English"] {
-                let row = settings.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", choice)).firstMatch
-                if row.waitForExistence(timeout: 2), row.isHittable { row.tap(); write("\(language): chose \(row.label)", to: "add.log") }
-                else { write("\(language): no \(choice)", to: "add.log") }
-            }
-            shoot("\(language)-chosen", settings)
-            let done = settings.buttons["Done"].firstMatch
-            if done.waitForExistence(timeout: 2) { done.tap() } else { write("\(language): no Done", to: "add.log") }
-            sleep(2)
-            for name in ["Continue", "Not Now", "OK"] where settings.buttons[name].exists { settings.buttons[name].tap() }
-            shoot("\(language)-done", settings)
+        // An Indian phone starts with English and Hindi on one keyboard: open it and add Marathi.
+        guard tap("English & Hindi") else { return }
+        sleep(1)
+        shoot("bilingual", settings)
+        for name in ["Add Language", "Add"] {
+            let add = settings.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            if add.exists, add.isHittable { write("tapped \(add.label)", to: "add.log"); add.tap(); break }
         }
+        sleep(1)
+        shoot("add-language", settings)
+        _ = tap("Marathi")
+        sleep(1)
+        shoot("marathi", settings)
+        let done = settings.buttons["Done"].firstMatch
+        if done.exists, done.isEnabled { done.tap(); sleep(1) }
+        shoot("done", settings)
     }
 
     // MARK: Typing
@@ -94,7 +91,15 @@ final class Probe: XCTestCase {
 
     func testType() { type(fast: nil) }
     func testTypeFast() { type(fast: 0.12) }
-    func testTypeFaster() { type(fast: 0.07) }
+
+    /// Shows the keyboard once, so iOS starts downloading its languages.
+    func testWarmUp() {
+        let app = XCUIApplication()
+        app.launch()
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 20)
+        sleep(5)
+        shoot("warm", app)
+    }
 
     func type(fast: Double?) {
         let label = fast.map { "fast-\($0)" } ?? "typed"
@@ -117,6 +122,14 @@ final class Probe: XCTestCase {
         centres[" "] = CGPoint(x: space.frame.midX, y: space.frame.midY)
         write("keys\t" + centres.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.x),\($0.value.y)" }.joined(separator: " "), to: "typed.tsv")
 
+        // The first taps on a new keyboard can be lost while it loads: type until a word arrives.
+        for _ in 0..<10 {
+            _ = FastTaps("hello ".map { NSValue(cgPoint: centres[$0]!) }, 0.15, nil)
+            sleep(2)
+            let arrived = (field.value as? String ?? "").hasSuffix("hello ")
+            app.buttons["Clear"].tap()
+            if arrived { break }
+        }
         let origin = app.coordinate(withNormalizedOffset: .zero)
         var taps = 0
         let began = Date()
