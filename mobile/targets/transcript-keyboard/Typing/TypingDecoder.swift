@@ -342,6 +342,10 @@ extension TypingDecoderModel {
         return model
     }
 
+    /// The bundled word list that has English, romanized Hindi and romanized Marathi together
+    /// (built by `keyboard-bench/build.ts`), typed on the English layout.
+    static let multilingual = "multilingual"
+
     @MainActor private static var loaded: [String: TypingDecoderModel?] = [:]
 }
 

@@ -199,9 +199,11 @@ extension FullKeyboardEngine {
     }
 
     /// Whether a swipe's reading, as the model spells it (lowercase), is a word the dictionary
-    /// knows only with a capital: a name, day or place ("monday"), or an abbreviation.
+    /// knows only with a capital: a name, day or place ("monday"), or an abbreviation. Not a
+    /// Hindi or Marathi word among others ("mala" isn't "Mala" there).
     func swipeReadsAsName(_ word: String) -> Bool {
-        guard autocorrect.hasDictionary, word == word.lowercased(), word.count >= 2, let first = word.first else { return false }
+        guard autocorrect.hasDictionary, word == word.lowercased(), word.count >= 2, let first = word.first,
+              !autocorrect.isIndicInContext(word, after: swipePreviousWord) else { return false }
         return autocorrect.checker.isWordValid(first.uppercased() + word.dropFirst()) && !autocorrect.checker.isWordValid(word)
     }
 

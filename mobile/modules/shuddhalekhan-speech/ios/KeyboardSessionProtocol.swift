@@ -133,6 +133,8 @@ enum KeyboardSession {
     /// Settings › Keyboard › Autocorrect. The keyboard has no App Group to read the app's
     /// settings, so it saves this in its own `FullKeyboardSettings` whenever a session sends it.
     var autocorrect: Bool? = nil
+    /// Settings › Keyboard › Hindi and Marathi Typing, saved by the keyboard like `autocorrect`.
+    var multilingualTyping: Bool? = nil
     /// Settings › Keyboard › Learn Where I Tap and Reset Tap Learning, saved by the keyboard
     /// like `autocorrect` (`AdaptiveTouchSettings`).
     var adaptiveTouch: Bool? = nil
@@ -147,7 +149,8 @@ enum KeyboardSession {
               error: String? = nil, level: Float? = nil) -> State {
       State(sessionEndsAt: sessionEndsAt, requestId: requestId, mode: requestId == nil ? nil : mode ?? self.mode,
         agentReady: agentReady, phase: phase, text: text, error: error, level: phase == .recording ? level : nil, style: style,
-        language: language, autocorrect: autocorrect, adaptiveTouch: adaptiveTouch, adaptiveTouchResetAt: adaptiveTouchResetAt)
+        language: language, autocorrect: autocorrect, multilingualTyping: multilingualTyping, adaptiveTouch: adaptiveTouch,
+        adaptiveTouchResetAt: adaptiveTouchResetAt)
     }
   }
 

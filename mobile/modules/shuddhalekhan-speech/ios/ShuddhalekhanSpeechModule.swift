@@ -369,6 +369,7 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
       let sessionMinutes: Int?
       let cleanupEnabled: Bool?
       let autocorrect: Bool?
+      let multilingualTyping: Bool?
       let adaptiveTouch: Bool?
       let adaptiveTouchResetAt: Double?
     }
@@ -381,6 +382,7 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
     if let minutes = patch.sessionMinutes { preferences.sessionMinutes = minutes }
     if let enabled = patch.cleanupEnabled { preferences.cleanupEnabled = enabled }
     if let enabled = patch.autocorrect { preferences.autocorrect = enabled }
+    if let enabled = patch.multilingualTyping { preferences.multilingualTyping = enabled }
     if let enabled = patch.adaptiveTouch { preferences.adaptiveTouch = enabled }
     // Each reset is later than the last, so the keyboard applies it even if the clock moved back.
     if let resetAt = patch.adaptiveTouchResetAt {
@@ -398,7 +400,7 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
       "style": preferences.style.rawValue, "vocabularyEnabled": preferences.vocabularyEnabled,
       "vocabulary": preferences.vocabulary, "sessionMinutes": preferences.sessionMinutes,
       "cleanupEnabled": preferences.cleanupEnabled, "autocorrect": preferences.autocorrect ?? true,
-      "adaptiveTouch": preferences.adaptiveTouch ?? false,
+      "multilingualTyping": preferences.multilingualTyping ?? true, "adaptiveTouch": preferences.adaptiveTouch ?? false,
     ]
     if let resetAt = preferences.adaptiveTouchResetAt { payload["adaptiveTouchResetAt"] = resetAt }
     return payload

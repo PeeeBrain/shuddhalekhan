@@ -270,6 +270,10 @@ final class KeyboardViewController: UIInputViewController {
       keyboard?.syncSettings()
       autocorrectChanged = true
     }
+    if let enabled = state.multilingualTyping, FullKeyboardSettings().multilingualTyping != enabled {
+      FullKeyboardSettings().multilingualTyping = enabled
+      keyboard?.syncSettings()
+    }
     var tapLearningChanged = false
     if let enabled = state.adaptiveTouch, enabled != AdaptiveTouchSettings().isEnabled {
       AdaptiveTouchSettings().isEnabled = enabled

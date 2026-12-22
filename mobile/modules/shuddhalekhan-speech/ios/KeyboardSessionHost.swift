@@ -48,6 +48,7 @@ final class KeyboardSessionHost {
   func refreshPreferences() {
     let preferences = DictationSettings.preferences
     if state.sessionEndsAt != 0 && (state.style != preferences.style || state.autocorrect != preferences.autocorrect ?? true
+      || state.multilingualTyping != preferences.multilingualTyping ?? true
       || state.adaptiveTouch != preferences.adaptiveTouch ?? false || state.adaptiveTouchResetAt != preferences.adaptiveTouchResetAt) {
       publish(state)
     }
@@ -425,6 +426,7 @@ final class KeyboardSessionHost {
     let preferences = DictationSettings.preferences
     next.style = preferences.style
     next.autocorrect = preferences.autocorrect ?? true
+    next.multilingualTyping = preferences.multilingualTyping ?? true
     next.adaptiveTouch = preferences.adaptiveTouch ?? false
     next.adaptiveTouchResetAt = preferences.adaptiveTouchResetAt
     next.language = configuration?.language

@@ -9,6 +9,8 @@ struct DictationPreferences: Codable, Sendable {
   /// The keyboard's autocorrect, sent with the keyboard session (`KeyboardSession.State.autocorrect`).
   /// Optional so preferences saved before it existed still decode; nil is on.
   var autocorrect: Bool?
+  /// The keyboard's Hindi and Marathi typing (`KeyboardSession.State.multilingualTyping`); nil is on.
+  var multilingualTyping: Bool?
   /// The keyboard's Adaptive touch (`KeyboardSession.State.adaptiveTouch`); nil is off.
   var adaptiveTouch: Bool?
   /// When Reset Tap Learning last ran, in seconds since 1970; the keyboard forgets what it learned

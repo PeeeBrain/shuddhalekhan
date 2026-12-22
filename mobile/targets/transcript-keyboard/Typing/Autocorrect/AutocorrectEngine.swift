@@ -231,6 +231,12 @@ final class AutocorrectEngine {
     var decoder: TypingDecoder? {
         didSet { if oldValue?.model !== decoder?.model { userWordsBuilt = nil; useOwnWords(decoder?.model) } }
     }
+    /// Decides among `decoder`'s readings in place of its margins, while `decoder` reads the word
+    /// list this was trained for, and says which words are Hindi or Marathi, `decoder` or not
+    /// (`AutocorrectEngine+Reranking`).
+    var reranker: TapReranker? {
+        didSet { if oldValue !== reranker { decoderCache = nil } }
+    }
     /// The layout language's word list and word pairs (the typing model, whether or not
     /// Spatial autocorrect is on): English chooses between words the same letters spell with
     /// and without an apostrophe by the words around them (`contextChoice`). Nil without one.
@@ -1290,6 +1296,12 @@ final class AutocorrectEngine {
             || lexiconTerms.contains { $0.lowercased() == lower } || checker.isWordValid(token)
             || properNoun(for: token) != nil || partnerWord
         let previous = Self.previousWord(before, token: token)
+        if let reranker, reranker.model === decoder.model, let decision = rerankedDecision(
+            reranker, decoder, taps: taps, typed: token, context: Self.previousWords(before, token: token), valid: valid, keys: keys, baseline: decoderBaselineKeys
+        ) {
+            decoderCache = (before, taps, partnerWord, decision)
+            return decision
+        }
         var decision = decisionOfferingOwnCapitals(decoder, taps: taps, typed: token, previous: previous, valid: valid, keys: keys)
         if let baseline = decoderBaselineKeys, let replacement = decision?.replacement {
             func clears(_ reading: String) -> Bool? {
@@ -1313,9 +1325,10 @@ final class AutocorrectEngine {
 
     /// `token` capitalised when it is all lowercase and the dictionary knows it only that way
     /// (a name, day or place: "mary" -> "Mary", "monday" -> "Monday"; a German noun:
-    /// "haus" -> "Haus"), else nil.
+    /// "haus" -> "Haus"), else nil. A Hindi or Marathi word among others is no name.
     private func properNoun(for token: String) -> String? {
-        guard token.count >= 2, token == token.lowercased(), let first = token.first else { return nil }
+        guard token.count >= 2, token == token.lowercased(), let first = token.first,
+              !isIndicInContext(token, after: Self.previousWord(beforeInput ?? "", token: token)) else { return nil }
         let capitalised = first.uppercased() + token.dropFirst()
         guard checker.isWordValid(capitalised), !checker.isWordValid(token) else { return nil }
         return capitalised
