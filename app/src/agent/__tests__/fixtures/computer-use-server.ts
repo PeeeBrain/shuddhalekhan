@@ -1,10 +1,10 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { COMPUTER_USE_TOOLS } from '../../../shared/computer-use';
+import { cuaTools } from '../../../shared/computer-use';
 
 type RpcMessage = { id?: number; method: string; params: { name: string; protocolVersion: string; arguments?: Record<string, unknown> } };
 const executable = process.argv[1];
-const home = process.env.AGENT_DESKTOP_HOME;
+const home = process.env.CUA_DRIVER_RS_HOME;
 const input = createInterface({ input: process.stdin });
 let snapshot = 0;
 let waiting: ReturnType<typeof setInterval> | undefined;
@@ -20,57 +20,46 @@ input.on('line', line => {
   if (method === 'initialize') {
     send({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } });
   } else if (method === 'tools/list') {
-    const tools = executable.endsWith('-drift') ? COMPUTER_USE_TOOLS.slice(1) : COMPUTER_USE_TOOLS;
+    const allowed = JSON.parse(readFileSync(process.env.CUA_DRIVER_MANAGED_POLICY_FILE!, 'utf8')).allow.tools;
+    const tools = Object.values(cuaTools).filter(name => allowed.includes(name)).map(name => ({ name }));
+    if (executable.endsWith('-drift')) tools.pop();
     send({ tools: tools.map(({ name }) => ({ name, inputSchema: { type: 'object' } })) });
   } else if (method === 'tools/call') {
     appendFileSync(executable + '.calls', params.name + '\n');
-    if (params.name === 'desktop_snapshot' && (params.arguments?.max_depth !== 12 || params.arguments.compact !== true)) {
-      send({ content: [{ type: 'text', text: JSON.stringify({ command: params.name, error: { code: 'UNEXPECTED_DEPTH' }, ok: false }) }] });
-    } else if (params.name === 'desktop_snapshot') {
-      const id = `snap${++snapshot}`;
-      output({ snapshot_id: id, tree: { ref_id: `@${id}:e1`, role: 'window', name: 'Fixture', native_id: { kind: 'ax_identifier', value: 'MainWindow' }, children: [
-        { ref_id: `@${id}:e10`, role: 'menu', name: 'File', states: ['hidden'], children: [{ role: 'menuitem', name: 'Rename', states: ['hidden'] }] },
-        { role: 'menu', name: 'Edit', states: ['offscreen'], children: [{ role: 'menuitem', name: 'Undo', states: ['offscreen'] }] },
-        { role: 'cell', name: 'far-down.txt', states: ['hidden'] },
-        { ref_id: `@${id}:e2`, role: 'textfield', value: `See @${id}:e10 here`, placeholder: 'First name', native_id: { kind: 'automation_id', value: 'FirstName' } },
-        { ref_id: `@${id}:e3`, role: 'document', value: '\u0001'.repeat(70_000) },
-        { ref_id: `@${id}:e4`, role: 'textfield', description: 'd'.repeat(70_000) },
-        { ref_id: `@${id}:e5`, role: 'button', name: 'OK' },
-        { ref_id: `@${id}:e9`, role: 'checkbox', name: 'Remember me', states: ['offscreen'] },
-        { ref_id: `@${id}:e11`, role: 'button', name: 'Below', states: ['hidden', 'offscreen'] },
-        ...[1, 2, 3].map(row => ({ ref_id: `@${id}:e${5 + row}`, role: 'row', name: `row ${row}`, value: 'r'.repeat(20_000) })),
+    if (params.name === 'launch_app') {
+      const allowed = JSON.parse(readFileSync(process.env.CUA_DRIVER_MANAGED_POLICY_FILE!, 'utf8')).allow.tools;
+      if (!allowed.includes(params.name)) return send({ isError: true, content: [] });
+      output(params.arguments);
+    } else if (params.name === 'clipboard_read') {
+      send({ content: [{ type: 'text', text: 'Clipboard read succeeded.' }],
+        structuredContent: { text: params.arguments?.include_text ? 'Copied text' : null } });
+    } else if (params.name === 'get_window_state') {
+      if (params.arguments?.include_screenshot !== false || params.arguments.tree_format !== 'elements') return output({});
+      const snapshot_id = 's' + String(++snapshot).padStart(8, '0');
+      const elements = Array.from({ length: 10 }, (_, index) => ({
+        role: 'button', label: 'Open', value: 'a'.repeat(18000), element_token: snapshot_id + ':' + index,
+      }));
+      send({ content: [{ type: 'text', text: 'unstable text' }], structuredContent: { snapshot_id, elements: [
+        { role: 'button', label: 'Save' },
+        { role: 'text', label: 'private', is_password: true, element_token: snapshot_id + ':88' },
+        { role: 'text', label: 'private', in_web_content: true, element_token: snapshot_id + ':89' },
+        ...elements,
       ] } });
-    } else if (params.name === 'desktop_click' && params.arguments?.ref_id === '@snap2:e2') {
-      const error = { code: 'TIMEOUT', disposition: { delivery: 'delivery_uncertain', retry: 'unsafe' } };
-      send({ content: [{ type: 'text', text: JSON.stringify({ command: 'click', error, ok: false }) }] });
-    } else if (params.name === 'desktop_click' && params.arguments?.ref_id === '@snap2:e5') {
-      const error = { code: 'ACTION_FAILED', disposition: { retry: 'safe' } };
-      send({ content: [{ type: 'text', text: JSON.stringify({ command: 'click', error, ok: false }) }] });
-    } else if (params.name === 'desktop_find' && params.arguments?.name === 'Orphan') {
-      output({ matches: [{ ref_id: '@find4:e1', role: 'button', name: 'Orphan' }], total_matches: 1 });
-    } else if (params.name === 'desktop_find' && params.arguments?.role === 'slider') {
-      output({ snapshot_id: 'find2', matches: [], total_matches: 0, roles_present: ['button', 'textfield'] });
-    } else if (params.name === 'desktop_find' && params.arguments?.name === 'Item') {
-      // The helper stops at the 30 the sidecar asks for; 30 lines of 3 KB still pass 64 KiB.
-      const matches = Array.from({ length: 30 }, (_, index) => ({ ref_id: `@find3:e${index + 1}`, role: 'listitem', name: `Item ${index + 1}`, value: 'i'.repeat(3000) }));
-      output({ snapshot_id: 'find3', matches, total_matches: 45, truncated: true });
-    } else if (params.name === 'desktop_find') {
-      output({ snapshot_id: 'find1', matches: [
-        { ref_id: null, role: 'document', value: 'v'.repeat(200_000) },
-        { ref_id: null, role: 'menu', name: 'File' },
-        { ref_id: null, role: 'static_text', name: 's'.repeat(2048) },
-        { ref_id: '@find1:e1', role: 'menuitem', name: 'Rename', states: ['hidden'] },
-        { ref_id: '@find1:e2', role: 'textfield', name: 'Search' },
-        { ref_id: '@find1:e3', role: 'button', name: 'Scrolled away', states: ['offscreen'] },
-      ] });
-    } else if (params.name === 'desktop_list_windows') {
-      send({ content: [{ type: 'text', text: 'agent-desktop panicked' }] });
-    } else if (params.name === 'desktop_wait') {
+    } else if (params.name === 'click') {
+      output(params.arguments);
+    } else if (params.name === 'list_windows') {
+      if (executable.endsWith('-many')) return send({ content: [], structuredContent: { windows: [
+        { app_name: 'editor', pid: 4, window_id: 1, title: 'x'.repeat(70000) },
+        { app_name: 'kwrite', pid: 5, window_id: 2 },
+      ] } });
+      if (executable.endsWith('cua-driver')) return send({ content: [], structuredContent: { windows: [] } });
       if (executable.endsWith('-crash')) process.exit(1);
       if (executable.endsWith('-late')) return void input.once('close', () => output({ window: 'late text' }));
       waiting = setInterval(() => undefined, 60_000);
     } else {
-      output({ home, pid: process.pid, secretInherited: 'NATIVE_FIXTURE_KEY' in process.env });
+      output({ home, privateMode: process.env.DO_NOT_TRACK === '1' && process.env.CUA_HOME === home
+        && process.env.CUA_DRIVER_RS_TELEMETRY_ENABLED === 'false' && process.env.CUA_TELEMETRY_ENABLED === 'false'
+        && process.env.CUA_DRIVER_RS_UPDATE_CHECK === 'false' && process.env.CUA_DRIVER_DISABLE_RUN_SCRIPT === '1', pid: process.pid, secretInherited: 'NATIVE_FIXTURE_KEY' in process.env });
     }
   } else if (method === 'notifications/cancelled') {
     appendFileSync(executable + '.calls', 'cancelled\n');

@@ -1,5 +1,5 @@
 // cu-bench grades a trial by when the sidecar's answer arrived, and sends nothing that would act after the deadline.
-// Runs the real CLI against a fake sidecar (a `bun` on PATH) and a fake agent-desktop, with HOME and the app profile in a
+// Runs the real CLI against a fake sidecar (a `bun` on PATH) and a fake cua-driver, with HOME and the app profile in a
 // temp folder. A preload runs the bench's clock 100x fast, so the one-minute minimum timeout is 600 ms of real time; the
 // fake sidecar makes one of the bench's own file writes slow (a named pipe read after a second) to carry it past the deadline.
 // Spawns processes, so it runs only with SHUDDHALEKHAN_TEST_CU_BENCH=1 (Linux).
@@ -9,7 +9,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { COMPUTER_USE_VERSION } from '../../src/shared/computer-use';
 
 const enabled = process.env.SHUDDHALEKHAN_TEST_CU_BENCH === '1' && process.platform === 'linux';
 const BENCH = resolve(import.meta.dir, '../cu-bench/bench.ts');
@@ -54,12 +53,12 @@ async function trial(scenario: 'approval') {
   const root = mkdtempSync(join(tmpdir(), 'cu-bench-test-'));
   const bin = join(root, 'bin');
   const profile = join(root, 'profile');
-  const helper = join(profile, 'computer-use', `agent-desktop-v${COMPUTER_USE_VERSION}`, 'agent-desktop');
+  const helper = join(profile, 'computer-use', 'cua-driver-v1.2.3', 'cua-driver');
   const log = join(root, 'received.jsonl');
   mkdirSync(bin);
   mkdirSync(dirname(helper), { recursive: true });
   writeFileSync(join(bin, 'bun'), fakeSidecar, { mode: 0o700 });
-  writeFileSync(helper, '#!/bin/sh\necho \'{"data":[]}\'\n', { mode: 0o700 });
+  writeFileSync(helper, `#!${process.execPath}\nimport ${JSON.stringify(resolve(import.meta.dir, '../../src/agent/__tests__/fixtures/computer-use-server.ts'))};\n`, { mode: 0o700 });
   writeFileSync(join(profile, 'shuddhalekhan-config.json'), JSON.stringify({ agent: { provider: { kind: 'openai-compatible', model: 'fake', reasoning: 'low' } } }));
   // The fast clock, and a lock of its own: the bench's per-user lock is named by uid, and this run must neither wait
   // on nor block a real bench of the same user.

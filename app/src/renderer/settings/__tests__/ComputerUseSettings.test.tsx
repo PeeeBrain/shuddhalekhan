@@ -63,6 +63,14 @@ const guideStep = () => screen.queryByText(/^Step \d of 4$/)?.closest('[role="gr
 const bubble = (name: string) => screen.getByRole('group', { name });
 
 describe('ComputerUseSettings', () => {
+  it('shows the retained version and failure when an update cannot be verified', async () => {
+    const { push } = await renderPage({ state: 'installing', version: '1.2.0', receivedBytes: 0, totalBytes: 0 });
+    expect(screen.getByText(/Checking for a stable release/)).toBeVisible();
+    await push({ state: 'installed', version: '1.2.0', updateError: 'Checksum mismatch' });
+    expect(screen.getByText(/cua-driver 1.2.0.*Checksum mismatch/)).toBeVisible();
+    expect(button('Remove')).toBeEnabled();
+  });
+
   it('starts the guide on first run and walks install to opt-in without enabling anything itself', async () => {
     const { settingsIpc, savedComputerUse, push } = await renderPage({ state: 'absent' });
     expect(savedComputerUse()).toEqual({ enabled: false, toolPolicies: {}, tourCompleted: false });
@@ -125,7 +133,7 @@ describe('ComputerUseSettings', () => {
   });
 
   it('requires confirmation before bulk-allowing tools, preserves clipboard access, and turns off immediately', async () => {
-    const clipboardPolicies = { desktop_clipboard_get: 'alwaysAsk', desktop_clipboard_set: 'alwaysAllow', desktop_clipboard_clear: 'disabled' } as const;
+    const clipboardPolicies = { desktop_clipboard_get: 'alwaysAsk', desktop_clipboard_set: 'alwaysAllow' } as const;
     const { commit, savedComputerUse } = await renderPage({ state: 'installed' }, {
       computerUse: { enabled: false, tourCompleted: true, toolPolicies: { ...clipboardPolicies, desktop_click: 'disabled' } },
     });

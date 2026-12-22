@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { BookOpenIcon, DownloadIcon, ScanEyeIcon, ShieldCheckIcon, ToggleRightIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
 import { AlertDialog, Popover, Portal } from 'radix-ui';
 import {
-  COMPUTER_USE_HEADED_ON_WINDOWS,
   COMPUTER_USE_TOOLS,
   computerUseToolPolicy,
   DEFAULT_COMPUTER_USE_CONFIG,
@@ -37,18 +36,15 @@ const TOUR_PLACEMENT = {
 } as const;
 
 const WINDOWS = navigator.userAgent.includes('Windows');
-const AVAILABLE_YOLO_TOOLS = YOLO_TOOLS.filter(tool => !(WINDOWS && COMPUTER_USE_HEADED_ON_WINDOWS.has(tool.name)));
 const GROUPS: Array<{ id: ComputerUseToolGroup; title: string; description: string }> = [
   { id: 'observe', title: 'Read', description: 'List apps and windows, and read what a window shows.' },
   { id: 'act', title: 'Act', description: 'Change a window: click, fill fields, choose options.' },
-  { id: 'apps', title: 'Apps', description: WINDOWS
-    ? 'Start any program by its full path, or by name from the Windows folder, and quit apps. Programs it starts, other than Store apps, close when Agent Mode stops or Shuddhalekhan quits. Always allow lets the agent run any of them without asking.'
-    : 'Start any program on your PATH by name, not only apps, and quit apps (X11 apps only). Always allow lets the agent run any of them without asking.' },
-  { id: 'clipboard', title: 'Clipboard', description: `Off until you turn it on. The clipboard can hold passwords.${WINDOWS ? '' : ' Wayland needs wl-clipboard.'}` },
+  { id: 'apps', title: 'Apps', description: 'Start programs by name. Always allow lets the agent launch programs without asking.' },
+  { id: 'clipboard', title: 'Clipboard', description: 'Text only. Off until you turn it on. The clipboard can hold passwords.' },
 ];
 const HELPER_NOTE = WINDOWS
   ? 'Windows security may block Computer Use when Smart App Control is on.'
-  : 'Some Linux apps may not support Computer Use.';
+  : 'Linux uses X11 and accessibility APIs. On KDE, GNOME and other Wayland desktops, only XWayland windows are supported.';
 
 export function ComputerUseSettings({ config, persistence, settingsIpc, onNavigate }: SettingsSectionProps) {
   const [status, setStatus] = useState<ComputerUseStatus | null>(null);
@@ -100,8 +96,8 @@ export function ComputerUseSettings({ config, persistence, settingsIpc, onNaviga
   const save = (next: ComputerUseConfig, fieldId: string) => {
     void persistence.commit('agent', { ...config.agent, computerUse: next }, fieldId);
   };
-  const allowedYoloTools = AVAILABLE_YOLO_TOOLS.filter(tool => computerUseToolPolicy(computerUse, tool.name) === 'alwaysAllow');
-  const yoloEnabled = allowedYoloTools.length === AVAILABLE_YOLO_TOOLS.length;
+  const allowedYoloTools = YOLO_TOOLS.filter(tool => computerUseToolPolicy(computerUse, tool.name) === 'alwaysAllow');
+  const yoloEnabled = allowedYoloTools.length === YOLO_TOOLS.length;
   const yoloCustom = allowedYoloTools.length > 0 && !yoloEnabled;
   const setYolo = (enabled: boolean) => {
     const toolPolicies = { ...computerUse.toolPolicies };
@@ -143,7 +139,7 @@ export function ComputerUseSettings({ config, persistence, settingsIpc, onNaviga
       title: 'What Computer Use does',
       body: (
         <p>
-          Read text, fill fields and click controls in your apps. No screenshots or mouse movements.
+          Read text, fill fields and click controls in your apps. Actions may move the pointer or change focus. Screenshots are off.
           What it reads goes to your Agent Mode model. Tools ask by default. Desktop access starts off.
         </p>
       ),
@@ -218,7 +214,7 @@ export function ComputerUseSettings({ config, persistence, settingsIpc, onNaviga
           ref={targetOf('install')}
           title="Desktop helper"
           removeWarning="Computer Use stops working until you install the helper again, which downloads it again."
-          description={`Install once to let Agent Mode work with your desktop apps. ${HELPER_NOTE}`}
+          description={`Agent Mode checks for stable cua-driver updates at startup when enabled. ${HELPER_NOTE}`}
           status={status}
           busy={busy}
           onInstall={() => void run(settingsIpc.installComputerUse, 'Could not install Computer Use.')}
@@ -333,7 +329,7 @@ export function ComputerUseSettings({ config, persistence, settingsIpc, onNaviga
                 <h4 id={`computer-use-group-${group.id}`} className="text-sm font-medium">{group.title}</h4>
                 <p className="text-xs leading-5 text-muted-foreground">{group.description}</p>
                 <div className="mt-2 divide-y divide-border/40">
-                  {COMPUTER_USE_TOOLS.filter((tool) => tool.group === group.id && !(WINDOWS && COMPUTER_USE_HEADED_ON_WINDOWS.has(tool.name))).map((tool) => (
+                  {COMPUTER_USE_TOOLS.filter((tool) => tool.group === group.id).map((tool) => (
                     <div key={tool.name} ref={tool.name === 'desktop_snapshot' ? targetOf('tools') : undefined} className="grid scroll-mt-14 grid-cols-1 items-center gap-2 py-2 sm:grid-cols-[1fr_160px] sm:gap-3">
                       <p className="min-w-0 text-[13px]">
                         {tool.label}
@@ -498,14 +494,16 @@ export function EngineRow({ ref, title, description, removeWarning, status, busy
         </p>
         {status?.state === 'installing' ? (
           <div className="w-64 max-w-full space-y-1.5 pt-1">
+            {status.version && <p className="text-xs">Installed cua-driver {status.version}</p>}
             <Progress value={status.receivedBytes / Math.max(1, status.totalBytes) * 100} label={`${title} download`} />
             <p className="text-xs" role="status">
-              {status.receivedBytes < status.totalBytes
+              {!status.totalBytes ? 'Checking for a stable release…' : status.receivedBytes < status.totalBytes
                 ? `Downloading… ${Math.round(status.receivedBytes / Math.max(1, status.totalBytes) * 100)}% (${formatMegabytes(status.receivedBytes)} of ${formatMegabytes(status.totalBytes)})`
                 : 'Verifying…'}
             </p>
           </div>
         ) : null}
+        {status?.state === 'installed' && status.version && <p className="text-xs" role="status">cua-driver {status.version} {status.updateError && `· Update failed. ${status.updateError}`}</p>}
         {status?.state === 'failed' ? <p className="text-xs text-destructive break-words" role="alert">{status.reason}</p> : null}
         {status?.state === 'unsupported' ? <p className="text-xs text-muted-foreground" role="status">{status.reason}</p> : null}
       </div>
