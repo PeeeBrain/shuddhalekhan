@@ -47,22 +47,22 @@ final class Probe: XCTestCase {
         row.tap()
         sleep(1)
         shoot("keyboards", settings)
-        // An Indian phone starts with English and Hindi on one keyboard: open it and add Marathi.
-        guard tap("English & Hindi") else { return }
-        sleep(1)
-        shoot("bilingual", settings)
-        for name in ["Add Language", "Add"] {
-            let add = settings.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-            if add.exists, add.isHittable { write("tapped \(add.label)", to: "add.log"); add.tap(); break }
+        // Marathi first: Settings offers to add a language to English only for some that are on.
+        for language in ["Marathi", "Hindi"] {
+            guard tap("Add New Keyboard"), tap(language) else { return }
+            sleep(2)
+            shoot("\(language)", settings)
+            for choice in ["Add to English", "Transliteration"] {
+                let row = settings.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", choice)).firstMatch
+                if row.exists, row.isHittable { row.tap(); write("\(language): chose \(row.label)", to: "add.log"); break }
+            }
+            sleep(1)
+            shoot("\(language)-chosen", settings)
+            let done = settings.buttons["Done"].firstMatch
+            if done.exists, done.isEnabled { done.tap() }
+            sleep(3)
+            shoot("\(language)-done", settings)
         }
-        sleep(1)
-        shoot("add-language", settings)
-        _ = tap("Marathi")
-        sleep(1)
-        shoot("marathi", settings)
-        let done = settings.buttons["Done"].firstMatch
-        if done.exists, done.isEnabled { done.tap(); sleep(1) }
-        shoot("done", settings)
     }
 
     // MARK: Typing
@@ -151,5 +151,73 @@ final class Probe: XCTestCase {
         }
         write(String(format: "speed\t\(label)\t%d taps\t%.1f s", taps, Date().timeIntervalSince(began)), to: "typed.tsv")
         shoot("end-\(label)", app)
+    }
+
+    // MARK: The comparison
+
+    /// Types the messages of TAPS (`taps.ts`) in order, repairing nothing, and writes what Apple's
+    /// keyboard left to TYPED. That file holds the posts' text: it stays on this machine.
+    func testMessages() throws {
+        let env = ProcessInfo.processInfo.environment, typed = URL(fileURLWithPath: env["TYPED"]!)
+        let app = XCUIApplication()
+        app.launch()
+        let field = app.textViews["text"], keyboard = app.keyboards.firstMatch, clear = app.buttons["Clear"]
+        guard keyboard.waitForExistence(timeout: 20) else { return XCTFail("no keyboard") }
+        write("modes\t" + app.staticTexts["modes"].label.prefix(60), to: "messages.log")
+        var centres: [Character: CGPoint] = [:]
+        for key in keyboard.keys.allElementsBoundByIndex where key.label.count == 1 {
+            centres[Character(key.label.lowercased())] = CGPoint(x: key.frame.midX, y: key.frame.midY)
+        }
+        let bar = keyboard.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'space' OR identifier ==[c] 'space'")).firstMatch
+        let space = CGPoint(x: bar.frame.midX, y: bar.frame.midY)
+        guard centres.count >= 26 else { return XCTFail("\(centres.count) keys") }
+        let pitch = CGSize(width: centres["w"]!.x - centres["q"]!.x, height: centres["a"]!.y - centres["q"]!.y)
+        write("pitch\t\(pitch)", to: "messages.log")
+
+        /// What stands once it stops changing.
+        func settled() -> String {
+            var last = field.value as? String ?? ""
+            for _ in 0..<10 {
+                usleep(200_000)
+                let now = field.value as? String ?? ""
+                if now == last { break }
+                last = now
+            }
+            return last.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        for _ in 0..<10 {
+            _ = FastTaps("hello".map { NSValue(cgPoint: centres[$0]!) } + [NSValue(cgPoint: space)], 0.15, nil)
+            sleep(2)
+            let arrived = settled() == "hello"
+            clear.tap()
+            if arrived { break }
+        }
+
+        FileManager.default.createFile(atPath: typed.path, contents: nil)
+        let file = try FileHandle(forWritingTo: typed), began = Date()
+        var done = 0, again = 0, lost = 0
+        for line in try String(contentsOfFile: env["TAPS"]!, encoding: .utf8).split(separator: "\n") {
+            if Date().timeIntervalSince(began) > 65 * 60 { break }
+            let f = line.split(separator: "\t"), letters = f[1].filter { $0 != " " }.count
+            var text = ""
+            // Taps the simulator dropped are its fault, not autocorrect's: type such a message once more.
+            for attempt in 0..<2 {
+                clear.tap()
+                for (word, offsets) in zip(f[1].split(separator: " "), f[2].split(separator: " ")) {
+                    let points = zip(word, offsets.split(separator: ";")).map { letter, offset in
+                        let d = offset.split(separator: ",").map { Double($0)! }, centre = centres[letter]!
+                        return NSValue(cgPoint: CGPoint(x: centre.x + d[0] * pitch.width, y: centre.y + d[1] * pitch.height))
+                    }
+                    _ = FastTaps(points + [NSValue(cgPoint: space)], 0.15, nil)
+                }
+                text = settled()
+                if Double(text.filter { $0.isLetter }.count) >= 0.8 * Double(letters) { break }
+                if attempt == 0 { again += 1 } else { lost += 1 }
+            }
+            file.write(Data("\(f[0])\t\(text.replacingOccurrences(of: "\n", with: " "))\n".utf8))
+            done += 1
+        }
+        try file.close()
+        write(String(format: "messages\t%d\tretyped\t%d\tstill short\t%d\tseconds\t%.0f", done, again, lost, Date().timeIntervalSince(began)), to: "messages.log")
     }
 }
