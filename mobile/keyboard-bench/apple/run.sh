@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Types on Apple's own keyboard in Xcode's simulator (macOS only) and records what it does.
-# Usage: run.sh <english|trilingual> <out-dir>
+# Usage: run.sh <english|trilingual-us|trilingual-in> <out-dir>
 set -euo pipefail
 arm="$1"; mkdir -p "$2"; out="$(cd "$2" && pwd)"
 cd "$(dirname "$0")"
@@ -23,13 +23,23 @@ phone="$(xcrun simctl create probe com.apple.CoreSimulator.SimDeviceType.iPhone-
 trap 'xcrun simctl delete "$phone" || true' EXIT
 xcrun simctl bootstatus "$phone" -b
 sim() { xcrun simctl spawn "$phone" "$@"; }
+if [[ "$arm" == trilingual-in ]]; then
+  sim defaults write -g AppleLanguages -array en-IN
+  sim defaults write -g AppleLocale en_IN
+  xcrun simctl shutdown "$phone"; xcrun simctl bootstatus "$phone" -b
+fi
 sim defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 xcodegen generate
 xcodebuild build-for-testing -quiet -project AppleKeyboard.xcodeproj -scheme Probe -destination "id=$phone" -derivedDataPath build
 probe() { TEST_RUNNER_OUT="$out" xcodebuild test-without-building -project AppleKeyboard.xcodeproj -scheme Probe -destination "id=$phone" -derivedDataPath build -only-testing:"Probe/Probe/$1" 2>&1 | tail -40 || true; }
 keyboards() { { echo "--- $1"; sim defaults read -g AppleKeyboards; sim defaults read com.apple.keyboard.preferences; } >> "$out/keyboards.txt" 2>&1 || true; }
 keyboards before
-if [[ "$arm" == trilingual ]]; then probe testAddKeyboards; keyboards after; fi
-probe testType
+if [[ "$arm" == trilingual-* ]]; then
+  data="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data"
+  assets() { { echo "--- $1"; find "$data" -type f -ipath '*Linguistic*' -size +20k -exec ls -l {} + 2>/dev/null | awk '{print $5, $NF}' | sed "s#$data##"; } >> "$out/downloads.txt"; }
+  assets before
+  probe testAddKeyboards; keyboards after
+  sleep 90; assets after
+fi
 probe testTypeFast
-probe testTypeFaster
+probe testType

@@ -40,12 +40,17 @@ final class Probe: XCTestCase {
             shoot("missing-\(label)", settings)
             return false
         }
-        guard tap("General"), tap("Keyboard"), tap("Keyboards") else { return }
+        guard tap("General"), tap("Keyboard") else { return }
+        // The row, not the page's title of the same name.
+        let row = settings.cells["KEYBOARDS"].firstMatch
+        guard row.waitForExistence(timeout: 5) else { return shoot("no-keyboards-row", settings) }
+        row.tap()
+        sleep(1)
         shoot("keyboards", settings)
         for language in ["Hindi", "Marathi"] {
             guard tap("Add New Keyboard") else { return }
             sleep(1)
-            shoot("list", settings, tree: false)
+            shoot("list", settings)
             guard tap(language) else { return }
             sleep(1)
             shoot(language, settings)
@@ -58,6 +63,7 @@ final class Probe: XCTestCase {
             let done = settings.buttons["Done"].firstMatch
             if done.waitForExistence(timeout: 2) { done.tap() } else { write("\(language): no Done", to: "add.log") }
             sleep(2)
+            for name in ["Continue", "Not Now", "OK"] where settings.buttons[name].exists { settings.buttons[name].tap() }
             shoot("\(language)-done", settings)
         }
     }
