@@ -5,18 +5,18 @@ import { RecordingPill } from '@/components/landing/Pill';
 import { VoiceWord } from '@/components/landing/VoiceWord';
 import { useReducedMotion } from '@/lib/voice';
 
-/* What was said, with the fillers the app really removes (um, uh, ah, er, hmm) marked, and what gets typed. */
+/* What was said, with the fillers the app removes marked, and exactly what it types for that (`cleanFillerWords`). */
 const TAKES: { said: [text: string, filler?: boolean][]; typed: string }[] = [
   {
-    said: [['Can you move the standup to, '], ['uh, ', true], ['ten thirty?']],
+    said: [['Can you move the standup to '], ['uh,', true], [' ten thirty?']],
     typed: 'Can you move the standup to ten thirty?',
   },
   {
-    said: [['Um, ', true], ['the installer is ready. '], ['Uh, ', true], ['we can ship it tomorrow.']],
+    said: [['The installer is '], ['um,', true], [' ready. We can '], ['uh,', true], [' ship it tomorrow.']],
     typed: 'The installer is ready. We can ship it tomorrow.',
   },
   {
-    said: [['Hmm, ', true], ['I think the auth fix just needs, '], ['er, ', true], ['one more review.']],
+    said: [['I think the auth fix '], ['hmm,', true], [' just needs '], ['er,', true], [' one more review.']],
     typed: 'I think the auth fix just needs one more review.',
   },
 ];
@@ -62,6 +62,12 @@ export function Hero() {
     pressedAt.current = null;
     releasedAt.current = performance.now();
     if (held >= TAP_MS && phase === 'recording') stop();
+  };
+  /** A press the browser took away is neither a tap nor a take. */
+  const cancel = () => {
+    if (pressedAt.current === null) return;
+    pressedAt.current = null;
+    setPhase('ready');
   };
 
   useEffect(() => {
@@ -113,14 +119,14 @@ export function Hero() {
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <button
               type="button"
-              className="min-h-11 touch-none border border-voice px-4 pt-0.5 text-lg font-semibold text-voice select-none hover:bg-tint active:bg-voice active:text-white"
+              className="min-h-11 min-w-32 touch-none border border-voice px-4 pt-0.5 text-lg font-semibold text-voice select-none hover:bg-tint active:bg-voice active:text-white"
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
                 press();
               }}
               onPointerUp={release}
-              onPointerCancel={release}
+              onPointerCancel={cancel}
               onContextMenu={(event) => event.preventDefault()}
               onKeyDown={(event) => {
                 if (!isKey(event)) return;
@@ -128,7 +134,7 @@ export function Hero() {
                 if (!event.repeat) press();
               }}
               onKeyUp={(event) => isKey(event) && release()}
-              onBlur={() => pressedAt.current !== null && release()}
+              onBlur={cancel}
               // Screen readers click without pointer or key events, which counts as a tap.
               onClick={() => {
                 if (performance.now() - releasedAt.current < 100) return;
@@ -141,33 +147,37 @@ export function Hero() {
             <p className="text-soft">Or tap. This plays a sample; your mic stays off.</p>
           </div>
 
-          <div aria-live={touched ? 'polite' : 'off'}>
-            <p className="sr-only">{phase === 'recording' ? 'Recording sample' : phase === 'transcribing' ? 'Transcribing sample' : ''}</p>
-            <p className="ruled mt-3 min-h-[calc(var(--line)*3)] text-[clamp(1.5rem,1.2rem+0.9vw,2rem)]">
+          {/* The opening take is not announced, only the ones a visitor plays. */}
+          <p role="status" className="sr-only">
+            {touched && (phase === 'recording' ? 'Recording sample' : phase === 'transcribing' ? 'Transcribing sample' : `Typed: ${typed}`)}
+          </p>
+
+          <div className="relative mt-3">
+            <p className="ruled min-h-[calc(var(--line)*3)] text-[clamp(1.5rem,1.2rem+0.9vw,2rem)]">
               {phase === 'ready' && typed}
               <span aria-hidden="true" key={phase} className="caret ml-1 inline-block h-[0.9em] w-0.5 translate-y-[0.1em] bg-voice" />
             </p>
-            <p className="mt-4 min-h-[2lh] text-soft xl:min-h-[1lh]">
-              {phase === 'ready' && (
-                <>
-                  Spoken:{' '}
-                  {said.map(([text, filler], i) =>
-                    filler ? (
-                      <s key={i}>
-                        {text}
-                        <span className="sr-only">(removed) </span>
-                      </s>
-                    ) : (
-                      <span key={i}>{text}</span>
-                    ),
-                  )}
-                </>
-              )}
-            </p>
+            {phase === 'recording' && <RecordingPill seconds={seconds} />}
           </div>
+          <p className="mt-4 min-h-[2lh] text-soft xl:min-h-[1lh]">
+            {phase === 'ready' && (
+              <>
+                Spoken:{' '}
+                {said.map(([text, filler], i) =>
+                  filler ? (
+                    <s key={i}>
+                      {text}
+                      <span className="sr-only"> (removed)</span>
+                    </s>
+                  ) : (
+                    <span key={i}>{text}</span>
+                  ),
+                )}
+              </>
+            )}
+          </p>
         </div>
       </div>
-      {phase === 'recording' && <RecordingPill seconds={seconds} />}
     </section>
   );
 }

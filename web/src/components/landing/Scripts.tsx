@@ -11,7 +11,7 @@ export function Scripts() {
       <div className="lg:col-span-5">
         <h2>Three ways to write Hindi and Marathi</h2>
         <p className="mt-4 max-w-[42ch] text-soft">
-          Pick an output script and everything you dictate comes out that way. This is “Is there a demo tomorrow?” in Marathi.
+          Pick an output script on Windows, Linux or in the iPhone app. This is “Is there a demo tomorrow?” in Marathi.
         </p>
       </div>
       <dl className="space-y-4 lg:col-span-7 lg:space-y-1">

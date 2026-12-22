@@ -106,7 +106,7 @@
 
 @media (min-width: 64rem) {
   /* Seven of twelve columns with 3rem gaps. */
-  .word { --word: calc((100cqi + 3rem) * 7 / 12 - 3rem); }
+  .word { --word: min(calc((100cqi + 3rem) * 7 / 12 - 3rem), 50rem); }
 
   /* The demo hangs below the headline's widest swing. */
   .word-demo { padding-top: calc(var(--word) * 0.1343 + 1rem); }
@@ -224,4 +224,5 @@
 
 .marquee[data-stopped="true"] .marquee-track { width: auto; padding-inline: var(--spacing-gutter); animation: none; }
 .marquee[data-stopped="true"] ul { flex-shrink: 1; flex-wrap: wrap; row-gap: 0.25rem; padding-right: 0; }
+.marquee[data-stopped="true"] li { white-space: normal; }
 .marquee[data-stopped="true"] ul[aria-hidden="true"] { display: none; }

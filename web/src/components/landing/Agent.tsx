@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Check, ChevronDown, ShieldQuestion, X } from 'lucide-react';
 
 type Choice = 'approved' | 'denied' | 'always-allow';
@@ -16,7 +16,7 @@ const COMMANDS = [
   },
   {
     say: 'What’s new in Python 3.15?',
-    using: 'A browser',
+    using: 'A browser on your computer',
     how: 'It drives its own Chrome profile, never yours. Click the live view to take over.',
     done: ['Opened a new browser session'],
     ask: {
@@ -30,7 +30,7 @@ const COMMANDS = [
   },
   {
     say: 'Export this spreadsheet as a PDF',
-    using: 'Your desktop apps',
+    using: 'Apps on your computer',
     how: 'It reads windows, clicks and fills in fields through the interface screen readers use.',
     done: ['Read the LibreOffice Calc window', 'Opened the File menu'],
     ask: { source: 'Computer Use', tool: 'desktop_click', title: 'Click', fields: [['app', 'LibreOffice Calc'], ['element', 'Export as PDF…']] },
@@ -50,11 +50,11 @@ type Command = {
 };
 
 export function Agent() {
-  const [open, setOpen] = useState(0);
+  const [open, setOpen] = useState<number | null>(0);
   const [choice, setChoice] = useState<Choice | null>(null);
 
-  const show = (index: number) => {
-    setOpen(index);
+  const toggle = (index: number) => {
+    setOpen(open === index ? null : index);
     setChoice(null);
   };
 
@@ -75,7 +75,7 @@ export function Agent() {
               <button
                 type="button"
                 aria-expanded={open === index}
-                onClick={() => show(index)}
+                onClick={() => toggle(index)}
                 className={`flex w-full items-start justify-between gap-4 pt-5 pb-3.5 text-left text-[clamp(1.375rem,1.1rem+1.1vw,2.125rem)] leading-tight font-medium ${open === index ? '' : 'text-soft hover:text-ink'}`}
               >
                 “{command.say}”
@@ -94,6 +94,7 @@ function Run({ command, choice, onChoose }: { command: Command; choice: Choice |
   const { using, how, done, ask } = command;
   // Answering swaps the card for its outcome and back, so focus follows to whichever replaced it.
   const [restarted, setRestarted] = useState(false);
+  const outcomeId = useId();
   return (
     <div className="grid gap-x-12 gap-y-8 pt-3 pb-10 lg:grid-cols-12">
       <div className="lg:col-span-3">
@@ -120,10 +121,11 @@ function Run({ command, choice, onChoose }: { command: Command; choice: Choice |
       <div className="min-h-[14.5rem] min-w-0 lg:col-span-5" aria-live="polite">
         {choice ? (
           <>
-            <p className="text-xl leading-tight font-medium">{choice === 'denied' ? command.denied : command.approved}</p>
+            <p id={outcomeId} className="text-xl leading-tight font-medium">{choice === 'denied' ? command.denied : command.approved}</p>
             <button
               type="button"
               autoFocus
+              aria-describedby={outcomeId}
               className="link mt-3"
               onClick={() => {
                 setRestarted(true);
