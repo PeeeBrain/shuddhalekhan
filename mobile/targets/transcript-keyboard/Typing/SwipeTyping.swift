@@ -20,6 +20,8 @@ import UIKit
 @MainActor
 final class SwipeTyping {
     private(set) var decoder: SwipeDecoder
+    /// Reads the swipe's letters beside `decoder`'s reading of its shape; nil reads the shape alone.
+    private let net: SwipeNet?
     private unowned let engine: FullKeyboardEngine
     /// The light trail behind the finger; the key plane holds it above its keys.
     let trail = SwipeTrailView()
@@ -62,8 +64,9 @@ final class SwipeTyping {
 
     var clock: () -> TimeInterval = { CACurrentMediaTime() }
 
-    init(engine: FullKeyboardEngine, model: TypingDecoderModel) {
+    init(engine: FullKeyboardEngine, model: TypingDecoderModel, net: SwipeNet?) {
         self.engine = engine
+        self.net = net
         decoder = SwipeDecoder(model: model)
         syncWords()
     }
@@ -181,7 +184,7 @@ final class SwipeTyping {
         let layout = engine.layout
         let candidates = decoder.decode(
             stroke.points.map(layout.joinedForSwipe), times: stroke.times, keys: engine.swipeKeys,
-            previous: engine.swipePreviousWord, limit: 8
+            previous: engine.swipePreviousWord, limit: 8, net: net
         )
         let words = engine.autocorrect.readingsOfferingOwnCapitals(ranked(candidates), capsLock: engine.shift.state == .locked, model: model)
         let elapsed = clock() - started
@@ -248,10 +251,10 @@ final class SwipeTyping {
         guard now - lastPreviewAt >= Self.previewInterval else { return }
         previewInFlight = true
         lastPreviewAt = now
-        let decoder = decoder, keys = engine.swipeKeys, previous = engine.swipePreviousWord
+        let decoder = decoder, net = net, keys = engine.swipeKeys, previous = engine.swipePreviousWord
         let points = swipe.stroke.points.map(engine.layout.joinedForSwipe), times = swipe.stroke.times, generation = generation
         Self.previewQueue.async { [weak self] in
-            let candidates = decoder.decode(points, times: times, keys: keys, previous: previous, limit: 3)
+            let candidates = decoder.decode(points, times: times, keys: keys, previous: previous, limit: 3, net: net)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }

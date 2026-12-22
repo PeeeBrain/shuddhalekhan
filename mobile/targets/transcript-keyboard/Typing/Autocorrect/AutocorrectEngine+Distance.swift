@@ -87,15 +87,25 @@ extension AutocorrectEngine {
     /// The word before `token` in `before`, lowercased, when only spaces separate them
     /// (nil at the start of a sentence or after punctuation).
     static func previousWord(_ before: String, token: String) -> String? {
+        previousWords(before, token: token, limit: 1).last
+    }
+
+    /// The words just before `token`, lowercased, the nearest last: as many as only spaces
+    /// separate, up to `limit`.
+    static func previousWords(_ before: String, token: String, limit: Int = TapReranker.contextWords) -> [String] {
         var rest = before.hasSuffix(token) ? before.dropLast(token.count) : Substring(before)
-        guard rest.last == " " else { return nil }
-        while rest.last == " " { rest = rest.dropLast() }
-        var word = ""
-        while let c = rest.last, c.isLetter || c == "'" {
-            word.insert(c, at: word.startIndex)
-            rest = rest.dropLast()
+        var words: [String] = []
+        while words.count < limit, rest.last == " " {
+            while rest.last == " " { rest = rest.dropLast() }
+            var word = ""
+            while let c = rest.last, c.isLetter || c == "'" {
+                word.insert(c, at: word.startIndex)
+                rest = rest.dropLast()
+            }
+            guard !word.isEmpty else { break }
+            words.insert(word.lowercased(), at: 0)
         }
-        return word.isEmpty ? nil : word.lowercased()
+        return words
     }
 
     /// The strip's words for `token` with Auto-capitalization off: no capital you didn't type,

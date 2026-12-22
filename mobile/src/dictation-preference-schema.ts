@@ -8,6 +8,8 @@ export const preferencesSchema = z.object({
   cleanupEnabled: z.boolean(),
   // Missing from app builds before the keyboard's Autocorrect switch; Settings hides the switch there.
   autocorrect: z.boolean().optional(),
+  // Hindi and Marathi Typing, also missing from older app builds.
+  multilingualTyping: z.boolean().optional(),
   // Learn Where I Tap and Reset Tap Learning, also missing from older app builds.
   adaptiveTouch: z.boolean().optional(),
   adaptiveTouchResetAt: z.number().optional(),

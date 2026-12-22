@@ -596,7 +596,9 @@ final class FullKeyboardView: UIView {
             && !UIAccessibility.isVoiceOverRunning
         let model = on ? settings.typingModel(for: engine.language) : nil
         if plane.swipe?.model !== model {
-            plane.swipe = model.map { SwipeTyping(engine: engine, model: $0) }
+            // The network was weighed against the multilingual word list; other lists read the shape alone.
+            let net = model != nil && model === settings.tapReranker?.model ? SwipeNet.bundled : nil
+            plane.swipe = model.map { SwipeTyping(engine: engine, model: $0, net: net) }
         } else {
             plane.swipe?.syncWords()
         }
@@ -615,6 +617,8 @@ final class FullKeyboardView: UIView {
             engine.letterOdds = words
         }
         let model = settings.spatialAutocorrect ? words : nil
+        func reranker(for model: TypingDecoderModel?) -> TapReranker? { settings.tapReranker.flatMap { $0.model === model ? $0 : nil } }
+        engine.autocorrect.reranker = reranker(for: model)
         if engine.autocorrect.decoder?.model !== model {
             engine.autocorrect.decoder = model.map { TypingDecoder(model: $0) }
             engine.refreshSuggestions()
@@ -623,6 +627,7 @@ final class FullKeyboardView: UIView {
         if let partner = engine.autocorrect.partner {
             let theirs = settings.spatialAutocorrect ? settings.typingModel(for: partner.language) : nil
             if partner.decoder?.model !== theirs {
+                partner.reranker = reranker(for: theirs)
                 partner.decoder = theirs.map { TypingDecoder(model: $0) }
                 engine.refreshSuggestions()
             }

@@ -7,7 +7,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { cache, dakshinaSentences, dakshinaVariants, oasstTurns, sources, splitFingerprint, stockModel, tokenize, variantsFingerprint, verifyStockProvenance, type Sentence } from './data';
+import { cache, dakshinaSentences, dakshinaVariants, folds, indicCorp, oasstTurns, sources, splitFingerprint, stockModel, tokenize, variantsFingerprint, verifyStockProvenance, type Sentence } from './data';
+import { chosen, multilingual, texts } from './multilingual';
 import { backoffNats, build, lmCost, maxBytes, read, size, wordIndex, write, type Model } from './hxtm';
 
 export const out = join(cache, 'out');
@@ -17,7 +18,7 @@ const unknownCost = 22;
 /** `words` may gain lexicon votes; `heads` stays the running text's counts, which pairs divide by. */
 type Counts = { words: Map<string, number>; heads: Map<string, number>; pairs: Map<string, number>; triples: Map<string, number>; total: number };
 
-function count(sentences: Sentence[]): Counts {
+export function count(sentences: Sentence[]): Counts {
   const c: Counts = { words: new Map(), heads: new Map(), pairs: new Map(), triples: new Map(), total: 0 };
   const add = (m: Map<string, number>, k: string, n = 1) => m.set(k, (m.get(k) ?? 0) + n);
   for (const s of sentences) {
@@ -116,7 +117,7 @@ function trigram(c: Counts, min: number) {
 export const by = (xs: Sentence[], split: Sentence['split']) => xs.filter((x) => x.split === split);
 
 /** The built artifacts, which build.json fingerprints and the bench checks before scoring. */
-export const artifacts = ['conversational.typingmodel', 'conversational-hinglish.typingmodel', 'trigram.tsv'];
+export const artifacts = ['conversational.typingmodel', 'conversational-hinglish.typingmodel', 'trigram.tsv', ...['multilingual', ...Array.from({ length: folds }, (_, k) => `fold-${k}`)].flatMap((m) => [`${m}.typingmodel`, `${m}.languages`])];
 export const sha256File = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
 async function main() {
@@ -164,6 +165,16 @@ async function main() {
   writeFileSync(join(out, 'conversational-hinglish.typingmodel'), write(both!.model));
   report.conversationalHinglish = { tried: triedBoth, oasst: best!.weight, chosen: both!.weight, dev: both!.dev, bytes: size(both!.model), words: both!.model.words.length, pairs: both!.model.pairWords.length };
 
+  // English, Hindi and Marathi; and for the reranker's training the same without each fold of the
+  // train sentences, so the decoder reads that fold as text its model never saw.
+  const t = await texts();
+  for (const [name, fold] of [['multilingual', undefined], ...Array.from({ length: folds }, (_, k) => [`fold-${k}`, k] as const)] as const) {
+    const { model, languages } = await multilingual(t, chosen, fold);
+    writeFileSync(join(out, `${name}.typingmodel`), write(model));
+    writeFileSync(join(out, `${name}.languages`), languages);
+    if (fold === undefined) report.multilingual = { options: chosen, dev: { ...score(model), marathi: meanCost(model, by(t.romanized.mr.sentences, 'dev')) }, bytes: size(model), words: model.words.length, pairs: model.pairWords.length };
+  }
+
   // The pruned trigram over both training corpora, at most one entry per triple seen twice.
   const all = count([...by(oasst, 'train'), ...by(dakshina, 'train')]);
   const tri = trigram(all, 2);
@@ -177,10 +188,11 @@ async function main() {
   report.sources = {
     'conversational.typingmodel': [stockLineage, oasstSource],
     'conversational-hinglish.typingmodel': [stockLineage, oasstSource, dakshinaSource],
+    'multilingual.typingmodel, multilingual.languages, fold-*': [stockLineage, oasstSource, `${sources.dakshina.url} hi and mr dev-file train split, train lexicon and native Wikipedia train part (${sources.dakshina.licence})`, `${indicCorp.url}, six stretches (${indicCorp.licence})`],
     'trigram.tsv': [oasstSource, `${sources.dakshina.url} hi dev-file train split (${sources.dakshina.licence})`],
   };
   // What the bench checks: the split these were built from, and the files themselves.
-  report.splits = { oasst: splitFingerprint(oasst), dakshina: splitFingerprint(dakshina), variants: variantsFingerprint(variants) };
+  report.splits = { oasst: splitFingerprint(oasst), dakshina: splitFingerprint(dakshina), marathi: splitFingerprint(t.romanized.mr.sentences), variants: variantsFingerprint(variants) };
   report.artifacts = Object.fromEntries(artifacts.map((a) => [a, sha256File(join(out, a))]));
   report.stock = sha256File(stockModel);
   writeFileSync(join(out, 'build.json'), JSON.stringify(report, null, 2));

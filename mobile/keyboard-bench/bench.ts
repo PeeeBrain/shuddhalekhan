@@ -1,20 +1,24 @@
 // Runs the benchmark: writes the held-out sentences, has the Swift harness (the keyboard's own
 // decoders) read synthetic taps and swipes of them with each model, scores what it decided,
-// fits the experimental rerankers on dev sentences only, and writes <cache>/out/report.md.
+// fits the baseline rerankers on dev sentences only, runs the multilingual model's reranker as
+// train.ts left it, and writes <cache>/out/report.md.
 //
-//     bun mobile/keyboard-bench/build.ts && bun mobile/keyboard-bench/bench.ts
+//     cd mobile/keyboard-bench && bun build.ts && bun train.ts && bun bench.ts
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifacts, by, meanCost, out, sha256File } from './build';
-import { curated, dakshinaSentences, dakshinaVariants, here, oasstTurns, splitFingerprint, stockModel, tokenize, variantsFingerprint, verifyStockProvenance, type Sentence } from './data';
+import { curated, dakshinaSentences, dakshinaVariants, oasstTurns, splitFingerprint, stockModel, tokenize, variantsFingerprint, verifyStockProvenance, type Sentence } from './data';
 import { lmCost, read, wordIndex, type Model } from './hxtm';
-import { fit, mulberry32, score, type Instance } from './rerank';
+import { fit, mulberry32, score, type Instance } from './rerank-baseline';
+import { swipeReranker, tapReranker } from './rerank';
+import { buildHarness, loadModel, loadReranker, wordOf, type Raw } from './train';
 
 const models = {
   stock: stockModel,
   conversational: join(out, 'conversational.typingmodel'),
   'conversational-hinglish': join(out, 'conversational-hinglish.typingmodel'),
+  multilingual: join(out, 'multilingual.typingmodel'),
 };
 type ModelName = keyof typeof models;
 /**
@@ -29,6 +33,7 @@ const runs = [['tap', 'typical', 'model'], ['tap', 'typical', 'shared'], ['tap',
 const sets = {
   english: 'real: OpenAssistant user turns, held-out conversations',
   'hinglish-dakshina': 'real: Dakshina romanized Hindi (Wikipedia sentences), test file',
+  'marathi-dakshina': 'real: Dakshina romanized Marathi (Wikipedia sentences), test file',
   'hinglish-curated': 'authored: code-mixed chat written for this benchmark',
   'tech-curated': 'authored: developer chat written for this benchmark',
 } as const;
@@ -40,18 +45,20 @@ const sample = (xs: Sentence[], n: number) => [...xs].sort((a, b) => (order(a) <
 async function sentences() {
   const oasst = await oasstTurns();
   const dakshina = await dakshinaSentences();
+  const marathi = await dakshinaSentences('mr');
   // The baseline is Hex's model, and the one the experiments were built on.
   await verifyStockProvenance();
   // Models built from another split, tokenisation or variant list would be scored on text they
   // trained on, or aren't the models these inputs make.
   const built = JSON.parse(readFileSync(join(out, 'build.json'), 'utf8'));
-  const stale = built.splits?.oasst !== splitFingerprint(oasst) || built.splits?.dakshina !== splitFingerprint(dakshina)
+  const stale = built.splits?.oasst !== splitFingerprint(oasst) || built.splits?.dakshina !== splitFingerprint(dakshina) || built.splits?.marathi !== splitFingerprint(marathi)
     || built.splits?.variants !== variantsFingerprint(await dakshinaVariants())
     || artifacts.some((a) => built.artifacts?.[a] !== sha256File(join(out, a))) || built.stock !== sha256File(stockModel);
   if (stale) throw new Error('the built models are not from these splits, this stock model, or were changed: run build.ts again');
   return {
     english: sample(by(oasst, 'test'), 500),
     'hinglish-dakshina': sample(by(dakshina, 'test'), 500),
+    'marathi-dakshina': sample(by(marathi, 'test'), 500),
     'hinglish-curated': curated('curated-hinglish'),
     'tech-curated': curated('curated-tech'),
     'english-dev': sample(by(oasst, 'dev'), 300),
@@ -110,7 +117,7 @@ function contexts(tsvText: string) {
   }
   return (r: { set: string; id: string; pos: number }) => {
     const w = words.get(`${r.set}\t${r.id}`)!;
-    return { prev: r.pos > 0 ? w[r.pos - 1] : undefined, prev2: r.pos > 1 ? w[r.pos - 2] : undefined };
+    return { words: w, prev: r.pos > 0 ? w[r.pos - 1] : undefined, prev2: r.pos > 1 ? w[r.pos - 2] : undefined };
   };
 }
 
@@ -200,6 +207,26 @@ function bySentence<T extends { set: string; id: string; skip?: boolean }>(recor
   return m;
 }
 
+/** How often, in percent, the word that follows is among the three `nextWords` would offer. */
+function nextWordHits(m: Model, sentences: Sentence[]) {
+  const index = wordIndex(m);
+  const offered = new Map<number, string[]>();
+  let n = 0, hits = 0;
+  for (const s of sentences) for (const clause of tokenize(s.text)) for (let i = 1; i < clause.length; i++) {
+    n++;
+    const a = index.get(clause[i - 1]);
+    if (a === undefined) continue;
+    let best = offered.get(a);
+    if (!best) {
+      const rank = (k: number) => m.pairCosts[k] * 256 + m.unigram[m.pairWords[k]];
+      best = Array.from({ length: m.rows[a + 1] - m.rows[a] }, (_, k) => m.rows[a] + k).sort((x, y) => rank(x) - rank(y) || x - y).slice(0, 3).map((k) => m.words[m.pairWords[k]]);
+      offered.set(a, best);
+    }
+    if (best.includes(clause[i])) hits++;
+  }
+  return (100 * hits) / n;
+}
+
 async function main() {
   for (const path of Object.values(models)) if (!existsSync(path)) throw new Error(`${path} is missing: run build.ts first`);
   const all = await sentences();
@@ -207,9 +234,7 @@ async function main() {
   const tsvPath = join(out, 'sentences.tsv');
   writeFileSync(tsvPath, text);
   const context = contexts(text);
-  const build = Bun.spawnSync(['bash', join(here, 'swift', 'build.sh'), join(out, 'swift')], { stderr: 'inherit' });
-  if (!build.success) throw new Error('swift build failed');
-  const binary = build.stdout.toString().trim();
+  const binary = buildHarness();
   Bun.gc(true);
   const heapBefore = process.memoryUsage().heapUsed;
   const tri = loadTrigram();
@@ -234,9 +259,18 @@ async function main() {
     report.push(`| ${set} | ${sets[set]} | ${cells.join(' | ')} |`);
   }
 
+  report.push('\n## Held-out text, no touches: next word among the three the model suggests\n');
+  report.push('As `TypingDecoderModel.nextWords`: the three likeliest words after the one before, offered before any touch. Over words with a word before them.\n');
+  report.push('| Set | ' + Object.keys(models).map((m) => `${m} %`).join(' | ') + ' |\n| --- |' + Object.keys(models).map(() => ' --- |').join(''));
+  for (const set of Object.keys(sets) as (keyof typeof sets)[]) {
+    report.push(`| ${set} | ${(Object.keys(models) as ModelName[]).map((name) => nextWordHits(parsed[name], all[set]).toFixed(1)).join(' | ')} |`);
+  }
+
   // The shared dictionary: every word any model has.
   const dictionaryPath = join(out, 'dictionary.txt');
   writeFileSync(dictionaryPath, [...new Set(Object.values(parsed).flatMap((m) => m.words))].join('\n') + '\n');
+  const multilingual = loadModel('multilingual'), reranker = loadReranker();
+  const rerankTap = tapReranker(multilingual.read, reranker.tap, reranker.threshold), rerankSwipe = swipeReranker(multilingual.read, reranker.swipe);
   // Rerankers' inference cost in this process (Bun, not the keyboard): ns per decision and the
   // trigram's heap once loaded.
   const rerankCost: string[] = [];
@@ -276,7 +310,14 @@ async function main() {
       const policies: [string, TapPolicy | SwipeOrder][] = [['decoder', mode === 'tap' ? baselineTap : baselineSwipe]];
       // Reference: what you typed, never corrected (Settings' autocorrect off).
       if (mode === 'tap' && name === 'stock') policies.push(['autocorrect off', (r: Tap) => r.typed!]);
-      // Rerankers, fitted on the dev sets of this very run, then scored on the eval sets.
+      // The multilingual model has its own reranker, trained beforehand.
+      const own = name === 'multilingual';
+      if (own) {
+        policies.push([`neural reranker (${mode === 'tap' ? `${reranker.tap.weights.length} parameters, threshold ${reranker.threshold}` : `${reranker.swipe.weights.length} parameters`})`, mode === 'tap'
+          ? (r: Tap) => { const w = wordOf(r as Raw, context(r).words); return w ? rerankTap(w) : baselineTap(r); }
+          : (r: Swipe) => { const w = wordOf(r as Raw, context(r).words); return w ? rerankSwipe(w) : []; }]);
+      }
+      // Baseline rerankers, fitted on the dev sets of this very run, then scored on the eval sets.
       const instances = (r: Tap | Swipe, mu: number): Instance | undefined => {
         const { prev, prev2 } = context(r);
         const lmWeight = mode === 'tap' ? 1.5 : 1;
@@ -294,69 +335,71 @@ async function main() {
           }),
         };
       };
-      const dev = records.filter((r) => devSets.includes(r.set));
-      // Trigram: the interpolation weight with the best dev accuracy (or top-1).
-      const devScore = (p: TapPolicy | SwipeOrder) => mode === 'tap' ? tapScores(dev as Tap[], p as TapPolicy).accuracy : swipeScores(dev as Swipe[], p as SwipeOrder).top1;
-      const trigramPolicy = (mu: number): TapPolicy | SwipeOrder => mode === 'tap'
-        ? (r: Tap) => {
+      if (!own) {
+        const dev = records.filter((r) => devSets.includes(r.set));
+        // Trigram: the interpolation weight with the best dev accuracy (or top-1).
+        const devScore = (p: TapPolicy | SwipeOrder) => mode === 'tap' ? tapScores(dev as Tap[], p as TapPolicy).accuracy : swipeScores(dev as Swipe[], p as SwipeOrder).top1;
+        const trigramPolicy = (mu: number): TapPolicy | SwipeOrder => mode === 'tap'
+          ? (r: Tap) => {
+            const inst = instances(r, mu);
+            if (!inst) return baselineTap(r);
+            const literal = inst.candidates[0];
+            const best = inst.candidates.slice(1).sort((a, b) => a.trigramCost - b.trigramCost)[0];
+            if (best && literal.trigramCost - best.trigramCost >= tapMargin(inst.valid)) return best.text;
+            return r.typed!;
+          }
+          : (r: Swipe) => instances(r, mu)?.candidates.sort((a, b) => a.trigramCost - b.trigramCost).map((c) => c.text) ?? [];
+        const mus = [0.3, 0.5, 0.7, 0.9];
+        const mu = mus.reduce((a, b) => (devScore(trigramPolicy(b)) > devScore(trigramPolicy(a)) ? b : a));
+        // Control: the trigram's decision rule with no trigram (μ 0 leaves every cost as it is). The
+        // rule alone keeps some literals the decoder replaced, such as its missed-space reading.
+        if (mode === 'tap') policies.push(['trigram rule, no trigram (μ 0)', trigramPolicy(0)]);
+        policies.push([`trigram (μ ${mu})`, trigramPolicy(mu)]);
+        // The small MLP over the same candidates. Taps replace the literal when the best reading
+        // beats it by a threshold, one for a valid literal and one for any other (as the decoder's
+        // two margins), chosen on dev: the best mean accuracy of the two dev sets whose false
+        // corrections each stay at or below the decoder's on that set.
+        const devInstances = dev.map((r) => instances(r, mu)).filter((i): i is Instance => !!i && i.target >= 0);
+        const net = fit(devInstances, 1);
+        /** The best reading and how far the MLP puts it above the literal. */
+        const lead = (r: Tap) => {
           const inst = instances(r, mu);
-          if (!inst) return baselineTap(r);
-          const literal = inst.candidates[0];
-          const best = inst.candidates.slice(1).sort((a, b) => a.trigramCost - b.trigramCost)[0];
-          if (best && literal.trigramCost - best.trigramCost >= tapMargin(inst.valid)) return best.text;
-          return r.typed!;
+          if (!inst) return undefined;
+          const s = score(net, inst);
+          let best = 1;
+          for (let i = 2; i < s.length; i++) if (s[i] > s[best]) best = i;
+          return best < s.length ? { text: inst.candidates[best].text, by: s[best] - s[0], valid: inst.valid } : { text: '', by: -Infinity, valid: inst.valid };
+        };
+        const mlpTap = (lookup: (r: Tap) => ReturnType<typeof lead>, valid: number, invalid: number): TapPolicy => (r) => {
+          const l = lookup(r);
+          if (!l) return baselineTap(r);
+          return l.by > (l.valid ? valid : invalid) ? l.text : r.typed!;
+        };
+        const mlpSwipe: SwipeOrder = (r: Swipe) => { const inst = instances(r, mu); if (!inst) return []; const s = score(net, inst); return inst.candidates.map((c, i) => [c.text, s[i]] as const).sort((a, b) => b[1] - a[1]).map(([t]) => t); };
+        let thresholds = [0, 0];
+        if (mode === 'tap') {
+          const leads = new Map((dev as Tap[]).map((r) => [r, lead(r)]));
+          const perSet = devSets.map((set) => dev.filter((r) => r.set === set) as Tap[]);
+          const allowed = perSet.map((d) => tapScores(d, baselineTap).falseCorrections);
+          let bestAccuracy = -1;
+          for (let v = -2; v <= 8; v += 0.5) for (let u = -2; u <= 8; u += 0.5) {
+            const s = perSet.map((d) => tapScores(d, mlpTap((r) => leads.get(r), v, u)));
+            const accuracy = s.reduce((n, x) => n + x.accuracy, 0) / s.length;
+            if (s.every((x, i) => x.falseCorrections <= allowed[i]) && accuracy > bestAccuracy) { bestAccuracy = accuracy; thresholds = [v, u]; }
+          }
         }
-        : (r: Swipe) => instances(r, mu)?.candidates.sort((a, b) => a.trigramCost - b.trigramCost).map((c) => c.text) ?? [];
-      const mus = [0.3, 0.5, 0.7, 0.9];
-      const mu = mus.reduce((a, b) => (devScore(trigramPolicy(b)) > devScore(trigramPolicy(a)) ? b : a));
-      // Control: the trigram's decision rule with no trigram (μ 0 leaves every cost as it is). The
-      // rule alone keeps some literals the decoder replaced, such as its missed-space reading.
-      if (mode === 'tap') policies.push(['trigram rule, no trigram (μ 0)', trigramPolicy(0)]);
-      policies.push([`trigram (μ ${mu})`, trigramPolicy(mu)]);
-      // The small MLP over the same candidates. Taps replace the literal when the best reading
-      // beats it by a threshold, one for a valid literal and one for any other (as the decoder's
-      // two margins), chosen on dev: the best mean accuracy of the two dev sets whose false
-      // corrections each stay at or below the decoder's on that set.
-      const devInstances = dev.map((r) => instances(r, mu)).filter((i): i is Instance => !!i && i.target >= 0);
-      const net = fit(devInstances, 1);
-      /** The best reading and how far the MLP puts it above the literal. */
-      const lead = (r: Tap) => {
-        const inst = instances(r, mu);
-        if (!inst) return undefined;
-        const s = score(net, inst);
-        let best = 1;
-        for (let i = 2; i < s.length; i++) if (s[i] > s[best]) best = i;
-        return best < s.length ? { text: inst.candidates[best].text, by: s[best] - s[0], valid: inst.valid } : { text: '', by: -Infinity, valid: inst.valid };
-      };
-      const mlpTap = (lookup: (r: Tap) => ReturnType<typeof lead>, valid: number, invalid: number): TapPolicy => (r) => {
-        const l = lookup(r);
-        if (!l) return baselineTap(r);
-        return l.by > (l.valid ? valid : invalid) ? l.text : r.typed!;
-      };
-      const mlpSwipe: SwipeOrder = (r: Swipe) => { const inst = instances(r, mu); if (!inst) return []; const s = score(net, inst); return inst.candidates.map((c, i) => [c.text, s[i]] as const).sort((a, b) => b[1] - a[1]).map(([t]) => t); };
-      let thresholds = [0, 0];
-      if (mode === 'tap') {
-        const leads = new Map((dev as Tap[]).map((r) => [r, lead(r)]));
-        const perSet = devSets.map((set) => dev.filter((r) => r.set === set) as Tap[]);
-        const allowed = perSet.map((d) => tapScores(d, baselineTap).falseCorrections);
-        let bestAccuracy = -1;
-        for (let v = -2; v <= 8; v += 0.5) for (let u = -2; u <= 8; u += 0.5) {
-          const s = perSet.map((d) => tapScores(d, mlpTap((r) => leads.get(r), v, u)));
-          const accuracy = s.reduce((n, x) => n + x.accuracy, 0) / s.length;
-          if (s.every((x, i) => x.falseCorrections <= allowed[i]) && accuracy > bestAccuracy) { bestAccuracy = accuracy; thresholds = [v, u]; }
-        }
+        const mlpPolicy = mode === 'tap' ? mlpTap(lead, thresholds[0], thresholds[1]) : mlpSwipe;
+        policies.push([mode === 'tap' ? `MLP (${net.parameters} parameters, thresholds ${thresholds[0]} valid / ${thresholds[1]} other)` : `MLP (${net.parameters} parameters)`, mlpPolicy]);
+        json[`${name}.${mode}.${noise}.${validity}`] = { passes, trigramMu: mu, mlpThresholds: thresholds };
       }
-      const mlpPolicy = mode === 'tap' ? mlpTap(lead, thresholds[0], thresholds[1]) : mlpSwipe;
-      policies.push([mode === 'tap' ? `MLP (${net.parameters} parameters, thresholds ${thresholds[0]} valid / ${thresholds[1]} other)` : `MLP (${net.parameters} parameters)`, mlpPolicy]);
-      json[`${name}.${mode}.${noise}.${validity}`] = { passes, trigramMu: mu, mlpThresholds: thresholds };
 
       // Inference cost of each reranker over the eval sets, features and scoring included.
-      if (name === 'stock' && validity === 'model' && noise === 'typical') {
+      if ((name === 'stock' || own) && validity === 'model' && noise === 'typical') {
         const evalRecords = records.filter((r) => !devSets.includes(r.set) && !r.skip);
-        for (const [label, policy] of policies.slice(-2)) {
+        for (const [label, policy] of policies.slice(own ? -1 : -2)) {
           const times: number[] = [];
           for (const r of evalRecords) { const t = Bun.nanoseconds(); (policy as (x: Tap | Swipe) => unknown)(r); times.push(Bun.nanoseconds() - t); }
-          rerankCost.push(`| ${mode} | ${label} | ${times.length} | ${nanos(times)} |`);
+          rerankCost.push(`| ${mode} | ${name} | ${label} | ${times.length} | ${nanos(times)} |`);
         }
       }
 
@@ -391,9 +434,9 @@ async function main() {
       report.push(`| ${name} | ${i + 1} | ${s.calls} | ${s.p50us.toFixed(0)} | ${s.p95us.toFixed(0)} | ${s.p99us.toFixed(0)} | ${s.loadus.toFixed(0)} | ${(s.maxRSSKB / 1024).toFixed(1)} (${(s.rssBeforeKB / 1024).toFixed(1)}) | ${(s.modelBytes / 1e6).toFixed(3)} |`);
     });
   }
-  report.push('\n## Rerankers: inference cost on top of the decoder (stock model, typical noise)\n');
-  report.push(`Measured in Bun on the bench machine, per decision, features and scoring included; the keyboard would run them in Swift. The trigram has ${tri.size} entries (${(Bun.file(join(out, 'trigram.tsv')).size / 1e6).toFixed(3)} MB as TSV, ${trigramHeapMB.toFixed(1)} MB of heap once loaded here; about ${(tri.size * 13 / 1e6).toFixed(3)} MB if packed at 13 bytes an entry). The MLP has 97 parameters.\n`);
-  report.push('| Mode | Reranker | Decisions | p50 / p95 µs |\n| --- | --- | --- | --- |');
+  report.push('\n## Rerankers: inference cost on top of the decoder (typical noise)\n');
+  report.push(`Measured in Bun on the bench machine, per decision, features and scoring included; the keyboard would run them in Swift. The trigram has ${tri.size} entries (${(Bun.file(join(out, 'trigram.tsv')).size / 1e6).toFixed(3)} MB as TSV, ${trigramHeapMB.toFixed(1)} MB of heap once loaded here; about ${(tri.size * 13 / 1e6).toFixed(3)} MB if packed at 13 bytes an entry). The baseline MLP has 97 parameters.\n`);
+  report.push('| Mode | Model | Reranker | Decisions | p50 / p95 µs |\n| --- | --- | --- | --- | --- |');
   report.push(...rerankCost);
   writeFileSync(join(out, 'report.md'), report.join('\n') + '\n');
   writeFileSync(join(out, 'report.json'), JSON.stringify(json, null, 2));

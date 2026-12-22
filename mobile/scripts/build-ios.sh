@@ -109,6 +109,7 @@ swiftc -swift-version 6 \
   "$mobile_dir/native-checks/TypingLearningCheck.swift" \
   -o "$build_dir/check-typing-learning"
 "$build_dir/check-typing-learning"
+bash "$mobile_dir/native-checks/neural-typing/run.sh"
 swiftc -swift-version 6 \
   "$mobile_dir/modules/shuddhalekhan-speech/ios/RecordingCue.swift" \
   "$mobile_dir/native-checks/RecordingCueCheck.swift" \
@@ -220,6 +221,13 @@ for extension in "${extension_bundles[@]}"; do
   extension_type="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$extension_plist")"
   if [[ "$extension_id" == "$expected_bundle_id.transcript-keyboard" && "$extension_type" == "com.apple.keyboard-service" ]]; then
     keyboard_found=true
+    # Without these the keyboard quietly types English only.
+    for resource in multilingual.typingmodel multilingual.reranker swipe.net; do
+      if ! cmp -s "$keyboard_typing/Resources/$resource" "$extension/$resource"; then
+        echo "The keyboard extension is missing $resource." >&2
+        exit 1
+      fi
+    done
   elif [[ "$extension_id" == "$expected_bundle_id.agent-activity" && "$extension_type" == "com.apple.widgetkit-extension" ]]; then
     activity_found=true
   else

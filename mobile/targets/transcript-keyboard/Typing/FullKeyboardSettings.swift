@@ -92,6 +92,7 @@ struct FullKeyboardSettings {
         static let emojiLettersUnderEmojiKey = "experiments.emojiLettersUnderEmojiKey"
         static let keyboardThemes = "experiments.keyboardThemes"
         static let keyboardTheme = "settings.keyboardTheme"
+        static let multilingualTyping = "settings.keyboardMultilingualTyping"
         static let swipeTyping = "experiments.swipeTyping"
         static let swipeMoreLanguages = "experiments.swipeMoreLanguages"
         static let swipeDeleteLetterByLetter = "experiments.swipeDeleteLetterByLetter"
@@ -153,6 +154,19 @@ struct FullKeyboardSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.spatialAutocorrect) }
     }
 
+    /// Settings › Keyboard › Hindi and Marathi Typing: the English layout reads taps and swipes
+    /// with one word list of English, romanized Hindi and romanized Marathi, swipes also with a
+    /// neural network (`SwipeNet`), and taps are corrected by one (`TapReranker`). On by default;
+    /// off, everything reads the English word list as before any of them. Set from the app like
+    /// `autocorrect` (`KeyboardSession.State.multilingualTyping`).
+    var multilingualTyping: Bool {
+        get { defaults?.object(forKey: Key.multilingualTyping) as? Bool ?? true }
+        nonmutating set { defaults?.set(newValue, forKey: Key.multilingualTyping) }
+    }
+
+    /// The reranker for the multilingual word list, while the English layout reads that list.
+    @MainActor var tapReranker: TapReranker? { multilingualTyping ? TapReranker.bundled : nil }
+
     /// Settings › Labs › German spatial autocorrect: lets the Deutsch layout read your
     /// taps with the German model Android ships (`TypingDecoder`), as English, Spanish and
     /// French already do. Off by default, like every experiment: a keyboard without it types German
@@ -180,6 +194,9 @@ struct FullKeyboardSettings {
     /// until it is chosen; `TypingDecoderModel.bundled` still loads any bundled file for tests.
     func typingModel(for language: KeyboardLanguage) -> TypingDecoderModel? {
         if language == .german, !(spatialAutocorrect && germanSpatialAutocorrect) { return nil }
+        // Never the larger word list without its reranker: the fixed margins would change more of
+        // the words you typed right.
+        if language == .english, let reranker = tapReranker { return reranker.model }
         return TypingDecoderModel.bundled(language.rawValue)
     }
 

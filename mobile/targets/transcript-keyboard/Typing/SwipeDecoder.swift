@@ -229,7 +229,7 @@ nonisolated struct SwipeDecoder: Sendable {
         didSet { extraIndices = Set(extraWords.modelIndex.compactMap { $0 }) }
     }
     /// The model's words that `extraWords` also has, read only as extra words.
-    private var extraIndices: Set<Int> = []
+    private(set) var extraIndices: Set<Int> = []
 
     init(model: TypingDecoderModel, parameters: Parameters = Parameters()) {
         self.model = model

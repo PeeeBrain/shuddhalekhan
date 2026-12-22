@@ -58,6 +58,9 @@ struct KeyboardSessionCheck {
     spoken.autocorrect = false
     precondition(S.decodeState(S.encode(spoken)!)?.autocorrect == false, "the keyboard learns the app's Autocorrect switch")
     precondition(spoken.with(.recording, requestId: "a", level: 0.5).autocorrect == false, "level updates keep it")
+    spoken.multilingualTyping = false
+    precondition(S.decodeState(S.encode(spoken)!)?.multilingualTyping == false, "the keyboard learns the app's Hindi and Marathi switch")
+    precondition(spoken.with(.recording, requestId: "a", level: 0.5).multilingualTyping == false, "level updates keep it")
     spoken.adaptiveTouch = true
     spoken.adaptiveTouchResetAt = 1_800_000_000.5
     let learning = S.decodeState(S.encode(spoken)!)

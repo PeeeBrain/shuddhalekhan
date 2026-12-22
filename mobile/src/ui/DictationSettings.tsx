@@ -293,8 +293,11 @@ export function KeyboardSetup({ app, dictation, onInstallModel }: { app: App; di
       </Section>
 
       {preferences?.autocorrect !== undefined ? (
-        <Section title="Typing" footer={<Text>Changes apply when you switch to Shuddhalekhan during a keyboard session with Full Access.</Text>}>
+        <Section title="Typing" footer={<Text>{`${preferences.multilingualTyping === undefined ? '' : 'Hindi and Marathi Typing reads both in English letters, by tap and swipe, along with English. Off reads English only. '}Changes apply when you switch to Shuddhalekhan during a keyboard session with Full Access.`}</Text>}>
           <Toggle label="Autocorrect" isOn={preferences.autocorrect} onIsOnChange={autocorrect => { void update({ autocorrect }); }} />
+          {preferences.multilingualTyping !== undefined ? (
+            <Toggle label="Hindi and Marathi Typing" isOn={preferences.multilingualTyping} onIsOnChange={multilingualTyping => { void update({ multilingualTyping }); }} />
+          ) : null}
           {tapLearning ? (
             <NavigationLink value="typing">
               <LabeledContent label="Typing Intelligence"><Text>{preferences.adaptiveTouch ? 'On' : 'Off'}</Text></LabeledContent>
