@@ -27,7 +27,8 @@ else {
   writeFileSync(wav, b);
 }
 const local = Bun.serve({ port: 0, fetch: r => r.method === 'POST' ? Response.json({ text: TEXT }) : new Response(null) });
-const renderer = Bun.serve({ port: 0, fetch: r => new Response(Bun.file(join(appDir, 'out', 'renderer', new URL(r.url).pathname.slice(1) || 'index.html'))) });
+let served = 0;
+const renderer = Bun.serve({ port: 0, fetch: r => (served++, new Response(Bun.file(join(appDir, 'out', 'renderer', new URL(r.url).pathname.slice(1) || 'index.html')))) });
 // Five MCP servers with twenty tools each, as in PR 348's 246 KB case. Agent Mode stays off so nothing connects.
 const doc = 'A realistic amount of documentation text for this parameter, as real servers send. ';
 const servers = Array.from({ length: 5 }, (_, s) => ({ id: `server${s}`, displayName: `Server ${s}`, enabled: true, transport: { type: 'http', url: `https://s${s}.example.com/mcp`, redirect: 'error' }, toolPolicies: {},
@@ -55,11 +56,12 @@ const typed = async () => (await tell('type 40', l => l.typed, 200_000)).typed a
 const none = mode === 'settings' ? await typed() : [];
 const app = Bun.spawn([electron, ...(mode === 'cloud' ? ['-r', join(import.meta.dir, 'pre.cjs')] : []), appDir, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`], {
   cwd: appDir, stdout: Bun.file(join(work, 'app.log')), stderr: Bun.file(join(work, 'app.err')),
-  env: { ...process.env, SHUDDHALEKHAN_PROFILE_DIR: profile, SHUDDHALEKHAN_TIMING_LOG: timing, ELECTRON_RENDERER_URL: `http://127.0.0.1:${renderer.port}/`, RIG_LOG: uploads } });
+  env: { ...process.env, SHUDDHALEKHAN_PROFILE_DIR: profile, SHUDDHALEKHAN_TIMING_LOG: timing, ELECTRON_RENDERER_URL: `http://127.0.0.1:${renderer.port}/`, RIG_LOG: uploads, ELECTRON_ENABLE_LOGGING: '1' } });
 let code = 0;
 try {
-  await until(after('shortcuts-ready', 0n), 'shortcuts', 90_000);
-  await Bun.sleep(4000);
+  // Windows has no shortcuts-ready mark: the runtime window has loaded, then give the hook time to install.
+  await until(() => served > 1, 'the app window', 90_000);
+  await Bun.sleep(8000);
   const config = join(profile, 'shuddhalekhan-config.json');
   console.log(`RESULT ${label} settings file ${Bun.file(config).size} bytes`);
   if (mode === 'settings') {
