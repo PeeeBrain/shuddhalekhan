@@ -437,7 +437,8 @@ describe('agent MCP connections', () => {
     const first = agentMCPHandler(newMCPFixtureState('first-gateway'));
     const second = agentMCPHandler(newMCPFixtureState('second-gateway'));
     const gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async request => {
-      if (inflight > 0) { refused++; return new Response(null, { status: 429 }); }
+      // Session closes go together and may be refused; only the command's own requests must get through.
+      if (inflight > 0) { if (request.method !== 'DELETE') refused++; return new Response(null, { status: 429 }); }
       inflight++;
       try {
         await new Promise(resolve => setTimeout(resolve, 20));

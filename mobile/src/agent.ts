@@ -151,13 +151,8 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
     signal.removeEventListener('abort', abortConnecting);
     connecting.abort();
     await Promise.allSettled(servers.map(({ attempt }) => attempt));
-    // Closes follow the same per-origin order as connects, so one origin never sees two requests at once.
-    const closingOnOrigin = new Map<string, Promise<void>>();
-    for (const { server, connection } of servers) {
-      const origin = originOf(server.endpoint);
-      closingOnOrigin.set(origin, (closingOnOrigin.get(origin) ?? Promise.resolve()).then(() => connection.close()));
-    }
-    await Promise.allSettled(closingOnOrigin.values());
+    // The answer waits for these, so they go together: a gateway may refuse some, and closing a session is optional.
+    await Promise.allSettled(servers.map(({ connection }) => connection.close()));
   }
 }
 
