@@ -340,7 +340,8 @@ export class RecordingSession {
     const judged = spooled.subarray(0, maxSamples ? lead + maxSamples : spooled.length);
     const pcm = judged.subarray(lead);
     // Pre-roll alone never admits a Dictation: media or room noise before the press is not speech.
-    if (run.intent === 'dictation' && (judged.length <= run.gateSkipSamples || isNearSilent(judged, run.gateSkipSamples))) {
+    const nearSilent = judged.length <= run.gateSkipSamples || isNearSilent(judged, run.gateSkipSamples);
+    if (run.intent === 'dictation' && nearSilent) {
       // Models hallucinate on silence; an empty Dictation ends quietly, like a cancel.
       // Empty means stopped before the microphone delivered audio: a dead device still delivers zeros.
       console.info('Discarded near-silent Dictation without recognizing it', { samples: pcm.length });
@@ -372,7 +373,7 @@ export class RecordingSession {
     }
     const transcriber = run.transcriber;
     try {
-      const recognized = await this.recognizeWithinDeadline(run, transcriber, wav, compressedAudio);
+      const recognized = await this.recognizeWithinDeadline(run, transcriber, wav, compressedAudio, !nearSilent);
       if (recognized === null || this.activeRun !== run) return null;
       const text = recognized;
       if (!text.trim()) {
@@ -570,6 +571,7 @@ export class RecordingSession {
     transcriber: Transcriber,
     audioData: Uint8Array<ArrayBuffer>,
     compressedAudio: Uint8Array<ArrayBuffer> | null,
+    retryEmptyAsWav: boolean,
   ): Promise<string | null> {
     const recognition = new AbortController();
     const cancelled = new Promise<null>((resolve) => {
@@ -585,7 +587,7 @@ export class RecordingSession {
         this.cancelStreaming(run);
       }, RECOGNITION_TIMEOUT_MS);
     });
-    const work = this.transcribeCompletedAudio(run, transcriber, audioData, compressedAudio, recognition.signal);
+    const work = this.transcribeCompletedAudio(run, transcriber, audioData, compressedAudio, retryEmptyAsWav, recognition.signal);
     work.catch(() => undefined);
     try {
       return await Promise.race([work, deadline, cancelled]);
@@ -599,6 +601,7 @@ export class RecordingSession {
     transcriber: Transcriber,
     audioData: Uint8Array<ArrayBuffer>,
     compressedAudio: Uint8Array<ArrayBuffer> | null,
+    retryEmptyAsWav: boolean,
     signal: AbortSignal,
   ): Promise<string | null> {
     const stale = () => signal.aborted || this.activeRun !== run;
@@ -623,6 +626,7 @@ export class RecordingSession {
     const text = await transcribeRecording(transcriber, {
       audio: audioData,
       compressedAudio: compressedAudio ?? undefined,
+      retryEmptyAsWav,
       recognition: run.recognition,
       signal,
     });

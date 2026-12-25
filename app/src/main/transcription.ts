@@ -41,6 +41,11 @@ export interface TranscriptionRequest {
   audio: Uint8Array<ArrayBuffer>;
   /** The same recording as Opus in WebM. Only providers with `acceptsCompressedAudio` read it. */
   compressedAudio?: Uint8Array<ArrayBuffer>;
+  /**
+   * Set for a clip that is not near-silent. A compressed upload answered with empty text is then
+   * retried once as WAV: a provider that cannot read the WebM may return nothing instead of an error.
+   */
+  retryEmptyAsWav?: boolean;
   recognition: RecognitionSettings;
   /** Aborts in-flight provider requests and prevents further ones (auth, retries). */
   signal?: AbortSignal;
@@ -293,20 +298,27 @@ export function acceptsCompressedUpload(transcriber: Transcriber): boolean {
 export async function transcribeRecording(transcriber: Transcriber, request: TranscriptionRequest): Promise<string> {
   const wavRequest = { ...request, compressedAudio: undefined };
   if (!request.compressedAudio || !acceptsCompressedUpload(transcriber)) return transcriber.transcribe(wavRequest);
+  const remember = (reason: Record<string, unknown>) => {
+    compressedRejectedProviders.add(transcriber.id);
+    console.info('Provider rejected a compressed upload; sending WAV for later recordings', { provider: transcriber.id, ...reason });
+  };
+  let text: string;
   try {
-    return await transcriber.transcribe(request);
+    text = await transcriber.transcribe(request);
   } catch (error) {
     if (!(error instanceof TranscriptionFailure) || !COMPRESSED_REJECTED_STATUSES.has(error.status ?? 0) || request.signal?.aborted) {
       throw error;
     }
-    const text = await transcriber.transcribe(wavRequest);
+    const wavText = await transcriber.transcribe(wavRequest);
     // Only a WAV that then succeeds shows the format was the problem, not the model or language.
-    compressedRejectedProviders.add(transcriber.id);
-    console.info('Provider rejected a compressed upload; sending WAV for later recordings', {
-      provider: transcriber.id, status: error.status,
-    });
-    return text;
+    remember({ status: error.status });
+    return wavText;
   }
+  if (text.trim() || !request.retryEmptyAsWav || request.signal?.aborted) return text;
+  const wavText = await transcriber.transcribe(wavRequest);
+  // Empty for WebM and speech in WAV: the format was the problem. Empty for both: the speech was not recognized either way.
+  if (wavText.trim()) remember({ emptyCompressed: true });
+  return wavText;
 }
 
 export class TranscriptionFailure extends Error {

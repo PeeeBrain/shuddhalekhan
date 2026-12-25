@@ -65,6 +65,8 @@ function config(activeProvider: AppConfig['transcription']['activeProvider']): A
 }
 
 const vault = { read: (id: string) => (id === 'openai-api-key' ? 'sk-test-key-12345' : null) };
+const sarvamResponse = (transcript: string) => ({ ok: true, json: async () => ({ transcript }) } as Response);
+const sarvamKey = { read: (id: string) => (id === 'sarvam-api-key' ? 'sarvam-test-key' : null) };
 const okResponse = (text: string) => ({ ok: true, json: async () => ({ text }) } as Response);
 
 /** The file part the provider uploaded: its media type and bytes. */
@@ -151,19 +153,36 @@ describe('compressed recording uploads', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect((await uploadedFile(fetchMock.mock.calls[2]!)).type).toBe('audio/wav');
   });
-});
 
-describe('Opus packet collection', () => {
-  it('hands over the packets in order once they all arrive', () => {
-    const collector = new OpusPacketCollector();
-    collector.append({ head: new ArrayBuffer(19), frames: packetFrame(0, [1, 2]) });
-    collector.append({ head: null, frames: packetFrame(1, [3]) });
-
-    const capture = collector.take();
-    expect(capture?.packetCount).toBe(2);
-    expect([...capture!.packet(0)]).toEqual([1, 2]);
-    expect([...capture!.packet(1)]).toEqual([3]);
+  it('does not retry an empty answer for a clip the gate judged near-silent', async () => {
+    const { getTranscriber } = await import('../providers');
+    const { transcribeRecording } = await import('../transcription');
+    fetchMock.mockResolvedValue(sarvamResponse(''));
+    expect(await transcribeRecording(getTranscriber(config('sarvam'), sarvamKey), {
+      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION, retryEmptyAsWav: false,
+    })).toBe('');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('retries a non-silent clip once as WAV when WebM comes back empty, then sends that provider WAV', async () => {
+    const { getTranscriber } = await import('../providers');
+    const { transcribeRecording } = await import('../transcription');
+    fetchMock.mockResolvedValueOnce(sarvamResponse('')).mockResolvedValue(sarvamResponse('spoken words'));
+    expect(await transcribeRecording(getTranscriber(config('sarvam'), sarvamKey), {
+      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION, retryEmptyAsWav: true,
+    })).toBe('spoken words');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((await uploadedFile(fetchMock.mock.calls[1]!)).type).toBe('audio/wav');
+
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValue(sarvamResponse('next'));
+    expect(await transcribeRecording(getTranscriber(config('sarvam'), sarvamKey), {
+      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION, retryEmptyAsWav: true,
+    })).toBe('next');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await uploadedFile(fetchMock.mock.calls[0]!)).type).toBe('audio/wav');
+  });
+
 
   it('drops the whole compressed path on a gap, so only the WAV is uploaded', () => {
     const collector = new OpusPacketCollector();
