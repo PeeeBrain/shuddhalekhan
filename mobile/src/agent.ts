@@ -60,36 +60,59 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
     // Routes the run's calls to one ChatGPT prompt cache; it only needs to be unique per run. Other providers get none, as before.
     ...(chatgpt ? { sessionId: `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` } : {}) });
 
-  const connections: MCPConnection[] = [];
+  const enabledServers = settings.mcpServers.filter(server => server.enabled);
+  const connections = enabledServers.map(server => new MCPConnection(server, fetch, settings.allowInsecureHTTP));
   const approvals = new Map<string, { serverName: string; toolName: string }>();
   const tools: Record<string, Tool> = {};
   try {
-    for (const server of settings.mcpServers.filter(server => server.enabled)) {
-      signal.throwIfAborted();
-      status(`Connecting to ${server.name}…`);
-      const connection = new MCPConnection(server, fetch, settings.allowInsecureHTTP);
-      connections.push(connection);
-      let discovered;
-      try { discovered = await connection.connect(signal); }
-      catch (error) {
-        if (signal.aborted || !(error instanceof Error)) throw error;
-        // The MCP client's errors are already written for display.
-        throw new AgentError(`MCP server "${server.name}": ${error.message}`);
+    // Every enabled server connects at once. The first failure aborts the others; tools are numbered afterwards, in settings order.
+    signal.throwIfAborted();
+    const connecting = new AbortController();
+    const abortConnecting = () => connecting.abort(signal.reason);
+    signal.addEventListener('abort', abortConnecting, { once: true });
+    const waiting = new Set(connections);
+    // Names the first server in settings order that is still connecting.
+    const announce = () => {
+      const next = connections.find(connection => waiting.has(connection));
+      if (next) status(`Connecting to ${next.server.name}…`);
+    };
+    // Holder, not a plain variable: TypeScript would narrow a `let` assigned only inside the callbacks to its initial value.
+    const outcome: { failure?: { error: unknown } } = {};
+    announce();
+    const discovered = await Promise.all(connections.map(async connection => {
+      try {
+        const found = await connection.connect(connecting.signal);
+        waiting.delete(connection);
+        completedSteps++;
+        announce();
+        return { connection, tools: found };
+      } catch (error) {
+        // After a failure, the other connects end with our own abort; only the first real failure is reported.
+        if (!signal.aborted && !outcome.failure) {
+          // The MCP client's errors are already written for display.
+          outcome.failure = { error: error instanceof Error ? new AgentError(`MCP server "${connection.server.name}": ${error.message}`) : error };
+          connecting.abort();
+        }
+        return { connection, tools: [] };
       }
-      completedSteps++;
-      for (const [index, tool] of discovered.entries()) {
-        const policy = toolApprovalPolicy(server, tool.name);
+    }));
+    signal.removeEventListener('abort', abortConnecting);
+    signal.throwIfAborted();
+    if (outcome.failure) throw outcome.failure.error;
+    for (const [position, { connection, tools: found }] of discovered.entries()) {
+      for (const [index, tool] of found.entries()) {
+        const policy = toolApprovalPolicy(connection.server, tool.name);
         if (policy === 'disabled') continue;
-        const name = `mcp_${connections.length}_${index}`;
-        approvals.set(name, { serverName: server.name, toolName: tool.name });
+        const name = `mcp_${position + 1}_${index}`;
+        approvals.set(name, { serverName: connection.server.name, toolName: tool.name });
         tools[name] = dynamicTool({
-          description: `${server.name}: ${tool.name}. ${tool.description ?? ''}`,
+          description: `${connection.server.name}: ${tool.name}. ${tool.description ?? ''}`,
           inputSchema: jsonSchema(tool.inputSchema),
           needsApproval: policy !== 'alwaysAllow',
           deferLoading: true,
           // A failed call is returned to the model as a tool error, so it can explain or try another way.
           execute: async input => {
-            status(`Using ${humanizeName(tool.name)} from ${server.name}…`);
+            status(`Using ${humanizeName(tool.name)} from ${connection.server.name}…`);
             return connection.call(tool.name, parseResponse(jsonObjectSchema, input), signal);
           },
         });

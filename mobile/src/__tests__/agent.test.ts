@@ -254,3 +254,125 @@ describe('agent HTTP and MCP flow', () => {
     });
   });
 });
+
+async function withServers<T>(
+  handlers: Array<(request: Request) => Response | Promise<Response>>,
+  run: (urls: string[]) => Promise<T>,
+): Promise<T> {
+  const servers = handlers.map(handler => Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: handler }));
+  try {
+    return await run(servers.map(server => `http://127.0.0.1:${server.port}`));
+  } finally {
+    await Promise.all(servers.map(server => server.stop(true)));
+  }
+}
+
+/** Holds replies to one JSON-RPC method: the reply is produced once `before` resolves, then `after` runs. */
+function holdMethod(method: string, before: Promise<void>, after: () => void, handler: (request: Request) => Response | Promise<Response>) {
+  return async (request: Request): Promise<Response> => {
+    if (request.method !== 'POST') return handler(request);
+    const body = z.object({ method: z.string().optional() }).parse(await request.clone().json());
+    if (body.method !== method) return handler(request);
+    await before;
+    const response = await handler(request);
+    after();
+    return response;
+  };
+}
+
+function gate() {
+  let open = () => {};
+  const opened = new Promise<void>(resolve => { open = resolve; });
+  return { open, opened };
+}
+
+function multiServerSettings(providerUrl: string, servers: Array<{ name: string; url: string; token?: string }>): MobileSettings {
+  return {
+    ...agentSettings(providerUrl, servers[0]?.url ?? providerUrl),
+    mcpServers: servers.map((server, index) => ({
+      id: `mcp-${index}`, name: server.name, endpoint: `${server.url}/mcp`, token: server.token ?? 'mcp-secret', enabled: true,
+    })),
+  };
+}
+
+describe('agent MCP connections', () => {
+  test('contacts every enabled server before the first one answers', async () => {
+    // The first server holds its initialize reply until the other two have asked. Connecting one server at a time never gets there.
+    const othersAsked = gate();
+    let asked = 0;
+    const countAsk = () => { if (++asked === 2) othersAsked.open(); };
+    const states = [newMCPFixtureState('first'), newMCPFixtureState('second'), newMCPFixtureState('third')];
+    await withServers([
+      async () => chatReply('Done.'),
+      holdMethod('initialize', othersAsked.opened, () => {}, agentMCPHandler(states[0]!)),
+      holdMethod('initialize', Promise.resolve(), countAsk, agentMCPHandler(states[1]!)),
+      holdMethod('initialize', Promise.resolve(), countAsk, agentMCPHandler(states[2]!)),
+    ], async ([providerUrl, ...mcpUrls]) => {
+      const { text } = await runAgent({
+        transcript: 'Find it.',
+        settings: multiServerSettings(providerUrl!, mcpUrls.map((url, index) => ({ name: `Server ${index}`, url }))),
+        signal: new AbortController().signal,
+        fetch: globalThis.fetch,
+        onStatus: () => {},
+        approve: async () => true,
+      });
+      expect(text).toBe('Done.');
+      expect(states.map(state => state.lists)).toEqual([1, 1, 1]);
+    });
+  });
+
+  test('tool names and tool order follow the settings when servers answer in reverse', async () => {
+    // Server C answers its tool list first, then B, then A: the answers arrive in reverse settings order.
+    const cAnswered = gate();
+    const bAnswered = gate();
+    const states = [newMCPFixtureState('a'), newMCPFixtureState('b'), newMCPFixtureState('c')];
+    let advertised: Array<{ name: string; description?: string }> = [];
+    await withServers([
+      async request => {
+        const body = modelRequestSchema.parse(await request.json());
+        advertised = (body.tools ?? []).map(tool => ({ name: tool.function.name, description: tool.function.description }));
+        return chatReply('Done.');
+      },
+      holdMethod('tools/list', bAnswered.opened, () => {}, agentMCPHandler(states[0]!)),
+      holdMethod('tools/list', cAnswered.opened, bAnswered.open, agentMCPHandler(states[1]!)),
+      holdMethod('tools/list', Promise.resolve(), cAnswered.open, agentMCPHandler(states[2]!)),
+    ], async ([providerUrl, ...mcpUrls]) => {
+      await runAgent({
+        transcript: 'Find it.',
+        settings: multiServerSettings(providerUrl!, mcpUrls.map((url, index) => ({ name: `Tools ${'ABC'[index]}`, url }))),
+        signal: new AbortController().signal,
+        fetch: globalThis.fetch,
+        onStatus: () => {},
+        approve: async () => true,
+      });
+      expect(advertised.map(tool => tool.name)).toEqual(['mcp_1_0', 'mcp_2_0', 'mcp_3_0']);
+      expect(advertised.map(tool => tool.description?.split('.')[0])).toEqual(['Tools A: search', 'Tools B: search', 'Tools C: search']);
+    });
+  });
+
+  test('one failing server fails the command with its own message and aborts the others', async () => {
+    // The second server rejects the token. The first never answers, so its request is only released by the abort.
+    const heldAborted = gate();
+    const held = async (request: Request): Promise<Response> => {
+      await new Promise<void>(resolve => request.signal.addEventListener('abort', () => resolve(), { once: true }));
+      heldAborted.open();
+      return new Response(null, { status: 499 });
+    };
+    await withServers([
+      async () => chatReply('Done.'),
+      held,
+      agentMCPHandler(newMCPFixtureState('rejecting')),
+    ], async ([providerUrl, heldUrl, rejectingUrl]) => {
+      const settings = multiServerSettings(providerUrl!, [
+        { name: 'Held Tools', url: heldUrl! },
+        { name: 'Rejecting Tools', url: rejectingUrl!, token: 'wrong-secret' },
+      ]);
+      const failure = await errorFrom(runAgent({
+        transcript: 'Find it.', settings, signal: new AbortController().signal, fetch: globalThis.fetch,
+        onStatus: () => {}, approve: async () => true,
+      }));
+      expect(failure.message).toBe('MCP server "Rejecting Tools": Request failed (HTTP 401). Check the saved credentials.');
+      await heldAborted.opened;
+    });
+  });
+});
