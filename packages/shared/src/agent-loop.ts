@@ -80,6 +80,7 @@ async function consumeStream(
  * results together pass the budget the oldest are replaced by a placeholder. Message structure is
  * never changed, so reasoning and tool-call pairs stay valid for every provider. Cleared ids are
  * remembered, so the prompt prefix stays stable (and cacheable) until the budget is passed again.
+ * A cleared tool_search result keeps the tool names, which tell a reply what the run already found.
  */
 function createCompactor() {
   const cleared = new Set<string>();
@@ -87,7 +88,10 @@ function createCompactor() {
     const kept: Array<{ id: string; size: number }> = [];
     const next = messages.map(message => message.role !== 'tool' ? message : { ...message, content: message.content.map(part => {
       if (part.type !== 'tool-result') return part;
-      if (cleared.has(part.toolCallId)) return { ...part, output: { type: 'text' as const, value: CLEARED_RESULT } };
+      if (cleared.has(part.toolCallId)) {
+        const found = part.toolName === TOOL_SEARCH_TOOL && part.output.type === 'json' ? toolSearchOutputSchema.safeParse(part.output.value).data : undefined;
+        return { ...part, output: found ? { type: 'json' as const, value: found } : { type: 'text' as const, value: CLEARED_RESULT } };
+      }
       const text = part.output.type === 'text' ? part.output.value : JSON.stringify(part.output);
       kept.push({ id: part.toolCallId, size: Math.min(text.length, TOOL_RESULT_CHAR_LIMIT) });
       return text.length <= TOOL_RESULT_CHAR_LIMIT ? part : { ...part, output: { type: 'text' as const,
