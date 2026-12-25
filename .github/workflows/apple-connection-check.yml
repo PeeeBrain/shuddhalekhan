@@ -1,0 +1,45 @@
+# Temporary check for the 10x Win Hunt: how long does Apple's URLSession (what expo/fetch uses) keep an idle
+# connection, and what does reusing it save? Asks GitHub's own API only. Not for merging.
+name: Apple connection check
+on:
+  push:
+    branches: [claude/hopeful-davinci-u8s7np]
+    paths: [".github/workflows/apple-connection-check.yml"]
+permissions:
+  contents: read
+jobs:
+  idle:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - run: |
+          cat > idle.swift <<'S'
+          import Foundation
+          final class D: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+            var last: URLSessionTaskMetrics?
+            func urlSession(_ s: URLSession, task: URLSessionTask, didFinishCollecting m: URLSessionTaskMetrics) { last = m }
+          }
+          func hit(_ s: URLSession, _ d: D, _ url: String) async -> String {
+            var r = URLRequest(url: URL(string: url)!); r.timeoutInterval = 20
+            let t = Date(); _ = try? await s.data(for: r)
+            let ms = Date().timeIntervalSince(t) * 1000
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            let x = d.last?.transactionMetrics.last
+            let setup = x?.domainLookupStartDate.flatMap { a in x?.connectEndDate.map { $0.timeIntervalSince(a) * 1000 } }
+            return "\(String(format: "%.0f", ms)) ms reused=\(x?.isReusedConnection ?? false) proto=\(x?.networkProtocolName ?? "?") setup=\(setup.map { String(format: "%.0f", $0) } ?? "-")"
+          }
+          await withTaskGroup(of: Void.self) { g in
+            for url in ["https://api.github.com/zen", "https://raw.githubusercontent.com/ggerganov/whisper.cpp/master/LICENSE", "https://speech.googleapis.com/"] {
+              for gap in [2, 10, 30, 60, 120] {
+                g.addTask {
+                  let d = D(), s = URLSession(configuration: .default, delegate: d, delegateQueue: nil)
+                  let first = await hit(s, d, url)
+                  try? await Task.sleep(nanoseconds: UInt64(gap) * 1_000_000_000)
+                  print("IDLE", URL(string: url)!.host!, "gap \(gap)s | first", first, "| second", await hit(s, d, url))
+                }
+              }
+            }
+          }
+          S
+          swiftc -parse-as-library -O idle.swift -o idle 2>/dev/null || { mv idle.swift main.swift; swiftc -O main.swift -o idle; }
+          ./idle
