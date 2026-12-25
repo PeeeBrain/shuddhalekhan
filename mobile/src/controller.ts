@@ -9,7 +9,7 @@ import { defaultSettings, settingsError, type MobileSettings } from './settings'
 import { inOutputScript, transcribe, validateTranscript } from './transcription';
 import { chatGptEndpoint, type ChatGptAuth } from './chatgpt';
 import type { KeyboardSessionEvent } from './keyboard-session';
-import { agentCredentialsReady, recordingLimitSeconds, transcriptionEndpoint, transcriptionReady } from './providers';
+import { recordingLimitSeconds, transcriptionEndpoint, transcriptionReady } from './providers';
 import type { DictationPreferences } from './dictation-preference-schema';
 
 export const SAVED_ANSWER_KEPT = 'Couldn’t remove the saved Agent answer.';
@@ -166,7 +166,9 @@ export class MobileController {
       if (this.operation?.captureFailure) throw this.operation.captureFailure;
       this.update({ phase: 'recording', recordingStartedAt: Date.now(), status: intent === 'dictation' ? 'Recording dictation…' : 'Recording agent command…' });
       // iOS keeps an idle connection for 10 s or more, so most recordings end with the speech service already connected.
-      if (!localOnly && this.state.settings.transcriptionSource !== 'on-device' && transcriptionReady(this.state.settings)) this.openConnection(active.signal, transcriptionEndpoint);
+      const { transcriptionSource, transcriptionProvider, transcriptionKey } = this.state.settings;
+      const signedIn = transcriptionProvider === 'google-cloud-speech-v2' ? transcriptionReady(this.state.settings) : transcriptionKey !== '';
+      if (!localOnly && transcriptionSource !== 'on-device' && signedIn) this.openConnection(active.signal, transcriptionEndpoint);
     } catch (error) { await this.finish(active, error, !(error instanceof RecordingInterruptedError)); }
   };
 
@@ -182,8 +184,8 @@ export class MobileController {
     const active = operation.controller;
     this.update({ phase: 'transcribing', status: 'Transcribing…' });
     // The Agent model is the next request after recognition, on this phone or not.
-    const { agentProvider, agentEndpoint } = this.state.settings;
-    if (this.state.intent === 'agent' && (agentProvider === 'chatgpt' || agentCredentialsReady(this.state.settings))) {
+    const { agentProvider, agentEndpoint, agentKey } = this.state.settings;
+    if (this.state.intent === 'agent' && (agentProvider === 'chatgpt' || agentKey !== '')) {
       this.openConnection(active.signal, () => agentProvider === 'chatgpt' ? chatGptEndpoint : agentEndpoint);
     }
     let stopCue: Promise<void> | undefined;

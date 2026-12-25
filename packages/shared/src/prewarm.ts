@@ -1,8 +1,9 @@
 /** A prewarm holds its socket for at most this long; the recording never waits on it. */
 const PREWARM_TIMEOUT_MS = 5_000;
 
-/** The cloud services the app has presets for. Any other name may be a home or office server, so it only ever gets real requests. */
-const CLOUD_DOMAINS = ['openai.com', 'chatgpt.com', 'openrouter.ai', 'sarvam.ai', 'googleapis.com', 'azure.com', 'microsoft.com'];
+/** API hosts of the cloud services the app has presets for. Any other name, such as an Azure VM's, may be the user's own server, so it only ever gets real requests. */
+const CLOUD_DOMAINS = ['openai.com', 'chatgpt.com', 'openrouter.ai', 'sarvam.ai', 'googleapis.com',
+  'openai.azure.com', 'services.ai.azure.com', 'cognitiveservices.azure.com', 'api.cognitive.microsoft.com'];
 
 function isCloudService(url: URL): boolean {
   return url.protocol === 'https:' && !url.username && !url.password
