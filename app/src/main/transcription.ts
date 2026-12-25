@@ -340,7 +340,7 @@ export const LIVE_ANSWER_GRACE_MS = 10_000;
 /**
  * One provider attempt. A live upload that was open during the recording is finished first. If it fails, or
  * stays unanswered for LIVE_ANSWER_GRACE_MS, the complete upload runs with the usual rules and the first text
- * wins. A provider that needed the complete upload, other than for a lost connection, is not offered live uploads again.
+ * wins; an empty complete answer gives a live upload that is still open as long again. A provider that needed the complete upload, other than for a lost connection, is not offered live uploads again.
  */
 export async function transcribeRecording(transcriber: Transcriber, request: TranscriptionRequest): Promise<string> {
   const { liveUpload: live, ...complete } = request;
@@ -354,18 +354,26 @@ export async function transcribeRecording(transcriber: Transcriber, request: Tra
     throw new TranscriptionFailure('malformed-response', 'The live upload returned no text.');
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const grace = new Promise<null>((resolve) => { timer = setTimeout(resolve, LIVE_ANSWER_GRACE_MS, null); });
+  const grace = () => new Promise<null>((resolve) => {
+    clearTimeout(timer);
+    timer = setTimeout(resolve, LIVE_ANSWER_GRACE_MS, null);
+  });
   let connectionLost = false;
   try {
-    const text = await Promise.race([liveText, grace]).catch((error: unknown) => {
+    const text = await Promise.race([liveText, grace()]).catch((error: unknown) => {
       if (request.signal?.aborted) throw error;
       connectionLost = error instanceof TranscriptionFailure && error.category === 'network' && error.status === undefined;
       return null;
     });
     if (text !== null) return text;
-    const completeText = transcribeCompleteUpload(transcriber, { ...complete, signal }).then(value => ({ value, live: false }));
+    const liveResult = liveText.then(value => ({ value, live: true }));
+    const completeResult = transcribeCompleteUpload(transcriber, { ...complete, signal }).then(async (value) => {
+      const result = { value, live: false };
+      if (value.trim()) return result;
+      return await Promise.race([liveResult, grace()]).catch(() => null) ?? result;
+    });
     // The complete upload's error is final, so an offline user hears about it now and not when the dead connection times out.
-    const first = await Promise.race([liveText.then(value => ({ value, live: true }), () => completeText), completeText]);
+    const first = await Promise.race([liveResult.catch(() => completeResult), completeResult]);
     if (!first.live && first.value.trim() && !connectionLost) {
       liveRefusedProviders.add(transcriber.id);
       console.info('Live upload did not give the text; sending complete uploads for later recordings', { provider: transcriber.id });

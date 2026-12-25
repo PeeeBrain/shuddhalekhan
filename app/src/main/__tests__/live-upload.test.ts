@@ -65,6 +65,8 @@ interface SeenRequest {
   aborted: boolean;
   /** The whole streamed body, multipart framing included, once it is finished. */
   raw: Uint8Array | null;
+  /** Resolves when the app stops the request before its body ended. */
+  stopped: Promise<void>;
 }
 
 /**
@@ -77,10 +79,14 @@ function fakeFetch(
 ): SeenRequest[] {
   const seen: SeenRequest[] = [];
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
-    const request: SeenRequest = { streamed: init.body instanceof ReadableStream, finished: false, aborted: false, raw: null };
+    const { promise: stopped, resolve: markStopped } = deferred<void>();
+    const request: SeenRequest = { streamed: init.body instanceof ReadableStream, finished: false, aborted: false, raw: null, stopped };
     seen.push(request);
     const early = answerBeforeBody?.(request);
-    if (early) return early;
+    if (early) {
+      init.signal?.addEventListener('abort', () => markStopped(), { once: true });
+      return early;
+    }
     if (init.body instanceof ReadableStream) {
       const reader = init.body.getReader();
       const chunks: Uint8Array[] = [];
@@ -92,6 +98,7 @@ function fakeFetch(
         }
       } catch {
         request.aborted = true;
+        markStopped();
         throw new TypeError('fetch failed');
       }
       request.finished = true;
@@ -105,6 +112,14 @@ function fakeFetch(
 }
 
 const textResponse = (text: string) => ({ ok: true, status: 200, json: async () => ({ text }) }) as Response;
+
+/** A promise resolved or rejected from outside. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((onResolve, onReject) => { resolve = onResolve; reject = onReject; });
+  return { promise, resolve, reject };
+}
 
 describe('live compressed uploads', () => {
   const sender = {};
@@ -219,7 +234,13 @@ describe('live compressed uploads', () => {
     startDictation(transcriber);
     collect(0, 20);
     // The refusal arrives while the user is still talking.
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await seen[0]!.stopped;
+    // A refused request must not cost work for the rest of a long recording: the packets are read once more at most.
+    const read = mock((_index: number) => new Uint8Array(40));
+    for (let count = 100; count <= 400; count += 100) {
+      handlers.onOpusAppended?.(1, presentation.recordingSessionId, presentation.sequence, { head: OPUS_HEAD, packetCount: count, packet: read });
+    }
+    expect(read.mock.calls.length).toBeLessThanOrEqual(100);
     const ending = session.end(null);
     collect(20, PACKET_COUNT);
     await stop(speechWav());
@@ -241,7 +262,7 @@ describe('live compressed uploads', () => {
     collect(0, 20);
     expect(seen).toHaveLength(1);
     await session.cancel();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await seen[0]!.stopped;
     expect(seen[0]!.finished).toBe(false);
     expect(seen[0]!.aborted).toBe(true);
   });
@@ -261,6 +282,26 @@ describe('live compressed uploads', () => {
       vi.advanceTimersByTime(1);
       expect(await result).toBe('complete text');
       expect(abort).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an empty complete answer does not throw away the live text that arrives after it', async () => {
+    const { transcribeRecording, LIVE_ANSWER_GRACE_MS } = await import('../transcription');
+    const live = deferred<string>();
+    const asked = deferred<void>();
+    vi.useFakeTimers();
+    try {
+      const result = transcribeRecording({
+        id: 'azure-speech', capabilities: { maxDurationSeconds: null },
+        transcribe: async () => { asked.resolve(); return ''; },
+      }, { audio: speechWav(), recognition: RECOGNITION, liveUpload: { write: () => true, finish: () => live.promise, abort: () => live.reject(new Error('aborted')) } });
+      vi.advanceTimersByTime(LIVE_ANSWER_GRACE_MS);
+      await asked.promise;
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+      live.resolve('live text');
+      expect(await result).toBe('live text');
     } finally {
       vi.useRealTimers();
     }

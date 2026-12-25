@@ -133,11 +133,13 @@ interface RecordingRunContext {
   } | null;
 }
 
-/** A live upload's state: its WebM writer, the open request, and how many packets it has written. */
+/** A live upload's state: its WebM writer, the open request, how many packets it has written, and whether it still takes them. */
 interface LiveRun {
   writer: LiveOpusWebm | null;
   upload: LiveAudioUpload | null;
   sent: number;
+  /** Set by the first refused write: later packets are not muxed, but finish() still says why it stopped. */
+  stopped: boolean;
 }
 
 export class RecordingSession {
@@ -221,7 +223,7 @@ export class RecordingSession {
     this.activeRun = run;
     const streaming = this.startStreamingIfEligible(run);
     // Live streaming and live preview are alternatives: a streaming provider keeps its own path.
-    if (run.compressed && !streaming && acceptsLiveUpload(transcriber)) run.live = { writer: null, upload: null, sent: 0 };
+    if (run.compressed && !streaming && acceptsLiveUpload(transcriber)) run.live = { writer: null, upload: null, sent: 0, stopped: false };
 
     this.onBeginCallback?.(intent);
 
@@ -506,8 +508,7 @@ export class RecordingSession {
       return null;
     }
     try {
-      // A refused write leaves the upload stopped: finish() then reports why, which a provider refusal needs.
-      upload.write(live.writer.tail(opus, totalSamples, live.sent));
+      if (!live.stopped) upload.write(live.writer.tail(opus, totalSamples, live.sent));
       return upload;
     } catch (error) {
       console.info('Live upload not used; sending the complete recording', { reason: error instanceof Error ? error.message : 'unknown' });
@@ -871,7 +872,7 @@ export class RecordingSession {
   ): void => {
     const run = this.activeRun;
     const live = run?.live;
-    if (!run || !live || run.id !== recordingSessionId || run.sequence !== sequence) return;
+    if (!run || !live || live.stopped || run.id !== recordingSessionId || run.sequence !== sequence) return;
     if (!this.runtimeShell.acceptsAudioEvent(generation, recordingSessionId, sequence)) return;
     if (run.state !== 'starting' && run.state !== 'recording') return;
     if (!packets) {
@@ -897,9 +898,9 @@ export class RecordingSession {
       live.upload.write(live.writer.header);
     }
     const end = packets.packetCount - LIVE_HOLD_PACKETS;
-    // A refused write queues nothing, so `sent` only moves past packets the request actually took.
     if (end - live.sent < LIVE_FLUSH_PACKETS) return;
     if (live.upload.write(live.writer.blocks(packets, live.sent, end))) live.sent = end;
+    else live.stopped = true;
   };
 
   private handleRuntimeAudioDataReady = async (
