@@ -1,12 +1,56 @@
 import { z } from 'zod';
 import type { TranscriptionConfig } from '../types/ipc';
 import { getSarvamSettingsErrors, sarvamLanguageCode, sarvamRequestMode } from '@shuddhalekhan/shared/sarvam';
-import { cleanFillerWords, failureForHttpStatus, recordingUpload, TranscriptionFailure, type Transcriber } from './transcription';
+import {
+  cleanFillerWords,
+  failureForHttpStatus,
+  openLiveUpload,
+  postMultipart,
+  recordingUpload,
+  TranscriptionFailure,
+  type LiveAudioUpload,
+  type MultipartField,
+  type RecognitionSettings,
+  type Transcriber,
+} from './transcription';
 
 const responseSchema = z.object({ transcript: z.string() });
+const SARVAM_URL = 'https://api.sarvam.ai/speech-to-text';
+
+type SarvamConfig = TranscriptionConfig['providers']['sarvam'];
+
+/** The text parts of a Sarvam request; the file part is added by the caller. */
+function sarvamFields(config: SarvamConfig, recognition: RecognitionSettings, mode: string): MultipartField[] {
+  const fields: MultipartField[] = [
+    ['model', config.model],
+    ['mode', mode],
+  ];
+  const language = sarvamLanguageCode(recognition.language);
+  if (language && language !== 'auto') fields.push(['language_code', language]);
+  if (config.model === 'saaras:v4' && recognition.dictionary.length) {
+    fields.push(['keyterms', JSON.stringify([...new Set(recognition.dictionary)])]);
+  }
+  return fields;
+}
+
+/** The transcript of a Sarvam answer, filler words removed for a non-verbatim mode. */
+async function readSarvamText(response: Response, recognition: RecognitionSettings, mode: string): Promise<string> {
+  if (!response.ok) throw failureForHttpStatus(response.status, 'Sarvam');
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new TranscriptionFailure('malformed-response', 'Sarvam returned an invalid response.');
+  }
+  const parsed = responseSchema.safeParse(data);
+  if (!parsed.success) throw new TranscriptionFailure('malformed-response', 'Sarvam returned an invalid response.');
+  const text = parsed.data.transcript.trim();
+  return recognition.removeFillerWords && mode !== 'verbatim' ? cleanFillerWords(text) : text;
+}
 
 export function createSarvamTranscriber(
-  config: TranscriptionConfig['providers']['sarvam'],
+  config: SarvamConfig,
   apiKey: string | null,
 ): Transcriber {
   return {
@@ -21,40 +65,34 @@ export function createSarvamTranscriber(
       if (errors.length) throw new TranscriptionFailure('model', errors.join(' '));
 
       const mode = sarvamRequestMode({ mode: config.mode, task: recognition.task, script: recognition.script });
-      const form = new FormData();
-      const upload = recordingUpload({ audio, compressedAudio });
-      form.append('file', new Blob([upload.bytes], { type: upload.mediaType }), upload.fileName);
-      form.append('model', config.model);
-      form.append('mode', mode);
-      const language = sarvamLanguageCode(recognition.language);
-      if (language && language !== 'auto') form.append('language_code', language);
-      if (config.model === 'saaras:v4' && recognition.dictionary.length) {
-        form.append('keyterms', JSON.stringify([...new Set(recognition.dictionary)]));
-      }
-
       let response: Response;
       try {
-        response = await fetch('https://api.sarvam.ai/speech-to-text', {
-          method: 'POST',
-          headers: { 'api-subscription-key': apiKey },
-          body: form,
+        response = await postMultipart(
+          SARVAM_URL,
+          { 'api-subscription-key': apiKey },
+          sarvamFields(config, recognition, mode),
+          recordingUpload({ audio, compressedAudio }),
           signal,
-        });
+        );
       } catch {
         throw new TranscriptionFailure('network', 'Could not reach Sarvam. Check your network connection.');
       }
-      if (!response.ok) throw failureForHttpStatus(response.status, 'Sarvam');
-
-      let data: unknown;
-      try {
-        data = await response.json();
-      } catch {
-        throw new TranscriptionFailure('malformed-response', 'Sarvam returned an invalid response.');
-      }
-      const parsed = responseSchema.safeParse(data);
-      if (!parsed.success) throw new TranscriptionFailure('malformed-response', 'Sarvam returned an invalid response.');
-      const text = parsed.data.transcript.trim();
-      return recognition.removeFillerWords && mode !== 'verbatim' ? cleanFillerWords(text) : text;
+      return readSarvamText(response, recognition, mode);
+    },
+    // The same request as transcribe(), opened while recording. Settings errors or a missing key mean no live request.
+    startLiveUpload({ recognition, signal }): LiveAudioUpload | null {
+      if (!apiKey || getSarvamSettingsErrors(config, recognition.language, recognition.dictionary).length) return null;
+      const mode = sarvamRequestMode({ mode: config.mode, task: recognition.task, script: recognition.script });
+      return openLiveUpload({
+        url: SARVAM_URL,
+        headers: { 'api-subscription-key': apiKey },
+        fields: sarvamFields(config, recognition, mode),
+        fileName: 'audio.webm',
+        mediaType: 'audio/webm',
+        unreachable: 'Could not reach Sarvam. Check your network connection.',
+        read: (response) => readSarvamText(response, recognition, mode),
+        signal,
+      });
     },
   };
 }
