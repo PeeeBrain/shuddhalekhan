@@ -42,6 +42,57 @@ describe('clipboard preservation', () => {
     expect(electronMock.clipboard.writeRTF).not.toHaveBeenCalled();
   });
 
+  it('keeps the clipboard image as read, so an image paste never encodes or decodes it on the main thread', () => {
+    const image = {
+      isEmpty: () => false,
+      getSize: () => ({ width: 1920, height: 1080 }),
+      toPNG: () => { throw new Error('encoded on the main thread'); },
+    };
+    electronMock.clipboard.availableFormats.mockReturnValue(['image/png']);
+    electronMock.clipboard.readImage.mockReturnValue(image);
+    const adapter = new ElectronClipboardAdapter();
+    const snapshot = adapter.captureSnapshot();
+
+    adapter.restoreSnapshot(snapshot);
+    adapter.restoreSnapshot(snapshot);
+
+    expect(electronMock.nativeImage.createFromBuffer).not.toHaveBeenCalled();
+    expect(electronMock.clipboard.write).toHaveBeenCalledTimes(2);
+    for (const [data] of electronMock.clipboard.write.mock.calls) {
+      expect((data as { image?: unknown }).image).toBe(image);
+    }
+  });
+
+  it('restores text and an image together in one clipboard replacement', () => {
+    const image = {
+      isEmpty: () => false,
+      getSize: () => ({ width: 64, height: 64 }),
+      toPNG: () => Buffer.alloc(100),
+    };
+    electronMock.clipboard.availableFormats.mockReturnValue(['text/plain', 'image/png']);
+    electronMock.clipboard.readText.mockReturnValue('caption');
+    electronMock.clipboard.readImage.mockReturnValue(image);
+    const adapter = new ElectronClipboardAdapter();
+
+    adapter.restoreSnapshot(adapter.captureSnapshot());
+
+    expect(electronMock.clipboard.write).toHaveBeenCalledTimes(1);
+    expect(electronMock.clipboard.write).toHaveBeenCalledWith({
+      text: 'caption', html: undefined, rtf: undefined, image, bookmark: undefined,
+    });
+  });
+
+  it('never blocks a paste over the size of a clipboard image', () => {
+    const image = { isEmpty: () => false, getSize: () => ({ width: 7680, height: 2160 }), toPNG: () => Buffer.alloc(2000) };
+    electronMock.clipboard.availableFormats.mockReturnValue(['image/png']);
+    electronMock.clipboard.readImage.mockReturnValue(image);
+
+    const snapshot = new ElectronClipboardAdapter(1000).captureSnapshot();
+
+    expect(snapshot.image).toBe(image as never);
+    expect(snapshot.skippedFormats).toEqual([]);
+  });
+
   it.if(process.platform === 'win32')('reports a restore that another app\'s clipboard lock silently dropped', () => {
     electronMock.clipboard.write.mockImplementation(() => {});
     expect(() => new ElectronClipboardAdapter().restoreSnapshot({ wasEmpty: false, text: 'hello' }))
