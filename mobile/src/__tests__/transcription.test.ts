@@ -221,4 +221,66 @@ describe('provider request contracts', () => {
       expect(signatures).toBe(1);
     });
   });
+
+  describe('Google token reuse', () => {
+    const googleCredential = (clientEmail: string) => JSON.stringify({ type: 'service_account', client_email: clientEmail,
+      private_key: '-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n' });
+    const googleSettings = (serviceAccount: string) => settings('', { transcriptionProvider: 'google-cloud-speech-v2',
+      googleProject: 'my-project', googleLocation: 'us', googleServiceAccount: serviceAccount, language: 'en' });
+
+    test('a later dictation with the same service account signs and exchanges nothing new', async () => {
+      let tokenRequests = 0;
+      let signatures = 0;
+      await withServer(request => {
+        if (new URL(request.url).pathname === '/token') { tokenRequests++; return Response.json({ access_token: 'reused', expires_in: 3600 }); }
+        return Response.json({ results: [{ alternatives: [{ transcript: 'again' }] }] });
+      }, async url => {
+        const config = googleSettings(googleCredential('reuse@project.iam.gserviceaccount.com'));
+        const dictate = () => transcribe({ audio: audio(), settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
+          signGoogleJwt: async () => { signatures++; return 'signature'; } });
+        await expect(dictate()).resolves.toBe('again');
+        await expect(dictate()).resolves.toBe('again');
+        expect(tokenRequests).toBe(1);
+        expect(signatures).toBe(1);
+      });
+    });
+
+    test('a cached token that Google rejects is replaced once, and the dictation still arrives', async () => {
+      let revoked = false;
+      let tokenRequests = 0;
+      const authorizations: (string | null)[] = [];
+      await withServer(request => {
+        if (new URL(request.url).pathname === '/token') {
+          tokenRequests++;
+          return Response.json({ access_token: tokenRequests === 1 ? 'revoked' : 'replacement', expires_in: 3600 });
+        }
+        authorizations.push(request.headers.get('authorization'));
+        if (revoked && request.headers.get('authorization') === 'Bearer revoked') return new Response('', { status: 401 });
+        return Response.json({ results: [{ alternatives: [{ transcript: 'after rotation' }] }] });
+      }, async url => {
+        const config = googleSettings(googleCredential('revoked@project.iam.gserviceaccount.com'));
+        const dictate = () => transcribe({ audio: audio(), settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
+          signGoogleJwt: async () => 'signature' });
+        await dictate();
+        revoked = true;
+        await expect(dictate()).resolves.toBe('after rotation');
+        expect(tokenRequests).toBe(2);
+        expect(authorizations.at(-1)).toBe('Bearer replacement');
+      });
+    });
+
+    test('a different service account never reuses the earlier token', async () => {
+      let tokenRequests = 0;
+      await withServer(request => {
+        if (new URL(request.url).pathname === '/token') { tokenRequests++; return Response.json({ access_token: `token-${tokenRequests}`, expires_in: 3600 }); }
+        return Response.json({ results: [{ alternatives: [{ transcript: 'ok' }] }] });
+      }, async url => {
+        const dictate = (clientEmail: string) => transcribe({ audio: audio(), settings: googleSettings(googleCredential(clientEmail)),
+          signal: new AbortController().signal, fetch: viaLocal(url), signGoogleJwt: async () => 'signature' });
+        await dictate('first@project.iam.gserviceaccount.com');
+        await dictate('second@project.iam.gserviceaccount.com');
+        expect(tokenRequests).toBe(2);
+      });
+    });
+  });
 });

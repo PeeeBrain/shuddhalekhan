@@ -1,6 +1,6 @@
 import { nimLocale as sharedNimLocale } from '@shuddhalekhan/shared/languages';
 import { z } from 'zod';
-import { bearerHeaders, parseResponse, readJSON, request, type Fetch } from './network';
+import { bearerHeaders, parseResponse, readJSON, request, requestFailed, type Fetch } from './network';
 import { validSecretHeader, type MobileSettings } from './settings';
 import { dictionaryTerms, googleServiceAccountSchema } from './validation';
 import { languageBase, languageLocale, normalizeLanguage } from './languages';
@@ -33,13 +33,21 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
     if (!language) throw new Error('Google Cloud Speech needs an explicit spoken language.');
     // Allow recorder latency after the 55-second stop point, staying below Google's one-minute limit.
     if (audio.size > recordingLimits[provider].maxBytes) throw new Error('Keep Google Cloud Speech recordings under 55 seconds.');
-    const token = await googleAccessToken({ settings, signal, fetch, signGoogleJwt });
+    const cachedToken = reusableGoogleToken(settings);
+    const token = cachedToken ?? await googleAccessToken({ settings, signal, fetch, signGoogleJwt });
     const content = base64(new Uint8Array(await audio.arrayBuffer()));
-    const data = await send(JSON.stringify({ config: {
+    const body = JSON.stringify({ config: {
       // A 16 kHz mono PCM16 WAV; Google reads the decoding values from its header.
       autoDecodingConfig: {}, languageCodes: [languageLocale(language)], model: settings.transcriptionModel,
       ...(terms.length ? { adaptation: { phraseSets: [{ inlinePhraseSet: { phrases: terms.map(value => ({ value })) } }] } } : {}),
-    }, content }), { 'Content-Type': 'application/json', ...bearerHeaders(token) });
+    }, content });
+    const headers = (key: string) => ({ 'Content-Type': 'application/json', ...bearerHeaders(key) });
+    const data = await send(body, headers(token)).catch(async (error: unknown) => {
+      // Google can revoke a token before its expiry: replace a rejected cached token once. A rejected new token fails as before.
+      if (cachedToken === null || !(error instanceof Error) || error.message !== requestFailed(401)) throw error;
+      dropGoogleToken(cachedToken);
+      return send(body, headers(await googleAccessToken({ settings, signal, fetch, signGoogleJwt })));
+    });
     const result = parseResponse(z.object({ results: z.array(z.object({ alternatives: z.array(z.object({ transcript: z.string() })).default([]) })).default([]) }), data);
     text = result.results.map(result => result.alternatives[0]?.transcript ?? '').join(' ');
   } else if (provider === 'azure-speech') {
@@ -116,7 +124,8 @@ async function googleAccessToken({ settings, signal, fetch, signGoogleJwt }: {
   if (!parsed.success) throw new Error('Paste valid Google service-account JSON in Settings.');
   // Always Google's token endpoint: a pasted document's token_uri must not receive a signed assertion.
   const tokenEndpoint = 'https://oauth2.googleapis.com/token';
-  const now = Math.floor(Date.now() / 1000);
+  const requestedAt = Date.now();
+  const now = Math.floor(requestedAt / 1000);
   const encode = (value: unknown) => base64(new TextEncoder().encode(JSON.stringify(value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const input = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iss: parsed.data.client_email,
     scope: 'https://www.googleapis.com/auth/cloud-platform', aud: tokenEndpoint, iat: now, exp: now + 3600 })}`;
@@ -129,7 +138,34 @@ async function googleAccessToken({ settings, signal, fetch, signGoogleJwt }: {
     if (signal.aborted || !(error instanceof Error)) throw error;
     throw new Error(`Google authentication: ${error.message}`);
   });
-  return parseResponse(z.object({ access_token: z.string().min(1).max(4096) }), data).access_token;
+  const token = parseResponse(z.object({ access_token: z.string().min(1).max(4096), expires_in: z.unknown().optional() }), data);
+  rememberGoogleToken(settings.googleServiceAccount, token.access_token, token.expires_in, requestedAt);
+  return token.access_token;
+}
+
+/**
+ * Google's token for the pasted service account, memory only. The pasted text is compared as it is because the app has
+ * no hash primitive; the cache keeps that text only until the next Google token replaces it, and never logs it.
+ */
+let googleTokenCache: { credential: string; token: string; issuedAt: number; expiresAt: number } | null = null;
+const GOOGLE_TOKEN_MARGIN_MS = 60_000;
+
+/** Null unless the cached token was minted for this credential and is inside its lifetime; a clock set back counts as expired. */
+function reusableGoogleToken(settings: MobileSettings): string | null {
+  const cached = googleTokenCache;
+  const now = Date.now();
+  if (!cached || cached.credential !== settings.googleServiceAccount || now < cached.issuedAt || now >= cached.expiresAt) return null;
+  return cached.token;
+}
+
+function dropGoogleToken(token: string): void {
+  if (googleTokenCache?.token === token) googleTokenCache = null;
+}
+
+/** A missing, non-numeric or too-short lifetime is not cached, so the next dictation signs a new assertion as before. */
+function rememberGoogleToken(credential: string, token: string, expiresIn: unknown, issuedAt: number): void {
+  if (typeof expiresIn !== 'number' || !Number.isFinite(expiresIn) || expiresIn * 1000 <= GOOGLE_TOKEN_MARGIN_MS) return;
+  googleTokenCache = { credential, token, issuedAt, expiresAt: issuedAt + expiresIn * 1000 - GOOGLE_TOKEN_MARGIN_MS };
 }
 
 function base64(bytes: Uint8Array): string {

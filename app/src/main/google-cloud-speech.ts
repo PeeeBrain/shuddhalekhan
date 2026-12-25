@@ -1,7 +1,7 @@
 import { parseGoogleServiceAccount, type GoogleServiceAccount } from '../shared/google-service-account';
 export { parseGoogleServiceAccount } from '../shared/google-service-account';
 import { DESKTOP_LANGUAGE_LOCALES } from '@shuddhalekhan/shared/languages';
-import { createSign } from 'crypto';
+import { createHash, createSign } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import type { GoogleCloudSpeechProviderConfig } from '../types/ipc';
 import {
@@ -50,8 +50,16 @@ export function createGoogleCloudSpeechTranscriber(
           ? 'Google service-account credentials are not configured. Import them in Settings.'
           : 'Application Default Credentials could not be found. Configure ADC before recording.');
       }
-      const accessToken = await obtainAccessToken(credential, signal);
-      return recognize(audio, recognition, config, accessToken, signal);
+      const cachedToken = cachedAccessToken(credential);
+      const accessToken = cachedToken ?? await obtainAccessToken(credential, signal);
+      try {
+        return await recognize(audio, recognition, config, accessToken, signal);
+      } catch (error) {
+        // Google can revoke a token before its stated expiry. Replace a rejected cached token once; a rejected new token fails as before.
+        if (cachedToken === null || !(error instanceof TranscriptionFailure) || error.status !== 401) throw error;
+        dropAccessToken(cachedToken);
+        return recognize(audio, recognition, config, await obtainAccessToken(credential, signal), signal);
+      }
     },
   };
 }
@@ -69,10 +77,40 @@ function loadApplicationDefaultCredential(): GoogleServiceAccount | AuthorizedUs
   return null;
 }
 
+/**
+ * The most recent Google access token, memory only. Keyed by a hash of the credential that minted it, so a changed
+ * file or account never reuses it. Reused until ACCESS_TOKEN_MARGIN_MS before Google's stated expiry.
+ */
+let accessTokenCache: { key: string; token: string; issuedAt: number; expiresAt: number } | null = null;
+const ACCESS_TOKEN_MARGIN_MS = 60_000;
+
+function credentialCacheKey(credential: GoogleServiceAccount | AuthorizedUser): string {
+  return createHash('sha256').update(JSON.stringify(credential)).digest('hex');
+}
+
+/** Null unless the cached token belongs to this credential and is inside its lifetime; a clock set back counts as expired. */
+function cachedAccessToken(credential: GoogleServiceAccount | AuthorizedUser): string | null {
+  const cached = accessTokenCache;
+  const now = Date.now();
+  if (!cached || now < cached.issuedAt || now >= cached.expiresAt || cached.key !== credentialCacheKey(credential)) return null;
+  return cached.token;
+}
+
+function dropAccessToken(token: string): void {
+  if (accessTokenCache?.token === token) accessTokenCache = null;
+}
+
+/** A missing, non-numeric or too-short lifetime is not cached, so the next dictation fetches a token as before. */
+function rememberAccessToken(credential: GoogleServiceAccount | AuthorizedUser, token: string, expiresIn: unknown, issuedAt: number): void {
+  if (typeof expiresIn !== 'number' || !Number.isFinite(expiresIn) || expiresIn * 1000 <= ACCESS_TOKEN_MARGIN_MS) return;
+  accessTokenCache = { key: credentialCacheKey(credential), token, issuedAt, expiresAt: issuedAt + expiresIn * 1000 - ACCESS_TOKEN_MARGIN_MS };
+}
+
 async function obtainAccessToken(
   credential: GoogleServiceAccount | AuthorizedUser,
   signal?: AbortSignal,
 ): Promise<string> {
+  const requestedAt = Date.now();
   const form = new URLSearchParams();
   let tokenUri: string;
   if (credential.type === 'service_account') {
@@ -112,6 +150,7 @@ async function obtainAccessToken(
   if (typeof token !== 'string' || !token) {
     throw new TranscriptionFailure('authentication', 'Google Cloud authentication returned an invalid response.');
   }
+  rememberAccessToken(credential, token, data && typeof data === 'object' ? (data as { expires_in?: unknown }).expires_in : undefined, requestedAt);
   return token;
 }
 
