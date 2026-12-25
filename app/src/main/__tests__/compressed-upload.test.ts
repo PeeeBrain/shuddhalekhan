@@ -182,7 +182,19 @@ describe('compressed recording uploads', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((await uploadedFile(fetchMock.mock.calls[0]!)).type).toBe('audio/wav');
   });
+});
 
+describe('Opus packet collection', () => {
+  it('hands over the packets in order once they all arrive', () => {
+    const collector = new OpusPacketCollector();
+    collector.append({ head: new ArrayBuffer(19), frames: packetFrame(0, [1, 2]) });
+    collector.append({ head: null, frames: packetFrame(1, [3]) });
+
+    const capture = collector.take();
+    expect(capture?.packetCount).toBe(2);
+    expect([...capture!.packet(0)]).toEqual([1, 2]);
+    expect([...capture!.packet(1)]).toEqual([3]);
+  });
 
   it('drops the whole compressed path on a gap, so only the WAV is uploaded', () => {
     const collector = new OpusPacketCollector();
