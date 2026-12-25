@@ -26,6 +26,7 @@ public static class Target {
           else if (c == "clear") form.Invoke(new Action(delegate { box.Text = "x"; box.Text = ""; }));
           else if (c.StartsWith("copy ")) form.Invoke(new Action(delegate { Clipboard.SetText(c.Substring(5)); Emit("{\"copied\":" + Q(c.Substring(5)) + "}"); }));
           else if (c == "clipboard") form.Invoke(new Action(delegate { Emit("{\"clipboard\":" + Q(Clipboard.GetText()) + "}"); }));
+          else if (c == "f3") { long t = Stopwatch.GetTimestamp(); Press(0x72); Emit("{\"f3\":\"" + Ns(t) + "\"}"); }
           else if (c == "f2") { long t = Stopwatch.GetTimestamp(); Press(0x71); Emit("{\"f2\":\"" + Ns(t) + "\"}"); }
           else if (c.StartsWith("type ")) {
             int n = int.Parse(c.Substring(5)); var ms = new System.Text.StringBuilder();

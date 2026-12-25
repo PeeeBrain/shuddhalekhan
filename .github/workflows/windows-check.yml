@@ -3,7 +3,7 @@ name: Windows app check
 on:
   push:
     branches: [claude/hopeful-davinci-u8s7np]
-    paths: [".github/workflows/windows-check.yml", ".github/win-check/**"]
+    paths: [".github/workflows/windows-check.yml"]
 permissions:
   contents: read
 jobs:
