@@ -15,10 +15,10 @@ function recorder(reject = false) {
 }
 
 describe('connection prewarm', () => {
-  it('never contacts a plain-HTTP, loopback, LAN or credentialed endpoint', async () => {
+  it('never contacts an endpoint that may be the user's own server, plain HTTP, or an address with credentials', async () => {
     for (const endpoint of [
-      'http://api.example.com/v1', 'https://localhost:8080/inference', 'https://192.168.1.20/v1',
-      'https://[::1]:11434/v1', 'https://nas.local/v1', 'https://user:secret@api.example.com/v1',
+      'http://api.openai.com/v1', 'https://localhost:8080/inference', 'https://192.168.1.20/v1',
+      'https://[::1]:11434/v1', 'https://nas.local/v1', 'https://user:secret@api.openai.com/v1', 'https://ai.my-home.net/v1', 'https://notopenai.com/v1',
     ]) {
       const { send, sent } = recorder();
       await prewarmConnection(endpoint, send);
@@ -28,9 +28,9 @@ describe('connection prewarm', () => {
 
   it('sends one credential-free, body-less GET to the endpoint and swallows a transport failure', async () => {
     const { send, sent } = recorder(true);
-    await expect(prewarmConnection('https://api.example.com/v1/chat/completions?key=none', send)).resolves.toBeUndefined();
+    await expect(prewarmConnection('https://api.openai.com/v1/chat/completions?key=none', send)).resolves.toBeUndefined();
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.url).toBe('https://api.example.com/v1/chat/completions');
+    expect(sent[0]?.url).toBe('https://api.openai.com/v1/chat/completions');
     expect(sent[0]?.init).toMatchObject({ method: 'GET', redirect: 'error', credentials: 'omit' });
     expect(sent[0]?.init.body).toBeUndefined();
     expect(new Headers(sent[0]?.init.headers).has('authorization')).toBe(false);
@@ -41,7 +41,7 @@ describe('connection prewarm', () => {
     const stalled = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
     })) as typeof globalThis.fetch;
-    const prewarm = prewarmConnection('https://api.example.com/v1', stalled, cancel.signal);
+    const prewarm = prewarmConnection('https://api.openai.com/v1', stalled, cancel.signal);
     cancel.abort();
     await expect(prewarm).resolves.toBeUndefined();
   });
