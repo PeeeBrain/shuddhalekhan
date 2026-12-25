@@ -37,7 +37,15 @@ export interface RecognitionSettings {
 }
 
 export interface TranscriptionRequest {
+  /** The recording as 16 kHz mono PCM16 WAV: what every provider accepts, and the fallback. */
   audio: Uint8Array<ArrayBuffer>;
+  /** The same recording as Opus in WebM. Only providers with `acceptsCompressedAudio` read it. */
+  compressedAudio?: Uint8Array<ArrayBuffer>;
+  /**
+   * Set for a clip that is not near-silent. A compressed upload answered with empty text is then
+   * retried once as WAV: a provider that cannot read the WebM may return nothing instead of an error.
+   */
+  retryEmptyAsWav?: boolean;
   recognition: RecognitionSettings;
   /** Aborts in-flight provider requests and prevents further ones (auth, retries). */
   signal?: AbortSignal;
@@ -63,6 +71,8 @@ export interface StreamingTranscriptionRequest {
 export interface Transcriber {
   readonly id: TranscriptionProviderId;
   readonly capabilities: TranscriptionCapabilities;
+  /** The provider documents WebM/Opus uploads and reads `compressedAudio` when it is present. */
+  readonly acceptsCompressedAudio?: boolean;
   readonly transportCapabilities?: import('../types/ipc').TranscriptionTransportCapabilities;
   transcribe(request: TranscriptionRequest): Promise<string>;
   startStreaming?(request: StreamingTranscriptionRequest): StreamingTranscriptionSession;
@@ -251,6 +261,66 @@ export async function checkServerReachability(
   }
 }
 
+/** The bytes one provider request uploads, with the media type and file name its API expects. */
+export interface AudioUpload {
+  bytes: Uint8Array<ArrayBuffer>;
+  mediaType: 'audio/wav' | 'audio/webm';
+  fileName: 'audio.wav' | 'audio.webm';
+}
+
+export function wavUpload(audio: Uint8Array<ArrayBuffer>): AudioUpload {
+  return { bytes: audio, mediaType: 'audio/wav', fileName: 'audio.wav' };
+}
+
+/** The recording's compressed form when the request carries one, otherwise its WAV. */
+export function recordingUpload(request: Pick<TranscriptionRequest, 'audio' | 'compressedAudio'>): AudioUpload {
+  if (request.compressedAudio) {
+    return { bytes: request.compressedAudio, mediaType: 'audio/webm', fileName: 'audio.webm' };
+  }
+  return wavUpload(request.audio);
+}
+
+/** Providers that rejected a compressed upload in this process; their recordings send WAV until restart. */
+const compressedRejectedProviders = new Set<TranscriptionProviderId>();
+/** Statuses that mean the provider did not accept the file's format (not its credentials, quota or availability). */
+const COMPRESSED_REJECTED_STATUSES = new Set([400, 415, 422]);
+
+/** True when this recording may go up compressed: the provider takes it and has not rejected it before. */
+export function acceptsCompressedUpload(transcriber: Transcriber): boolean {
+  return transcriber.acceptsCompressedAudio === true && !compressedRejectedProviders.has(transcriber.id);
+}
+
+/**
+ * One provider attempt. A compressed upload the provider refuses is retried once
+ * as WAV; if that works, the provider gets WAV for the rest of the process. Other failures,
+ * aborts and providers that do not take compressed audio pass through as WAV.
+ */
+export async function transcribeRecording(transcriber: Transcriber, request: TranscriptionRequest): Promise<string> {
+  const wavRequest = { ...request, compressedAudio: undefined };
+  if (!request.compressedAudio || !acceptsCompressedUpload(transcriber)) return transcriber.transcribe(wavRequest);
+  const remember = (reason: Record<string, unknown>) => {
+    compressedRejectedProviders.add(transcriber.id);
+    console.info('Provider rejected a compressed upload; sending WAV for later recordings', { provider: transcriber.id, ...reason });
+  };
+  let text: string;
+  try {
+    text = await transcriber.transcribe(request);
+  } catch (error) {
+    if (!(error instanceof TranscriptionFailure) || !COMPRESSED_REJECTED_STATUSES.has(error.status ?? 0) || request.signal?.aborted) {
+      throw error;
+    }
+    const wavText = await transcriber.transcribe(wavRequest);
+    // Only a WAV that then succeeds shows the format was the problem, not the model or language.
+    remember({ status: error.status });
+    return wavText;
+  }
+  if (text.trim() || !request.retryEmptyAsWav || request.signal?.aborted) return text;
+  const wavText = await transcriber.transcribe(wavRequest);
+  // Empty for WebM and speech in WAV: the format was the problem. Empty for both: the speech was not recognized either way.
+  if (wavText.trim()) remember({ emptyCompressed: true });
+  return wavText;
+}
+
 export class TranscriptionFailure extends Error {
   constructor(
     public readonly category: TranscriptionFailureCategory,
@@ -263,7 +333,7 @@ export class TranscriptionFailure extends Error {
 }
 
 export async function transcribeOpenAiLike(
-  audioData: Uint8Array<ArrayBuffer>,
+  upload: AudioUpload,
   recognition: RecognitionSettings,
   endpoint: string,
   model: string | undefined,
@@ -280,8 +350,7 @@ export async function transcribeOpenAiLike(
     : endpoint;
 
   const form = new FormData();
-  const blob = new Blob([audioData], { type: 'audio/wav' });
-  form.append('file', blob, 'audio.wav');
+  form.append('file', new Blob([upload.bytes], { type: upload.mediaType }), upload.fileName);
 
   if (model) {
     form.append('model', model);

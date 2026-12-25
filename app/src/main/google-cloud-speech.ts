@@ -8,6 +8,7 @@ import {
   applicationDefaultCredentialPaths,
   cleanFillerWords,
   failureForHttpStatus,
+  recordingUpload,
   type RecognitionSettings,
   type Transcriber,
   TranscriptionFailure,
@@ -35,7 +36,8 @@ export function createGoogleCloudSpeechTranscriber(
   return {
     id: 'google-cloud-speech-v2',
     capabilities: { maxDurationSeconds: 55 },
-    async transcribe({ audio, recognition, signal }) {
+    acceptsCompressedAudio: true,
+    async transcribe({ audio, compressedAudio, recognition, signal }) {
       if (recognition.task === 'translate') {
         throw new TranscriptionFailure('model', 'Google Cloud Speech-to-Text v2 synchronous recognition does not translate audio.');
       }
@@ -51,7 +53,7 @@ export function createGoogleCloudSpeechTranscriber(
           : 'Application Default Credentials could not be found. Configure ADC before recording.');
       }
       const accessToken = await obtainAccessToken(credential, signal);
-      return recognize(audio, recognition, config, accessToken, signal);
+      return recognize(recordingUpload({ audio, compressedAudio }).bytes, recognition, config, accessToken, signal);
     },
   };
 }
@@ -123,8 +125,8 @@ async function recognize(
   signal?: AbortSignal,
 ): Promise<string> {
   const requestConfig: Record<string, unknown> = {
-    // Shuddhalekhan sends a complete 16 kHz, mono, PCM16 WAV container. Google's
-    // preferred WAV path reads those decoding values from the file header.
+    // The container declares its own decoding: a 16 kHz mono PCM16 WAV, or WebM/Opus when
+    // the recording is uploaded compressed. autoDecodingConfig reads both from the header.
     autoDecodingConfig: {},
     languageCodes: [DESKTOP_LANGUAGE_LOCALES[recognition.language] ?? recognition.language],
     model: config.model.trim(),

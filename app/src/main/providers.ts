@@ -7,6 +7,8 @@ import {
   validateProviderReadiness,
   transcribeOpenAiLike,
   isValidHttpFieldName,
+  recordingUpload,
+  wavUpload,
   type Transcriber,
   TranscriptionFailure,
 } from './transcription';
@@ -81,7 +83,9 @@ function createOpenAiTranscriber(
   return {
     id: 'openai',
     capabilities: { maxDurationSeconds: null },
-    async transcribe({ audio, recognition, signal }) {
+    // Only OpenAI's own endpoint: a changed base URL may be a compatible server that accepts WAV only.
+    acceptsCompressedAudio: openAiConfig.baseUrl.trim().replace(/\/+$/, '') === 'https://api.openai.com/v1',
+    async transcribe({ audio, compressedAudio, recognition, signal }) {
       if (recognition.task === 'translate' && !features.translation) {
         throw new TranscriptionFailure('model', 'The selected OpenAI model does not support file translation.');
       }
@@ -92,7 +96,7 @@ function createOpenAiTranscriber(
         );
       }
       return transcribeOpenAiLike(
-        audio,
+        recordingUpload({ audio, compressedAudio }),
         { ...recognition, dictionary: features.dictionaryHints ? recognition.dictionary : [] },
         buildOpenAiEndpoint(openAiConfig.baseUrl, recognition.task),
         openAiConfig.model,
@@ -127,7 +131,7 @@ function createNvidiaSpeechNimTranscriber(
       }
       const language = recognition.language === 'auto' ? 'auto' : mapNimLanguage(recognition.language);
       return transcribeOpenAiLike(
-        audio,
+        wavUpload(audio),
         {
           ...recognition,
           language,
@@ -173,7 +177,7 @@ function createCustomOpenAiTranscriber(
 
       if (customConfig.auth === 'none') {
         return transcribeOpenAiLike(
-          audio,
+          wavUpload(audio),
           recognition,
           endpoint,
           model,
@@ -218,7 +222,7 @@ function createCustomOpenAiTranscriber(
       }
 
       return transcribeOpenAiLike(
-        audio,
+        wavUpload(audio),
         recognition,
         endpoint,
         model,
