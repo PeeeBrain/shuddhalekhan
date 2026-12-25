@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, vi } from 'bun:test';
 import type { Tool } from 'ai';
 import { McpRegistry } from '../mcp-registry';
 import { SidecarOAuthProvider } from '../oauth-provider';
@@ -313,7 +313,139 @@ describe('McpRegistry', () => {
     await snapshot.close();
     await registry.close();
   });
+
+  it('A server that never finishes connecting delays only the first command, and still joins later', async () => {
+    vi.useFakeTimers();
+    try {
+      let releaseConnection: ((connection: McpClientConnection) => void) | undefined;
+      const ports = makePorts({});
+      ports.mcpClientFactory.connect = async () => new Promise<McpClientConnection>((resolve) => {
+        releaseConnection = resolve;
+      });
+      const registry = new McpRegistry(ports);
+      await registry.updateConfig(baseConfig as never);
+
+      const first = registry.settle(10);
+      vi.advanceTimersByTime(10);
+      expect(await first).toEqual({ connected: 0, enabled: 1 });
+
+      // The second command asks for a 60 s budget, but the attempt's budget was spent by the first. It must
+      // return without the clock moving past 1 ms; the old code waited for the hung attempt until 60 s.
+      let secondReturned = false;
+      const second = registry.settle(60_000).then((result) => {
+        secondReturned = true;
+        return result;
+      });
+      vi.advanceTimersByTime(1);
+      await flushMicrotasks();
+      expect(secondReturned).toBe(true);
+      expect(await second).toEqual({ connected: 0, enabled: 1 });
+
+      releaseConnection?.(new FakeConnection({ search: makeTool('search') }));
+      await flushMicrotasks();
+      expect(await registry.settle(1000)).toEqual({ connected: 1, enabled: 1 });
+      const snapshot = registry.createRunSnapshot();
+      expect(Object.keys(snapshot.tools)).toEqual(['srv1__search']);
+      await snapshot.close();
+      await registry.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('two commands that start together share one budget for a hung server', async () => {
+    vi.useFakeTimers();
+    try {
+      const ports = makePorts({});
+      ports.mcpClientFactory.connect = async () => new Promise<McpClientConnection>(() => undefined);
+      const registry = new McpRegistry(ports);
+      await registry.updateConfig(baseConfig as never);
+
+      const first = registry.settle(10);
+      let secondReturned = false;
+      const second = registry.settle(60_000).then((result) => {
+        secondReturned = true;
+        return result;
+      });
+      vi.advanceTimersByTime(10);
+      await flushMicrotasks();
+      expect(secondReturned).toBe(true);
+      expect(await first).toEqual({ connected: 0, enabled: 1 });
+      expect(await second).toEqual({ connected: 0, enabled: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a server that connects exactly at the deadline is visible to the next command', async () => {
+    vi.useFakeTimers();
+    try {
+      const ports = makePorts({});
+      ports.mcpClientFactory.connect = async () => new Promise<McpClientConnection>((resolve) => {
+        setTimeout(() => resolve(new FakeConnection({ search: makeTool('search') })), 10);
+      });
+      const registry = new McpRegistry(ports);
+      await registry.updateConfig(baseConfig as never);
+
+      const first = registry.settle(10);
+      vi.advanceTimersByTime(10);
+      await first;
+      await flushMicrotasks();
+
+      // The first command may report either count here; the next one must see the server without waiting again.
+      let nextReturned = false;
+      const next = registry.settle(60_000).then((result) => {
+        nextReturned = true;
+        return result;
+      });
+      await flushMicrotasks();
+      expect(nextReturned).toBe(true);
+      expect(await next).toEqual({ connected: 1, enabled: 1 });
+      await registry.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives a fresh connection attempt its own budget after a config change', async () => {
+    vi.useFakeTimers();
+    try {
+      const deferredConnections: Array<(connection: McpClientConnection) => void> = [];
+      const ports = makePorts({});
+      ports.mcpClientFactory.connect = async () => new Promise<McpClientConnection>((resolve) => {
+        deferredConnections.push(resolve);
+      });
+      const registry = new McpRegistry(ports);
+      await registry.updateConfig(baseConfig as never);
+      const first = registry.settle(10);
+      vi.advanceTimersByTime(10);
+      expect(await first).toEqual({ connected: 0, enabled: 1 });
+
+      await registry.updateConfig(withServer({
+        transport: { type: 'http', url: 'http://localhost:4000/mcp', redirect: 'error' },
+      }) as never);
+      await flushMicrotasks();
+      expect(deferredConnections).toHaveLength(2);
+
+      // The replacement is still connecting when settle starts. It must be waited for, not skipped
+      // because the old attempt's budget was spent; it connects within the budget, so the count is 1.
+      const replacement = registry.settle(1000);
+      await flushMicrotasks();
+      deferredConnections[1]?.(new FakeConnection({ search: makeTool('search') }));
+      expect(await replacement).toEqual({ connected: 1, enabled: 1 });
+
+      deferredConnections[0]?.(new FakeConnection({}));
+      await flushMicrotasks();
+      await registry.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+}
 
 class FakeConnection implements McpClientConnection {
   closed = false;
