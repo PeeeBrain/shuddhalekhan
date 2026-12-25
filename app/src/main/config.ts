@@ -8,7 +8,7 @@ import { TRANSCRIPT_SCRIPTS } from '@shuddhalekhan/shared/romanize';
 import Store from 'electron-store';
 import { app } from 'electron';
 import { join } from 'path';
-import { existsSync, readFileSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, statSync, unlinkSync } from 'fs';
 import { DICTATION_HISTORY_DAYS, type AppConfig, type DictationConfig, type IntentShortcutConfig, type McpDiscoveredTool, type RecordingActivationMode, type ShortcutsConfig, type TranscriptionConfig, type TranscriptionProviderId } from '../types/ipc';
 import { normalizeMcpServers } from '../agent/mcp-server-config';
 import { assessBinding, DEFAULT_SHORTCUTS, normalizeBinding } from '../shared/shortcut-bindings';
@@ -70,7 +70,28 @@ const DEFAULT_TRANSCRIPTION: TranscriptionConfig = {
   },
 };
 
-const store = new Store<StoreConfig>({
+/**
+ * The parsed settings file, reused by getConfig() while the file is unchanged. electron-store re-reads and re-parses
+ * the whole file on every get(), and getConfig() runs on the keypress path (the Windows keyboard hook waits for it).
+ * Declared before the store, whose constructor may write through set().
+ */
+let settingsSnapshot: { stamp: string; settings: StoreConfig } | null = null;
+
+/**
+ * Every write from this process goes through here, so the next getConfig() reads the file again. The stamp check
+ * alone could miss two writes that land in one filesystem timestamp tick with a reused inode and equal size.
+ */
+class SettingsStore extends Store<StoreConfig> {
+  override set(key: string | Partial<StoreConfig>, value?: unknown): void {
+    try {
+      super.set(key as string, value);
+    } finally {
+      settingsSnapshot = null;
+    }
+  }
+}
+
+const store = new SettingsStore({
   name: 'shuddhalekhan-config',
   cwd: storeDirectory,
   defaults: {
@@ -307,15 +328,60 @@ export function disableBrowserUse(): void {
 /** Ids the app's own tools use; an MCP server or plugin can never take them. */
 const nativeSourceIds = new Set<string>([COMPUTER_USE_SOURCE_ID, BROWSER_USE_SOURCE_ID]);
 
+/**
+ * A file whose newest timestamp is this recent may still change within the same timestamp tick. FAT stores
+ * two-second timestamps, so the window is two seconds, and such a snapshot is never reused.
+ */
+const RACY_WINDOW_NS = 2_000_000_000n;
+
+/**
+ * Identity of the settings file as it is now (null when it cannot be stat'ed, as when it is missing). `settled`
+ * means the file has not changed within the racy window before this stat, so an identical stamp proves no change.
+ */
+function settingsStamp(): { key: string; settled: boolean } | null {
+  try {
+    const { ino, size, mtimeNs, ctimeNs } = statSync(store.path, { bigint: true });
+    const newestNs = mtimeNs > ctimeNs ? mtimeNs : ctimeNs;
+    return {
+      key: `${ino}:${size}:${mtimeNs}:${ctimeNs}`,
+      settled: newestNs < BigInt(Date.now()) * 1_000_000n - RACY_WINDOW_NS,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The parsed file is private to this module: it is only read by buildConfig(), whose output is copied before a caller
+ * sees it, so no caller can change the snapshot that later calls share.
+ */
+function readSettings(): StoreConfig {
+  const stamp = settingsStamp();
+  if (stamp?.settled && settingsSnapshot?.stamp === stamp.key) return settingsSnapshot.settings;
+  const settings = store.store;
+  settingsSnapshot = stamp?.settled ? { stamp: stamp.key, settings } : null;
+  return settings;
+}
+
+/** Every call returns a new tree, as when each call parsed the file. */
 export function getConfig(): AppConfig {
-  const agent = store.get('agent');
+  return structuredClone(buildConfig(readSettings()));
+}
+
+/** The shortcut bindings alone, for the keypress path: it does not normalize the MCP servers the way getConfig() does. */
+export function getShortcuts(): ShortcutsConfig {
+  return structuredClone(withoutRefusedBindings(normalizeShortcutsConfig(readSettings().shortcuts)));
+}
+
+function buildConfig(settings: StoreConfig): AppConfig {
+  const agent = settings.agent;
   const parsedProvider = agentProviderSchema.safeParse(agent?.provider ?? {});
   const provider = parsedProvider.success ? parsedProvider.data : undefined;
   const mcpServers = normalizeMcpServers(agent?.mcpServers);
 
-  const storedTranscription = store.get('transcription');
+  const storedTranscription = settings.transcription;
   const localEndpoint = storedTranscription?.providers?.localWhisperCpp?.endpoint
-    || store.get('whisperUrl')
+    || settings.whisperUrl
     || DEFAULT_LOCAL_ENDPOINT;
   const transcription: TranscriptionConfig = {
     activeProvider: isTranscriptionProviderId(storedTranscription?.activeProvider)
@@ -327,26 +393,26 @@ export function getConfig(): AppConfig {
   return {
     whisperUrl: localEndpoint,
     transcription,
-    managedLocalThreads: isManagedLocalThreadCount(store.get('managedLocalThreads'))
-      ? store.get('managedLocalThreads') : null,
-    managedLocal: resolveManagedLocalSelection(store.get('managedLocal')),
-    selectedDeviceId: store.get('selectedDeviceId'),
-    removeFillerWords: store.get('removeFillerWords'),
-    language: store.get('language') ?? 'auto',
-    task: store.get('task') ?? 'transcribe',
-    script: TRANSCRIPT_SCRIPTS.find(script => script === store.get('script')) ?? 'native',
-    dictionary: store.get('dictionary') ?? [],
-    pasteStrategy: store.get('pasteStrategy') ?? { default: 'ctrl-v', overrides: {} },
-    waylandBestEffortInsertion: store.get('waylandBestEffortInsertion') === true,
-    recordingSounds: store.get('recordingSounds') !== false,
-    warmMicrophone: store.get('warmMicrophone') === true,
-    dictationHistoryDays: DICTATION_HISTORY_DAYS.find(days => days === store.get('dictationHistoryDays')) ?? 30,
-    setupChecklistDismissed: store.get('setupChecklistDismissed') ?? false,
-    onboarding: store.get('onboarding')?.status === 'pending'
+    managedLocalThreads: isManagedLocalThreadCount(settings.managedLocalThreads)
+      ? settings.managedLocalThreads : null,
+    managedLocal: resolveManagedLocalSelection(settings.managedLocal),
+    selectedDeviceId: settings.selectedDeviceId,
+    removeFillerWords: settings.removeFillerWords,
+    language: settings.language ?? 'auto',
+    task: settings.task ?? 'transcribe',
+    script: TRANSCRIPT_SCRIPTS.find(script => script === settings.script) ?? 'native',
+    dictionary: settings.dictionary ?? [],
+    pasteStrategy: settings.pasteStrategy ?? { default: 'ctrl-v', overrides: {} },
+    waylandBestEffortInsertion: settings.waylandBestEffortInsertion === true,
+    recordingSounds: settings.recordingSounds !== false,
+    warmMicrophone: settings.warmMicrophone === true,
+    dictationHistoryDays: DICTATION_HISTORY_DAYS.find(days => days === settings.dictationHistoryDays) ?? 30,
+    setupChecklistDismissed: settings.setupChecklistDismissed ?? false,
+    onboarding: settings.onboarding?.status === 'pending'
       ? { status: 'pending' }
       : { status: 'complete' },
-    shortcuts: withoutRefusedBindings(normalizeShortcutsConfig(store.get('shortcuts'))),
-    dictation: normalizeDictationConfig(store.get('dictation')),
+    shortcuts: withoutRefusedBindings(normalizeShortcutsConfig(settings.shortcuts)),
+    dictation: normalizeDictationConfig(settings.dictation),
     agent: {
       enabled: agent?.enabled ?? false,
       provider: { ...provider, ...normalizeAgentProvider(provider) },
