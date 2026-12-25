@@ -26,11 +26,11 @@ describe('connection prewarm', () => {
     }
   });
 
-  it('sends one credential-free, body-less GET to the origin root and swallows a transport failure', async () => {
+  it('sends one credential-free, body-less GET to the endpoint and swallows a transport failure', async () => {
     const { send, sent } = recorder(true);
     await expect(prewarmConnection('https://api.example.com/v1/chat/completions?key=none', send)).resolves.toBeUndefined();
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.url).toBe('https://api.example.com/');
+    expect(sent[0]?.url).toBe('https://api.example.com/v1/chat/completions');
     expect(sent[0]?.init).toMatchObject({ method: 'GET', redirect: 'error', credentials: 'omit' });
     expect(sent[0]?.init.body).toBeUndefined();
     expect(new Headers(sent[0]?.init.headers).has('authorization')).toBe(false);
