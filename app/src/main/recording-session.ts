@@ -72,6 +72,8 @@ export interface RecordingSessionOptions {
   onResult: (result: RecordingResult | null) => void | Promise<void>;
   onError: (error: Error) => void;
   onBegin?: (intent: RecordingIntent) => void;
+  /** Recognition is about to start: the post-transcription hosts can open their connections now. */
+  onTranscribing?: (intent: RecordingIntent, dictation: DictationDeliveryContext | null, signal: AbortSignal) => void;
 
   runtimeShell: RuntimeShellBackend;
   keyboardHook: KeyboardHook;
@@ -133,6 +135,7 @@ export class RecordingSession {
   private onResultCallback: (result: RecordingResult | null) => void | Promise<void>;
   private onErrorCallback: (error: Error) => void;
   private onBeginCallback?: (intent: RecordingIntent) => void;
+  private onTranscribingCallback?: RecordingSessionOptions['onTranscribing'];
   private getSelectedDeviceId: () => string | null;
 
   constructor(options: RecordingSessionOptions) {
@@ -151,6 +154,7 @@ export class RecordingSession {
     this.onResultCallback = options.onResult;
     this.onErrorCallback = options.onError;
     this.onBeginCallback = options.onBegin;
+    this.onTranscribingCallback = options.onTranscribing;
     this.getSelectedDeviceId = options.getSelectedDeviceId;
     this.runtimeShell.setRecordingHandlers({
       onCrash: reason => this.handleAudioRendererCrash(reason),
@@ -353,6 +357,7 @@ export class RecordingSession {
     }
     const transcriber = run.transcriber;
     try {
+      this.onTranscribingCallback?.(run.intent, run.dictation, run.abort.signal);
       const recognized = await this.recognizeWithinDeadline(run, transcriber, wav);
       if (recognized === null || this.activeRun !== run) return null;
       const text = recognized;

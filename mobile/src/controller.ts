@@ -1,12 +1,13 @@
 import type { RecordingCue } from '@shuddhalekhan/shared/recording-cue';
 import { AGENT_MAX_STEPS, type AgentStep } from '@shuddhalekhan/shared/agent-loop';
+import { prewarmConnection } from '@shuddhalekhan/shared/prewarm';
 import type { ModelMessage } from 'ai';
 import { runAgent, type ToolApproval } from './agent';
 import { parseAgentActivityLink, type AgentActivityPort, type AgentActivityUpdate } from './agent-activity';
 import type { Fetch } from './network';
 import { defaultSettings, settingsError, type MobileSettings } from './settings';
 import { inOutputScript, transcribe, validateTranscript } from './transcription';
-import type { ChatGptAuth } from './chatgpt';
+import { chatGptEndpoint, type ChatGptAuth } from './chatgpt';
 import type { KeyboardSessionEvent } from './keyboard-session';
 import { recordingLimitSeconds } from './providers';
 import type { DictationPreferences } from './dictation-preference-schema';
@@ -188,6 +189,8 @@ export class MobileController {
         if (!this.ports.transcribeOnDevice) throw new Error('Install the updated app to use on-device Parakeet.');
         transcript = validateTranscript((await this.ports.transcribeOnDevice(active.signal, this.state.settings.language)).trim(), true);
       } else {
+        // The Agent model is the next request after recognition: its connection opens while the audio is recognized.
+        if (this.state.intent === 'agent') void prewarmConnection(this.state.settings.agentProvider === 'chatgpt' ? chatGptEndpoint : this.state.settings.agentEndpoint, this.ports.fetch, active.signal);
         transcript = await transcribe({ audio, settings: this.state.settings, fetch: this.ports.fetch, signal: active.signal, signGoogleJwt: this.ports.signGoogleJwt });
       }
       if (operation.dictation && this.ports.formatDictation) {

@@ -9,6 +9,7 @@ tags and commit history, not from this file. Keep new entries under
 
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
+- Agent Mode answers and Dictation with the formatter start sooner after you stop, when the model is a remote service: its connection opens while your speech is being recognized.
 
 - On Windows and Linux, Managed Local can now run any of 55 offline speech models, not just Parakeet and Granite. Settings › Transcription lists Whisper, Moonshine, Canary, Qwen3-ASR, SenseVoice and more with their languages, accuracy grade, speed and download size; search, filter by language, sort by size, accuracy or speed, or show only downloaded models. Download switches to the model once it is ready, a download in progress can be cancelled, and multilingual models transcribe the spoken language you choose.
 - On iOS, Home switches between Dictation and Agent with a native segmented control and opens Settings from a gear, under a large Draft or Agent title. Settings, onboarding and the keyboard pages say less: short footers, no repeated explanations.
