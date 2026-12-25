@@ -15,7 +15,7 @@ function recorder(reject = false) {
 }
 
 describe('connection prewarm', () => {
-  it('never contacts an endpoint that may be the user's own server, plain HTTP, or an address with credentials', async () => {
+  it('never contacts an endpoint that may be a self-hosted server, plain HTTP, or an address with credentials', async () => {
     for (const endpoint of [
       'http://api.openai.com/v1', 'https://localhost:8080/inference', 'https://192.168.1.20/v1',
       'https://[::1]:11434/v1', 'https://nas.local/v1', 'https://user:secret@api.openai.com/v1', 'https://ai.my-home.net/v1', 'https://notopenai.com/v1',
