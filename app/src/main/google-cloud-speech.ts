@@ -88,18 +88,24 @@ function loadApplicationDefaultCredential(): GoogleServiceAccount | AuthorizedUs
  * The most recent Google access token, memory only. Keyed by a hash of the credential that minted it, so a changed
  * file or account never reuses it. Reused until ACCESS_TOKEN_MARGIN_MS before Google's stated expiry.
  */
-let accessTokenCache: { key: string; token: string; issuedAt: number; expiresAt: number } | null = null;
+let accessTokenCache: { key: string; token: string; issuedAt: TokenClock; lifetimeMs: number } | null = null;
 const ACCESS_TOKEN_MARGIN_MS = 60_000;
+
+/** The wall clock can be set back and `performance.now()` can stop while the computer sleeps, so a token's age is the larger of the two. */
+interface TokenClock { wall: number; running: number }
+const readClock = (): TokenClock => ({ wall: Date.now(), running: performance.now() });
 
 function credentialCacheKey(credential: GoogleServiceAccount | AuthorizedUser): string {
   return createHash('sha256').update(JSON.stringify(credential)).digest('hex');
 }
 
-/** Null unless the cached token belongs to this credential and is inside its lifetime; a clock set back counts as expired. */
+/** Null unless the cached token belongs to this credential and is inside its lifetime; a clock set back past its issue counts as expired. */
 function cachedAccessToken(credential: GoogleServiceAccount | AuthorizedUser): string | null {
   const cached = accessTokenCache;
-  const now = Date.now();
-  if (!cached || now < cached.issuedAt || now >= cached.expiresAt || cached.key !== credentialCacheKey(credential)) return null;
+  if (!cached) return null;
+  const now = readClock();
+  const wallAge = now.wall - cached.issuedAt.wall;
+  if (wallAge < 0 || Math.max(wallAge, now.running - cached.issuedAt.running) >= cached.lifetimeMs || cached.key !== credentialCacheKey(credential)) return null;
   return cached.token;
 }
 
@@ -108,16 +114,16 @@ function dropAccessToken(token: string): void {
 }
 
 /** A missing, non-numeric or too-short lifetime is not cached, so the next dictation fetches a token as before. */
-function rememberAccessToken(credential: GoogleServiceAccount | AuthorizedUser, token: string, expiresIn: unknown, issuedAt: number): void {
+function rememberAccessToken(credential: GoogleServiceAccount | AuthorizedUser, token: string, expiresIn: unknown, issuedAt: TokenClock): void {
   if (typeof expiresIn !== 'number' || !Number.isFinite(expiresIn) || expiresIn * 1000 <= ACCESS_TOKEN_MARGIN_MS) return;
-  accessTokenCache = { key: credentialCacheKey(credential), token, issuedAt, expiresAt: issuedAt + expiresIn * 1000 - ACCESS_TOKEN_MARGIN_MS };
+  accessTokenCache = { key: credentialCacheKey(credential), token, issuedAt, lifetimeMs: expiresIn * 1000 - ACCESS_TOKEN_MARGIN_MS };
 }
 
 async function obtainAccessToken(
   credential: GoogleServiceAccount | AuthorizedUser,
   signal?: AbortSignal,
 ): Promise<string> {
-  const requestedAt = Date.now();
+  const requestedAt = readClock();
   const form = new URLSearchParams();
   let tokenUri: string;
   if (credential.type === 'service_account') {

@@ -154,15 +154,19 @@ describe('Google Cloud Speech-to-Text v2', () => {
   it('signs in again when a token is near expiry, the clock went back, or Google gave no usable lifetime', async () => {
     const start = Date.now();
     const clock = spyOn(Date, 'now');
-    const signIns = async (name: string, expiresIn: unknown, laterMs: number) => {
+    const running = spyOn(performance, 'now');
+    // `laterMs` moves the wall clock, `ranMs` the time that really passed while the computer was awake.
+    const signIns = async (name: string, expiresIn: unknown, laterMs: number, ranMs = laterMs) => {
       const fetchMock = mock(async (url: string) => url === TOKEN_URL
         ? Response.json({ access_token: 'token', expires_in: expiresIn })
         : Response.json({ results: [{ alternatives: [{ transcript: 'ok' }] }] }));
       globalThis.fetch = fetchMock as unknown as typeof fetch;
       const transcriber = createGoogleCloudSpeechTranscriber(CONFIG, credentialFor(`${name}@sample-project-123.iam.gserviceaccount.com`));
       clock.mockReturnValue(start);
+      running.mockReturnValue(1_000);
       await transcriber.transcribe({ audio: new Uint8Array([1]), recognition: RECOGNITION });
       clock.mockReturnValue(start + laterMs);
+      running.mockReturnValue(1_000 + ranMs);
       await transcriber.transcribe({ audio: new Uint8Array([2]), recognition: RECOGNITION });
       return tokenRequests(fetchMock);
     };
@@ -170,10 +174,13 @@ describe('Google Cloud Speech-to-Text v2', () => {
       expect(await signIns('inside', 3600, 3_539_000)).toBe(1);
       expect(await signIns('margin', 3600, 3_540_000)).toBe(2);
       expect(await signIns('clock', 3600, -1_000)).toBe(2);
+      expect(await signIns('rollback', 3600, 2_700_000, 3_900_000)).toBe(2);
+      expect(await signIns('slept', 3600, 7_200_000, 60_000)).toBe(2);
       expect(await signIns('missing', undefined, 0)).toBe(2);
       expect(await signIns('text', '3600', 0)).toBe(2);
     } finally {
       clock.mockRestore();
+      running.mockRestore();
     }
   });
 

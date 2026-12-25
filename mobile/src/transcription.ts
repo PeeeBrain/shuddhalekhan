@@ -126,8 +126,8 @@ async function googleAccessToken({ settings, signal, fetch, signGoogleJwt }: {
   if (!parsed.success) throw new Error('Paste valid Google service-account JSON in Settings.');
   // Always Google's token endpoint: a pasted document's token_uri must not receive a signed assertion.
   const tokenEndpoint = 'https://oauth2.googleapis.com/token';
-  const requestedAt = Date.now();
-  const now = Math.floor(requestedAt / 1000);
+  const requestedAt: TokenClock = { wall: Date.now(), running: performance.now() };
+  const now = Math.floor(requestedAt.wall / 1000);
   const encode = (value: unknown) => base64(new TextEncoder().encode(JSON.stringify(value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const input = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iss: parsed.data.client_email,
     scope: 'https://www.googleapis.com/auth/cloud-platform', aud: tokenEndpoint, iat: now, exp: now + 3600 })}`;
@@ -149,14 +149,18 @@ async function googleAccessToken({ settings, signal, fetch, signGoogleJwt }: {
  * Google's token for the pasted service account, memory only. The pasted text is compared as it is because the app has
  * no hash primitive; the cache keeps that text only until the next Google token replaces it, and never logs it.
  */
-let googleTokenCache: { credential: string; token: string; issuedAt: number; expiresAt: number } | null = null;
+let googleTokenCache: { credential: string; token: string; issuedAt: TokenClock; lifetimeMs: number } | null = null;
 const GOOGLE_TOKEN_MARGIN_MS = 60_000;
 
-/** Null unless the cached token was minted for this credential and is inside its lifetime; a clock set back counts as expired. */
+/** The wall clock can be set back and `performance.now()` can stop while the phone sleeps, so a token's age is the larger of the two. */
+interface TokenClock { wall: number; running: number }
+
+/** Null unless the cached token was minted for this credential and is inside its lifetime; a clock set back past its issue counts as expired. */
 function reusableGoogleToken(settings: MobileSettings): string | null {
   const cached = googleTokenCache;
-  const now = Date.now();
-  if (!cached || cached.credential !== settings.googleServiceAccount || now < cached.issuedAt || now >= cached.expiresAt) return null;
+  if (!cached || cached.credential !== settings.googleServiceAccount) return null;
+  const wallAge = Date.now() - cached.issuedAt.wall;
+  if (wallAge < 0 || Math.max(wallAge, performance.now() - cached.issuedAt.running) >= cached.lifetimeMs) return null;
   return cached.token;
 }
 
@@ -165,9 +169,9 @@ function dropGoogleToken(token: string): void {
 }
 
 /** A missing, non-numeric or too-short lifetime is not cached, so the next dictation signs a new assertion as before. */
-function rememberGoogleToken(credential: string, token: string, expiresIn: unknown, issuedAt: number): void {
+function rememberGoogleToken(credential: string, token: string, expiresIn: unknown, issuedAt: TokenClock): void {
   if (typeof expiresIn !== 'number' || !Number.isFinite(expiresIn) || expiresIn * 1000 <= GOOGLE_TOKEN_MARGIN_MS) return;
-  googleTokenCache = { credential, token, issuedAt, expiresAt: issuedAt + expiresIn * 1000 - GOOGLE_TOKEN_MARGIN_MS };
+  googleTokenCache = { credential, token, issuedAt, lifetimeMs: expiresIn * 1000 - GOOGLE_TOKEN_MARGIN_MS };
 }
 
 function base64(bytes: Uint8Array): string {

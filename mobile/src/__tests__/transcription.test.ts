@@ -1,4 +1,4 @@
-import { describe, expect, test, setSystemTime } from 'bun:test';
+import { describe, expect, spyOn, test, setSystemTime } from 'bun:test';
 import { transcribe } from '../transcription';
 import { defaultSettings, type MobileSettings } from '../settings';
 import { recordingLimitSeconds } from '../providers';
@@ -271,7 +271,9 @@ describe('provider request contracts', () => {
 
     test('signs in again near expiry, after the clock goes back, or without a usable lifetime', async () => {
       const start = Date.now();
-      const signIns = async (name: string, expiresIn: unknown, laterMs: number) => {
+      const running = spyOn(performance, 'now');
+      // `laterMs` moves the wall clock, `ranMs` the time that really passed while the phone was awake.
+      const signIns = async (name: string, expiresIn: unknown, laterMs: number, ranMs = laterMs) => {
         let tokenRequests = 0;
         await withServer(request => {
           if (new URL(request.url).pathname === '/token') { tokenRequests++; return Response.json({ access_token: 'token', expires_in: expiresIn }); }
@@ -281,8 +283,10 @@ describe('provider request contracts', () => {
           const dictate = () => transcribe({ audio: audio(), settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
             signGoogleJwt: async () => 'signature' });
           setSystemTime(start);
+          running.mockReturnValue(1_000);
           await dictate();
           setSystemTime(start + laterMs);
+          running.mockReturnValue(1_000 + ranMs);
           await dictate();
         });
         return tokenRequests;
@@ -291,10 +295,13 @@ describe('provider request contracts', () => {
         expect(await signIns('inside', 3600, 3_539_000)).toBe(1);
         expect(await signIns('margin', 3600, 3_540_000)).toBe(2);
         expect(await signIns('clock', 3600, -1_000)).toBe(2);
+        expect(await signIns('rollback', 3600, 2_700_000, 3_900_000)).toBe(2);
+        expect(await signIns('slept', 3600, 7_200_000, 60_000)).toBe(2);
         expect(await signIns('missing', undefined, 0)).toBe(2);
         expect(await signIns('text', '3600', 0)).toBe(2);
       } finally {
         setSystemTime();
+        running.mockRestore();
       }
     });
 
