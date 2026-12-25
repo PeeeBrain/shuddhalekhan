@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { DEFAULT_MANAGED_LOCAL } from '../../shared/managed-local-selection';
 import type { AppConfig } from '../../types/ipc';
 import { installElectronMock, resetElectronMock } from '../../test/electron-mock';
-import { OpusPacketCollector } from '../webm-opus';
+import { buildOpusWebm, OpusPacketCollector } from '../webm-opus';
 import type { RecognitionSettings } from '../transcription';
 import { OPUS_FRAME_HEADER_BYTES } from '../../shared/opus-upload';
 
@@ -183,5 +183,47 @@ describe('Opus packet collection', () => {
     collector.clear();
     collector.append({ head: new ArrayBuffer(19), frames: packetFrame(0, [5]) });
     expect([...collector.take()!.packet(0)]).toEqual([5]);
+  });
+});
+
+/** The payloads of every element with one of `ids`, searching inside the containers that hold audio. */
+function elements(bytes: Uint8Array, ids: number[]): Uint8Array[] {
+  const containers = [0x18538067, 0x1654ae6b, 0xae, 0x1f43b675, 0xa0];
+  const found: Uint8Array[] = [];
+  const read = (at: number, keepMarker: boolean): [value: number, next: number] => {
+    const length = Math.clz32(bytes[at]!) - 23;
+    let value = keepMarker ? bytes[at]! : bytes[at]! & (0xff >> length);
+    for (let i = 1; i < length; i += 1) value = value * 256 + bytes[at + i]!;
+    return [value, at + length];
+  };
+  for (let at = 0; at < bytes.length;) {
+    const [id, sizeAt] = read(at, true);
+    const [size, start] = read(sizeAt, false);
+    const payload = bytes.subarray(start, start + size);
+    if (ids.includes(id)) found.push(payload);
+    if (containers.includes(id)) found.push(...elements(payload, ids));
+    at = start + size;
+  }
+  return found;
+}
+
+describe('trimmed compressed recordings', () => {
+  it('carry exactly the kept speech, starting at most 20 ms early and ending on its last sample', () => {
+    const head = new Uint8Array(19);
+    head.set(new TextEncoder().encode('OpusHead'));
+    // Version 1, mono, and Chromium's preskip of 104 samples at 16 kHz.
+    head.set([1, 1, 104], 8);
+    // One second and its flush pad; each packet holds its own number.
+    const webm = buildOpusWebm({ head, packetCount: 51, packet: (index) => Uint8Array.of(index), zero() {} }, 16_000, 700, 15_000);
+
+    // Kept: samples 700 to 15,700. Packet 2 starts at 640, 3.75 ms early; packet 49 reaches past the end.
+    // SimpleBlock and Block: track, two timecode bytes, flags, then the packet.
+    expect(elements(webm, [0xa3, 0xa1]).map((block) => block[4])).toEqual(Array.from({ length: 48 }, (_, i) => i + 2));
+    // The decoder drops 312 samples at 48 kHz (104 at 16 kHz) from the front...
+    const [codecPrivate] = elements(webm, [0x63a2]);
+    expect(codecPrivate![10]! + codecPrivate![11]! * 256).toBe(312);
+    // ...and 588 from the end: 48 packets * 960 - 312 - 588 = 45,180, which is samples 640 to 15,700.
+    const [discard] = elements(webm, [0x75a2]);
+    expect(new DataView(discard!.buffer, discard!.byteOffset).getBigInt64(0)).toBe(12_250_000n);
   });
 });

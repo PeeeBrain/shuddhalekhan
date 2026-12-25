@@ -10,6 +10,8 @@ const OPUS_BITRATE = 24_000;
 const FRAME_MICROSECONDS = 20_000;
 // A flush takes a few milliseconds. An encoder that hangs must not hold the finished recording: the WAV goes up instead.
 const FLUSH_TIMEOUT_MS = 250;
+// About 5 s of 20 ms batches, as the capture worklet allows. An encoder further behind than this would only hold audio in memory.
+const MAX_QUEUED_BATCHES = 250;
 
 export interface OpusStream {
   /** Encodes one spool batch; call it with the same bytes that are spooled, in order. */
@@ -87,6 +89,12 @@ export function createOpusStream(): OpusStream | null {
   return {
     push(pcm) {
       if (failed || encoder.state !== 'configured') return;
+      if (encoder.encodeQueueSize >= MAX_QUEUED_BATCHES) {
+        failed = true;
+        // Closing drops the queued audio; the rest of the recording uploads as WAV.
+        encoder.close();
+        return;
+      }
       try {
         encodeSamples(pcm, pcm.byteLength / 2);
       } catch {

@@ -38,6 +38,24 @@ describe('Opus encoding at stop', () => {
     expect(stream.drain()).toBeNull();
   });
 
+  it('an encoder that stalls mid-recording stops being fed, so a long recording cannot pile up audio', () => {
+    let queued = 0;
+    class StalledEncoder {
+      state = 'unconfigured';
+      encodeQueueSize = 0;
+      configure() { this.state = 'configured'; }
+      encode() { queued = ++this.encodeQueueSize; }
+      close() { this.state = 'closed'; queued = 0; }
+    }
+    Object.assign(globalThis, { AudioEncoder: StalledEncoder, AudioData: class { close() {} } });
+    const stream = createOpusStream()!;
+    // One minute of 20 ms batches.
+    for (let i = 0; i < 3000; i += 1) stream.push(new Uint8Array(640));
+
+    expect(queued).toBe(0);
+    expect(stream.drain()).toBeNull();
+  });
+
   it('hands over every packet when the encoder finishes', async () => {
     installEncoder(async () => {});
     const stream = createOpusStream()!;
