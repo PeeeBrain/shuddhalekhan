@@ -429,4 +429,34 @@ describe('agent MCP connections', () => {
       expect(failure.message).toBe('Too many enabled MCP tools (maximum 256).');
     });
   });
+
+  test('servers on one origin make one request at a time, so a gateway that refuses a second request still serves them all', async () => {
+    // Some gateways answer 429 while another request is in flight. A 20 ms hold makes overlapping requests visible.
+    let inflight = 0;
+    let refused = 0;
+    const first = agentMCPHandler(newMCPFixtureState('first-gateway'));
+    const second = agentMCPHandler(newMCPFixtureState('second-gateway'));
+    const gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async request => {
+      if (inflight > 0) { refused++; return new Response(null, { status: 429 }); }
+      inflight++;
+      try {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        return await (new URL(request.url).pathname === '/one' ? first : second)(request);
+      } finally { inflight--; }
+    } });
+    try {
+      await withServers([async () => chatReply('Done.')], async ([providerUrl]) => {
+        const settings = multiServerSettings(providerUrl!, [
+          { name: 'One', url: `http://127.0.0.1:${gateway.port}/one` },
+          { name: 'Two', url: `http://127.0.0.1:${gateway.port}/two` },
+        ]);
+        const { text } = await runAgent({ transcript: 'Find it.', settings, signal: new AbortController().signal,
+          fetch: globalThis.fetch, onStatus: () => {}, approve: async () => true });
+        expect(text).toBe('Done.');
+        expect(refused).toBe(0);
+      });
+    } finally {
+      gateway.stop(true);
+    }
+  });
 });

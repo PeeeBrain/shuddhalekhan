@@ -11,6 +11,12 @@ import { chatGptEndpoint, chatGptError } from './chatgpt';
 import { agentCredentialsReady } from './providers';
 import { validateEndpoint } from './validation';
 
+/** Endpoints that do not parse group alone; their connect reports the error as before. */
+function originOf(endpoint: string): string {
+  try { return new URL(endpoint).origin; }
+  catch { return endpoint; }
+}
+
 export type ToolApproval = { serverName: string; toolName: string; arguments: string };
 
 /** A message written for the user. Every other error is replaced before display: it may quote a provider body. */
@@ -70,9 +76,16 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
   try {
     signal.throwIfAborted();
     signal.addEventListener('abort', abortConnecting, { once: true });
+    // Servers on one origin connect one after another: a gateway behind several servers may allow only a request or two
+    // at a time. Different origins still connect together. A predecessor's outcome never blocks its successor, and an
+    // aborted run makes every queued connect fail without a request.
+    const lastOnOrigin = new Map<string, Promise<unknown>>();
     servers = settings.mcpServers.filter(server => server.enabled).map(server => {
       const connection = new MCPConnection(server, fetch, settings.allowInsecureHTTP);
-      const attempt = connection.connect(connecting.signal).then(discovered => { completedSteps++; return discovered; });
+      const origin = originOf(server.endpoint);
+      const previous = lastOnOrigin.get(origin) ?? Promise.resolve();
+      const attempt = previous.then(() => connection.connect(connecting.signal)).then(discovered => { completedSteps++; return discovered; });
+      lastOnOrigin.set(origin, attempt.catch(() => {}));
       // A failure is thrown when the loop reaches its server; until then it must not count as unhandled.
       attempt.catch(() => {});
       return { server, connection, attempt };
@@ -138,7 +151,13 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
     signal.removeEventListener('abort', abortConnecting);
     connecting.abort();
     await Promise.allSettled(servers.map(({ attempt }) => attempt));
-    await Promise.allSettled(servers.map(({ connection }) => connection.close()));
+    // Closes follow the same per-origin order as connects, so one origin never sees two requests at once.
+    const closingOnOrigin = new Map<string, Promise<void>>();
+    for (const { server, connection } of servers) {
+      const origin = originOf(server.endpoint);
+      closingOnOrigin.set(origin, (closingOnOrigin.get(origin) ?? Promise.resolve()).then(() => connection.close()));
+    }
+    await Promise.allSettled(closingOnOrigin.values());
   }
 }
 
