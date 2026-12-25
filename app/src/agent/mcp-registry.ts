@@ -133,7 +133,7 @@ export class McpRegistry {
     const now = performance.now();
     await Promise.all([...this.pendingConnections.values()].map((attempt) => {
       attempt.settleDeadline ??= now + timeoutMs;
-      return waitForSettled([attempt.promise], attempt.settleDeadline - now);
+      return waitForSettled([attempt.promise], Math.min(attempt.settleDeadline - now, timeoutMs));
     }));
 
     let connected = 0;
