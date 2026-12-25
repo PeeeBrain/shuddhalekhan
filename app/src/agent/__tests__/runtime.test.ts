@@ -1,4 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runAgent } from '../runtime';
 import type { AgentRuntimeCallbacks } from '../runtime';
 
@@ -292,6 +295,25 @@ describe('runAgent', () => {
       [],
       [],
     );
+  });
+
+  it('completes the answer before learning from the command, so memory never holds it back', async () => {
+    process.env.OPENROUTER_API_KEY = 'sk-test';
+    streamTextMock.mockImplementation(() => makeStreamResult({
+      text: 'The answer is 42.', steps: [{ toolCalls: [], toolResults: [] }], toolCalls: [], toolResults: [],
+    }));
+    const order: string[] = [];
+    const callbacks = {
+      ...makeCallbacks(),
+      onCompleted: () => { order.push('answered'); },
+      learnMemory: (command: string) => { order.push(`learning from ${command}`); },
+    };
+    const config = { ...baseConfig, agent: { ...baseConfig.agent, memoryEnabled: true } };
+    const context = { skillsDirectory: mkdtempSync(join(tmpdir(), 'skills-')), memory: { revision: 'revision-1', markdown: '' } };
+
+    await runAgent('run-1', 'My name is Asha.', config as never, {}, new AbortController().signal, callbacks, undefined, context);
+
+    expect(order).toEqual(['answered', 'learning from My name is Asha.']);
   });
 });
 

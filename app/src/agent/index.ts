@@ -8,6 +8,7 @@ import { createInterface } from 'readline';
 import { randomUUID } from 'crypto';
 import { logSidecar, parseElectronMessage, writeJsonLine } from './protocol';
 import { runAgent } from './runtime';
+import { AgentMemoryLearner } from './memory-learner';
 import { testAgentProvider } from './provider-test';
 import { failedProviderTest } from '../shared/agent-provider';
 import type { ModelMessage } from 'ai';
@@ -16,7 +17,6 @@ import type { ApprovalDecisionMessage, ConfigUpdateMessage } from './protocol';
 import type { ToolApprovalDecision, ToolApprovalRequest } from './runtime';
 import { AgentAuditStore } from './audit';
 import { McpRegistry } from './mcp-registry';
-import { AgentMemoryCommitter } from './memory-committer';
 import { RUN_SETTLE_TIMEOUT_MS, SIDECAR_EXIT_TIMEOUT_MS } from '../shared/agent-timeouts';
 import type { AgentRunContext } from '../shared/agent-context';
 import {
@@ -188,7 +188,7 @@ let approvalQueue: Promise<void> = Promise.resolve();
 let configUpdateQueue: Promise<void> = Promise.resolve();
 let shutdownPromise: Promise<void> | null = null;
 const auditStore = new AgentAuditStore();
-const memoryCommitter = new AgentMemoryCommitter(writeJsonLine);
+const memoryLearner = new AgentMemoryLearner(writeJsonLine, (agentRunId, eventType, payload) => auditStore.record(agentRunId, eventType, payload));
 const oauthRedirectFactory = new SidecarOAuthRedirectFactory();
 const mcpRegistry = new McpRegistry({
   mcpClientFactory: new AisdkMcpClientFactory(oauthRedirectFactory),
@@ -298,6 +298,7 @@ function handleLine(line: string): void {
       const previousComputerUse = config?.agent.computerUse;
       const previousBrowserUse = JSON.stringify(browserUse);
       config = message.config;
+      if (!config.agent.enabled || !config.agent.memoryEnabled) memoryLearner.stop();
       computerUseExecutable = config.agent.enabled && config.agent.computerUse?.enabled
         ? message.computerUseExecutable : undefined;
       browserUse = config.agent.enabled && config.agent.browserUse?.enabled ? message.browserUse : undefined;
@@ -346,7 +347,7 @@ function handleLine(line: string): void {
       }
       break;
     case 'memory:commit-result':
-      memoryCommitter.accept(message);
+      memoryLearner.accept(message);
       break;
     case 'agent:cancel':
       handleAgentCancel(message.agentRunId);
@@ -397,6 +398,9 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
     writeJsonLine({ type: 'agent:cancelled', agentRunId: previous.agentRunId });
   }
 
+  // Another command ends the answer's learning, as it ends the answer; a reply keeps it, since it continues that answer.
+  memoryLearner.stop(agentRunId);
+  if (context?.memory) memoryLearner.memory = context.memory;
   const run: AgentExecution = {
     agentRunId, controller: new AbortController(), phase: 'running',
     audit: auditStore.forExecution(agentRunId, previousConversation?.usedComputerUse),
@@ -500,10 +504,14 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
         onAudit: (eventType, payload) => {
           if (ownsExecution(run)) run.audit.record(eventType, payload);
         },
-        commitMemory: (revision, updates) => memoryCommitter.request(agentRunId, revision, updates, runController.signal),
-        shouldLearnMemory: () => config?.agent.memoryEnabled === true && ownsExecution(run),
-        onMemoryStatus: status => {
-          if (ownsExecution(run)) writeJsonLine({ type: 'memory:status', agentRunId, status });
+        learnMemory: command => {
+          // Turned off while the answer was being written.
+          if (!config?.agent.memoryEnabled) return;
+          memoryLearner.learn({
+            agentRunId, transcript: command, config: currentConfig, storedApiKey: currentAgentApiKey,
+            // A note belongs to this answer: once a reply is running, the card shows that instead.
+            onNote: note => { if (execution === run) writeJsonLine({ type: 'agent:memory-note', agentRunId, note }); },
+          });
         },
       }, currentAgentApiKey, context, previousConversation?.messages);
       // A newer run may have started while this one finished; only the latest answer can be replied to.
@@ -686,6 +694,7 @@ function rejectPendingApproval(run: AgentExecution, message: string): void {
 
 async function shutdown(): Promise<void> {
   providerTest?.controller.abort();
+  memoryLearner.stop();
   const run = execution;
   if (run && ownsExecution(run)) {
     rejectPendingApproval(run, 'Agent Mode stopped before you answered.');
@@ -695,7 +704,7 @@ async function shutdown(): Promise<void> {
   // The aborted run records its own interruption; a tool that ignores the abort must not hold MCP cleanup hostage.
   const running = execution?.phase === 'running' ? execution : null;
   await Promise.race([
-    Promise.allSettled(pendingRuns).then(() => true),
+    Promise.allSettled([...pendingRuns, memoryLearner.settled]).then(() => true),
     new Promise<false>((resolve) => setTimeout(resolve, RUN_SETTLE_TIMEOUT_MS, false).unref()),
   ]);
   // A run that recorded its own ending left the running phase. One still in it either hung, or stopped before

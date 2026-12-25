@@ -57,11 +57,14 @@ mock.module('../../protocol', () => ({ ...protocol, logSidecar() {}, writeJsonLi
   events.push(event);
   changed();
 } }));
+let memoryRequests = 0;
+globalThis.fetch = (async () => { memoryRequests++; throw new Error('Offline.'); }) as unknown as typeof fetch;
 await import('../../index');
 const send = (message: unknown) => input.write(`${JSON.stringify(message)}\n`);
 const provider = { baseUrl: 'http://localhost:11434/v1', model: 'fixture', apiKeyEnvVar: '', auth: 'none' as const };
-send({ type: 'config:update', config: { agent: { enabled: true, provider, mcpServers: [] } } });
-const start = () => send({ type: 'agent:start', agentRunId: 'conversation', transcript: 'Command.', continueFrom: 'conversation' });
+send({ type: 'config:update', config: { agent: { enabled: true, memoryEnabled: true, provider, mcpServers: [] } } });
+const context = { skillsDirectory: 'unused', memory: { revision: 'start', markdown: '' } };
+const start = () => send({ type: 'agent:start', agentRunId: 'conversation', transcript: 'Command.', continueFrom: 'conversation', context });
 start();
 await until(() => runs.length === 1);
 const old = runs[0];
@@ -74,7 +77,6 @@ const eventCount = events.length;
 old.callbacks.onStatus('Stale status');
 old.callbacks.onFailed('Stale failure');
 old.callbacks.onCompleted('Stale answer', [], []);
-old.callbacks.onMemoryStatus?.('Stale memory');
 assert.equal(events.length, eventCount, 'a replaced execution cannot publish into its reply with the same run id');
 const request = { serverId: 'mail', toolName: 'send', modelToolName: 'mail__send', arguments: {} };
 const auditBefore = audit.length;
@@ -95,6 +97,12 @@ const latestMessages: ModelMessage[] = [{ role: 'assistant', content: 'Latest an
 current.callbacks.onCompleted('Latest answer', [], []);
 current.resolve(latestMessages);
 await until(() => closed.has(1));
+// Both learnings fail, in order: the provider is offline. Only the latest answer is on screen to carry a note.
+old.callbacks.learnMemory?.('Earlier command.');
+current.callbacks.learnMemory?.('Latest command.');
+await until(() => events.some(event => event.type === 'agent:memory-note'));
+assert.equal(events.filter(event => event.type === 'memory:status').length, 2);
+assert.equal(events.filter(event => event.type === 'agent:memory-note').length, 1, 'an earlier answer in the conversation cannot put its memory note on the latest one');
 old.resolve([{ role: 'assistant', content: 'Old answer' }]);
 await until(() => closed.has(0));
 start();
@@ -105,7 +113,9 @@ async function cancel(agentRunId: string): Promise<void> {
   send({ type: 'agent:cancel', agentRunId });
   await until(() => events.slice(cursor).some(event => event.type === 'agent:cancelled' && event.agentRunId === agentRunId));
 }
+send({ type: 'config:update', config: { agent: { enabled: true, memoryEnabled: false, provider, mcpServers: [] } } });
 await cancel('old-conversation');
+runs[2].callbacks.learnMemory?.('Said while memory was being turned off.');
 assert.equal(runs[2].signal.aborted, false, 'cancelling a different run cannot interrupt the active command');
 await cancel('conversation');
 assert.equal(runs[2].signal.aborted, true, 'the correlated cancellation must abort the running command');
@@ -113,5 +123,6 @@ runs[2].resolve(null);
 await until(() => closed.has(2));
 send({ type: 'sidecar:shutdown' });
 await until(() => events.some(event => event.type === 'sidecar:shutdown-complete'));
+assert.equal(memoryRequests, 2, 'a command is not sent for learning once memory is off');
 console.log('Execution ownership contracts passed');
 input.end();

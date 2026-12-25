@@ -463,6 +463,19 @@ describe('Agent Mode runtime shell presentation', () => {
     expect(shell.getPresentedCompletedRunId()).toBeNull();
   });
 
+  it('adds a late memory note only to the answer it belongs to, while that answer is on screen', async () => {
+    const { send, window } = createWindowMock();
+    electronMock.BrowserWindow.mockImplementation(() => window);
+    const shell = await createShell('late-memory-note');
+    shell.prepare();
+
+    shell.showAgentCompleted('run-1', 'Answer', [], []);
+    shell.addAgentNote('run-0', 'Memory was not saved: Memory changed.');
+    expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-completed', toolSummary: [] });
+    shell.addAgentNote('run-1', 'Memory was not saved: Memory changed.');
+    expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-completed', toolSummary: ['Memory was not saved: Memory changed.'] });
+  });
+
   it('shows a reply under the exchange it answers, and a new run on its own', async () => {
     const { send, window } = createWindowMock();
     electronMock.BrowserWindow.mockImplementation(() => window);
