@@ -350,29 +350,83 @@ describe('agent MCP connections', () => {
     });
   });
 
-  test('one failing server fails the command with its own message and aborts the others', async () => {
-    // The second server rejects the token. The first never answers, so its request is only released by the abort.
+  test('one failing server fails the command with its own message and aborts the servers after it', async () => {
+    // The first server rejects the token; the second never answers and must be released by the abort.
     const heldAborted = gate();
+    let heldRequests = 0;
     const held = async (request: Request): Promise<Response> => {
+      heldRequests++;
       await new Promise<void>(resolve => request.signal.addEventListener('abort', () => resolve(), { once: true }));
       heldAborted.open();
       return new Response(null, { status: 499 });
     };
     await withServers([
       async () => chatReply('Done.'),
-      held,
       agentMCPHandler(newMCPFixtureState('rejecting')),
-    ], async ([providerUrl, heldUrl, rejectingUrl]) => {
+      held,
+    ], async ([providerUrl, rejectingUrl, heldUrl]) => {
       const settings = multiServerSettings(providerUrl!, [
-        { name: 'Held Tools', url: heldUrl! },
         { name: 'Rejecting Tools', url: rejectingUrl!, token: 'wrong-secret' },
+        { name: 'Held Tools', url: heldUrl! },
       ]);
       const failure = await errorFrom(runAgent({
         transcript: 'Find it.', settings, signal: new AbortController().signal, fetch: globalThis.fetch,
         onStatus: () => {}, approve: async () => true,
       }));
       expect(failure.message).toBe('MCP server "Rejecting Tools": Request failed (HTTP 401). Check the saved credentials.');
+      expect(heldRequests).toBe(1);
       await heldAborted.opened;
+    });
+  });
+
+  test('when two servers fail, the one first in settings order is reported even if the other fails first', async () => {
+    // The first server fails only after the second has failed; the run must still blame the first.
+    const secondFailed = gate();
+    await withServers([
+      async () => chatReply('Done.'),
+      holdMethod('initialize', secondFailed.opened, () => {}, agentMCPHandler(newMCPFixtureState('first'))),
+      holdMethod('initialize', Promise.resolve(), secondFailed.open, agentMCPHandler(newMCPFixtureState('second'))),
+    ], async ([providerUrl, firstUrl, secondUrl]) => {
+      const settings = multiServerSettings(providerUrl!, [
+        { name: 'First Tools', url: firstUrl!, token: 'wrong-secret' },
+        { name: 'Second Tools', url: secondUrl!, token: 'wrong-secret' },
+      ]);
+      const failure = await errorFrom(runAgent({
+        transcript: 'Find it.', settings, signal: new AbortController().signal, fetch: globalThis.fetch,
+        onStatus: () => {}, approve: async () => true,
+      }));
+      expect(failure.message).toBe('MCP server "First Tools": Request failed (HTTP 401). Check the saved credentials.');
+    });
+  });
+
+  test('a server past the 256-tool limit is reported before a later server that fails to connect', async () => {
+    // 200 + 100 enabled tools exceed the limit at the second server; the third server's failure is never reached.
+    const wideTools = (count: number) => async (request: Request): Promise<Response> => {
+      if (request.method === 'DELETE') return new Response(null, { status: 202 });
+      const body = rpcRequestSchema.parse(await request.json());
+      if (body.method === 'notifications/initialized') return new Response(null, { status: 202 });
+      const headers = { 'Mcp-Session-Id': `wide-${count}` };
+      if (body.method === 'initialize') return Response.json({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-11-25', capabilities: { tools: {} } } }, { headers });
+      return Response.json({ jsonrpc: '2.0', id: body.id, result: { tools: Array.from({ length: count }, (_, index) => ({
+        name: `tool_${index}`, inputSchema: { type: 'object', properties: {} },
+      })) } }, { headers });
+    };
+    await withServers([
+      async () => chatReply('Done.'),
+      wideTools(200),
+      wideTools(100),
+      agentMCPHandler(newMCPFixtureState('rejecting')),
+    ], async ([providerUrl, firstUrl, secondUrl, rejectingUrl]) => {
+      const settings = multiServerSettings(providerUrl!, [
+        { name: 'Wide A', url: firstUrl! },
+        { name: 'Wide B', url: secondUrl! },
+        { name: 'Rejecting', url: rejectingUrl!, token: 'wrong-secret' },
+      ]);
+      const failure = await errorFrom(runAgent({
+        transcript: 'Find it.', settings, signal: new AbortController().signal, fetch: globalThis.fetch,
+        onStatus: () => {}, approve: async () => true,
+      }));
+      expect(failure.message).toBe('Too many enabled MCP tools (maximum 256).');
     });
   });
 });

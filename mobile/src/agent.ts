@@ -4,9 +4,9 @@ import { buildSystemPrompt, buildRuntimeContext } from '@shuddhalekhan/shared/ag
 import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import { APICallError, RetryError, dynamicTool, jsonSchema, type ModelMessage, type Tool } from 'ai';
 import { z } from 'zod';
-import { MCPConnection, jsonObjectSchema } from './mcp';
+import { MCPConnection, jsonObjectSchema, type MCPTool } from './mcp';
 import { parseResponse, requestFailed, UNREACHABLE, type Fetch } from './network';
-import { toolApprovalPolicy, type MobileSettings } from './settings';
+import { toolApprovalPolicy, type MCPServerSettings, type MobileSettings } from './settings';
 import { chatGptEndpoint, chatGptError } from './chatgpt';
 import { agentCredentialsReady } from './providers';
 import { validateEndpoint } from './validation';
@@ -60,59 +60,46 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
     // Routes the run's calls to one ChatGPT prompt cache; it only needs to be unique per run. Other providers get none, as before.
     ...(chatgpt ? { sessionId: `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` } : {}) });
 
-  const enabledServers = settings.mcpServers.filter(server => server.enabled);
-  const connections = enabledServers.map(server => new MCPConnection(server, fetch, settings.allowInsecureHTTP));
   const approvals = new Map<string, { serverName: string; toolName: string }>();
   const tools: Record<string, Tool> = {};
+  // Every enabled server starts connecting at once. Results are still read in settings order below, so the server
+  // blamed for a failure and the 256-tool limit come out as they did when servers connected one at a time.
+  const connecting = new AbortController();
+  const abortConnecting = () => connecting.abort(signal.reason);
+  let servers: Array<{ server: MCPServerSettings; connection: MCPConnection; attempt: Promise<MCPTool[]> }> = [];
   try {
-    // Every enabled server connects at once. The first failure aborts the others; tools are numbered afterwards, in settings order.
     signal.throwIfAborted();
-    const connecting = new AbortController();
-    const abortConnecting = () => connecting.abort(signal.reason);
     signal.addEventListener('abort', abortConnecting, { once: true });
-    const waiting = new Set(connections);
-    // Names the first server in settings order that is still connecting.
-    const announce = () => {
-      const next = connections.find(connection => waiting.has(connection));
-      if (next) status(`Connecting to ${next.server.name}…`);
-    };
-    // Holder, not a plain variable: TypeScript would narrow a `let` assigned only inside the callbacks to its initial value.
-    const outcome: { failure?: { error: unknown } } = {};
-    announce();
-    const discovered = await Promise.all(connections.map(async connection => {
-      try {
-        const found = await connection.connect(connecting.signal);
-        waiting.delete(connection);
-        completedSteps++;
-        announce();
-        return { connection, tools: found };
-      } catch (error) {
-        // After a failure, the other connects end with our own abort; only the first real failure is reported.
-        if (!signal.aborted && !outcome.failure) {
-          // The MCP client's errors are already written for display.
-          outcome.failure = { error: error instanceof Error ? new AgentError(`MCP server "${connection.server.name}": ${error.message}`) : error };
-          connecting.abort();
-        }
-        return { connection, tools: [] };
+    servers = settings.mcpServers.filter(server => server.enabled).map(server => {
+      const connection = new MCPConnection(server, fetch, settings.allowInsecureHTTP);
+      const attempt = connection.connect(connecting.signal).then(discovered => { completedSteps++; return discovered; });
+      // A failure is thrown when the loop reaches its server; until then it must not count as unhandled.
+      attempt.catch(() => {});
+      return { server, connection, attempt };
+    });
+    for (const [position, { server, connection, attempt }] of servers.entries()) {
+      signal.throwIfAborted();
+      status(`Connecting to ${server.name}…`);
+      let discovered;
+      try { discovered = await attempt; }
+      catch (error) {
+        if (signal.aborted || !(error instanceof Error)) throw error;
+        // The MCP client's errors are already written for display.
+        throw new AgentError(`MCP server "${server.name}": ${error.message}`);
       }
-    }));
-    signal.removeEventListener('abort', abortConnecting);
-    signal.throwIfAborted();
-    if (outcome.failure) throw outcome.failure.error;
-    for (const [position, { connection, tools: found }] of discovered.entries()) {
-      for (const [index, tool] of found.entries()) {
-        const policy = toolApprovalPolicy(connection.server, tool.name);
+      for (const [index, tool] of discovered.entries()) {
+        const policy = toolApprovalPolicy(server, tool.name);
         if (policy === 'disabled') continue;
         const name = `mcp_${position + 1}_${index}`;
-        approvals.set(name, { serverName: connection.server.name, toolName: tool.name });
+        approvals.set(name, { serverName: server.name, toolName: tool.name });
         tools[name] = dynamicTool({
-          description: `${connection.server.name}: ${tool.name}. ${tool.description ?? ''}`,
+          description: `${server.name}: ${tool.name}. ${tool.description ?? ''}`,
           inputSchema: jsonSchema(tool.inputSchema),
           needsApproval: policy !== 'alwaysAllow',
           deferLoading: true,
           // A failed call is returned to the model as a tool error, so it can explain or try another way.
           execute: async input => {
-            status(`Using ${humanizeName(tool.name)} from ${connection.server.name}…`);
+            status(`Using ${humanizeName(tool.name)} from ${server.name}…`);
             return connection.call(tool.name, parseResponse(jsonObjectSchema, input), signal);
           },
         });
@@ -147,7 +134,11 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
     signal.throwIfAborted();
     throw displayError(error, chatgpt);
   } finally {
-    await Promise.allSettled(connections.map(connection => connection.close()));
+    // Connects still running end before any session closes, so a session id received late is still deleted.
+    signal.removeEventListener('abort', abortConnecting);
+    connecting.abort();
+    await Promise.allSettled(servers.map(({ attempt }) => attempt));
+    await Promise.allSettled(servers.map(({ connection }) => connection.close()));
   }
 }
 
