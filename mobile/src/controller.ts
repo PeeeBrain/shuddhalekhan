@@ -1,14 +1,15 @@
 import type { RecordingCue } from '@shuddhalekhan/shared/recording-cue';
 import { AGENT_MAX_STEPS, type AgentStep } from '@shuddhalekhan/shared/agent-loop';
+import { prewarmConnection } from '@shuddhalekhan/shared/prewarm';
 import type { ModelMessage } from 'ai';
 import { runAgent, type ToolApproval } from './agent';
 import { parseAgentActivityLink, type AgentActivityPort, type AgentActivityUpdate } from './agent-activity';
 import type { Fetch } from './network';
 import { defaultSettings, settingsError, type MobileSettings } from './settings';
 import { inOutputScript, transcribe, validateTranscript } from './transcription';
-import type { ChatGptAuth } from './chatgpt';
+import { chatGptEndpoint, type ChatGptAuth } from './chatgpt';
 import type { KeyboardSessionEvent } from './keyboard-session';
-import { recordingLimitSeconds } from './providers';
+import { recordingLimitSeconds, transcriptionEndpoint, transcriptionReady } from './providers';
 import type { DictationPreferences } from './dictation-preference-schema';
 
 export const SAVED_ANSWER_KEPT = 'Couldn’t remove the saved Agent answer.';
@@ -164,8 +165,17 @@ export class MobileController {
       active.signal.throwIfAborted();
       if (this.operation?.captureFailure) throw this.operation.captureFailure;
       this.update({ phase: 'recording', recordingStartedAt: Date.now(), status: intent === 'dictation' ? 'Recording dictation…' : 'Recording agent command…' });
+      // iOS keeps an idle connection for 10 s or more, so most recordings end with the speech service already connected.
+      const { transcriptionSource, transcriptionProvider, transcriptionKey } = this.state.settings;
+      const signedIn = transcriptionProvider === 'google-cloud-speech-v2' ? transcriptionReady(this.state.settings) : transcriptionKey !== '';
+      if (!localOnly && transcriptionSource !== 'on-device' && signedIn) this.openConnection(active.signal, transcriptionEndpoint);
     } catch (error) { await this.finish(active, error, !(error instanceof RecordingInterruptedError)); }
   };
+
+  /** Connects to a service the current recording will need. It can only save time: incomplete settings are reported by the real request. */
+  private openConnection(signal: AbortSignal, endpoint: (settings: MobileSettings) => string) {
+    try { void prewarmConnection(endpoint(this.state.settings), this.ports.fetch, signal); } catch { /* No usable address yet. */ }
+  }
 
   stopRecording = async () => {
     const operation = this.operation;
@@ -173,6 +183,11 @@ export class MobileController {
     if (!operation || this.state.phase !== 'recording' || operation.controller.signal.aborted || operation.kind === 'finishing') return;
     const active = operation.controller;
     this.update({ phase: 'transcribing', status: 'Transcribing…' });
+    // The Agent model is the next request after recognition, on this phone or not.
+    const { agentProvider, agentEndpoint, agentKey } = this.state.settings;
+    if (this.state.intent === 'agent' && (agentProvider === 'chatgpt' || agentKey !== '')) {
+      this.openConnection(active.signal, () => agentProvider === 'chatgpt' ? chatGptEndpoint : agentEndpoint);
+    }
     let stopCue: Promise<void> | undefined;
     try {
       const audio = await this.ports.recorder.stop(() => {
