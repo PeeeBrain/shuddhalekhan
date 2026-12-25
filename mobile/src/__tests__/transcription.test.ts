@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, setSystemTime } from 'bun:test';
 import { transcribe } from '../transcription';
 import { defaultSettings, type MobileSettings } from '../settings';
 import { recordingLimitSeconds } from '../providers';
@@ -266,6 +266,52 @@ describe('provider request contracts', () => {
         await expect(dictate()).resolves.toBe('after rotation');
         expect(tokenRequests).toBe(2);
         expect(authorizations.at(-1)).toBe('Bearer replacement');
+      });
+    });
+
+    test('signs in again near expiry, after the clock goes back, or without a usable lifetime', async () => {
+      const start = Date.now();
+      const signIns = async (name: string, expiresIn: unknown, laterMs: number) => {
+        let tokenRequests = 0;
+        await withServer(request => {
+          if (new URL(request.url).pathname === '/token') { tokenRequests++; return Response.json({ access_token: 'token', expires_in: expiresIn }); }
+          return Response.json({ results: [{ alternatives: [{ transcript: 'ok' }] }] });
+        }, async url => {
+          const config = googleSettings(googleCredential(`${name}@project.iam.gserviceaccount.com`));
+          const dictate = () => transcribe({ audio: audio(), settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
+            signGoogleJwt: async () => 'signature' });
+          setSystemTime(start);
+          await dictate();
+          setSystemTime(start + laterMs);
+          await dictate();
+        });
+        return tokenRequests;
+      };
+      try {
+        expect(await signIns('inside', 3600, 3_539_000)).toBe(1);
+        expect(await signIns('margin', 3600, 3_540_000)).toBe(2);
+        expect(await signIns('clock', 3600, -1_000)).toBe(2);
+        expect(await signIns('missing', undefined, 0)).toBe(2);
+        expect(await signIns('text', '3600', 0)).toBe(2);
+      } finally {
+        setSystemTime();
+      }
+    });
+
+    test('a new token that Google rejects is not kept', async () => {
+      let rejected = true;
+      let tokenRequests = 0;
+      await withServer(request => {
+        if (new URL(request.url).pathname === '/token') { tokenRequests++; return Response.json({ access_token: 'token', expires_in: 3600 }); }
+        return rejected ? new Response('', { status: 401 }) : Response.json({ results: [{ alternatives: [{ transcript: 'fixed' }] }] });
+      }, async url => {
+        const config = googleSettings(googleCredential('rejected@project.iam.gserviceaccount.com'));
+        const dictate = () => transcribe({ audio: audio(), settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
+          signGoogleJwt: async () => 'signature' });
+        await expect(dictate()).rejects.toThrow('HTTP 401');
+        rejected = false;
+        await expect(dictate()).resolves.toBe('fixed');
+        expect(tokenRequests).toBe(2);
       });
     });
 

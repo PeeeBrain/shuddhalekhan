@@ -51,14 +51,21 @@ export function createGoogleCloudSpeechTranscriber(
           : 'Application Default Credentials could not be found. Configure ADC before recording.');
       }
       const cachedToken = cachedAccessToken(credential);
-      const accessToken = cachedToken ?? await obtainAccessToken(credential, signal);
+      const recognizeWith = async (accessToken: string) => {
+        try {
+          return await recognize(audio, recognition, config, accessToken, signal);
+        } catch (error) {
+          if (error instanceof TranscriptionFailure && error.status === 401) dropAccessToken(accessToken);
+          throw error;
+        }
+      };
+      if (cachedToken === null) return recognizeWith(await obtainAccessToken(credential, signal));
       try {
-        return await recognize(audio, recognition, config, accessToken, signal);
+        return await recognizeWith(cachedToken);
       } catch (error) {
         // Google can revoke a token before its stated expiry. Replace a rejected cached token once; a rejected new token fails as before.
-        if (cachedToken === null || !(error instanceof TranscriptionFailure) || error.status !== 401) throw error;
-        dropAccessToken(cachedToken);
-        return recognize(audio, recognition, config, await obtainAccessToken(credential, signal), signal);
+        if (!(error instanceof TranscriptionFailure) || error.status !== 401) throw error;
+        return recognizeWith(await obtainAccessToken(credential, signal));
       }
     },
   };

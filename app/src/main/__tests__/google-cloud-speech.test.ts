@@ -151,6 +151,44 @@ describe('Google Cloud Speech-to-Text v2', () => {
     expect(fetchMock.mock.calls.at(-1)?.[1]?.headers).toEqual({ Authorization: 'Bearer replacement-token', 'Content-Type': 'application/json' });
   });
 
+  it('signs in again when a token is near expiry, the clock went back, or Google gave no usable lifetime', async () => {
+    const start = Date.now();
+    const clock = spyOn(Date, 'now');
+    const signIns = async (name: string, expiresIn: unknown, laterMs: number) => {
+      const fetchMock = mock(async (url: string) => url === TOKEN_URL
+        ? Response.json({ access_token: 'token', expires_in: expiresIn })
+        : Response.json({ results: [{ alternatives: [{ transcript: 'ok' }] }] }));
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      const transcriber = createGoogleCloudSpeechTranscriber(CONFIG, credentialFor(`${name}@sample-project-123.iam.gserviceaccount.com`));
+      clock.mockReturnValue(start);
+      await transcriber.transcribe({ audio: new Uint8Array([1]), recognition: RECOGNITION });
+      clock.mockReturnValue(start + laterMs);
+      await transcriber.transcribe({ audio: new Uint8Array([2]), recognition: RECOGNITION });
+      return tokenRequests(fetchMock);
+    };
+    try {
+      expect(await signIns('inside', 3600, 3_539_000)).toBe(1);
+      expect(await signIns('margin', 3600, 3_540_000)).toBe(2);
+      expect(await signIns('clock', 3600, -1_000)).toBe(2);
+      expect(await signIns('missing', undefined, 0)).toBe(2);
+      expect(await signIns('text', '3600', 0)).toBe(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('does not keep a new token that Google rejects', async () => {
+    const fetchMock = fetch as unknown as ReturnType<typeof mock>;
+    let rejected = true;
+    fetchMock.mockImplementation(async (url: string) => url === TOKEN_URL ? Response.json({ access_token: 'token', expires_in: 3600 })
+      : rejected ? new Response('', { status: 401 }) : Response.json({ results: [{ alternatives: [{ transcript: 'fixed' }] }] }));
+    const transcriber = createGoogleCloudSpeechTranscriber(CONFIG, credentialFor('rejected@sample-project-123.iam.gserviceaccount.com'));
+    await expect(transcriber.transcribe({ audio: new Uint8Array([1]), recognition: RECOGNITION })).rejects.toThrow('rejected');
+    rejected = false;
+    await expect(transcriber.transcribe({ audio: new Uint8Array([2]), recognition: RECOGNITION })).resolves.toBe('fixed');
+    expect(tokenRequests(fetchMock)).toBe(2);
+  });
+
   it('never reuses a token minted for different credentials', async () => {
     const fetchMock = fetch as unknown as ReturnType<typeof mock>;
     fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'token-for-first', expires_in: 3600 }))

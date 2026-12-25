@@ -41,12 +41,14 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
       autoDecodingConfig: {}, languageCodes: [languageLocale(language)], model: settings.transcriptionModel,
       ...(terms.length ? { adaptation: { phraseSets: [{ inlinePhraseSet: { phrases: terms.map(value => ({ value })) } }] } } : {}),
     }, content });
-    const headers = (key: string) => ({ 'Content-Type': 'application/json', ...bearerHeaders(key) });
-    const data = await send(body, headers(token)).catch(async (error: unknown) => {
+    const sendWith = (key: string) => send(body, { 'Content-Type': 'application/json', ...bearerHeaders(key) }).catch((error: unknown) => {
+      if (error instanceof Error && error.message === requestFailed(401)) dropGoogleToken(key);
+      throw error;
+    });
+    const data = await sendWith(token).catch(async (error: unknown) => {
       // Google can revoke a token before its expiry: replace a rejected cached token once. A rejected new token fails as before.
       if (cachedToken === null || !(error instanceof Error) || error.message !== requestFailed(401)) throw error;
-      dropGoogleToken(cachedToken);
-      return send(body, headers(await googleAccessToken({ settings, signal, fetch, signGoogleJwt })));
+      return sendWith(await googleAccessToken({ settings, signal, fetch, signGoogleJwt }));
     });
     const result = parseResponse(z.object({ results: z.array(z.object({ alternatives: z.array(z.object({ transcript: z.string() })).default([]) })).default([]) }), data);
     text = result.results.map(result => result.alternatives[0]?.transcript ?? '').join(' ');
