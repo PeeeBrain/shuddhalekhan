@@ -50,6 +50,8 @@ describe('Agent context IPC and run lifecycle', () => {
     invoke('memory:clear', getMemory().revision);
     manager.handleMemoryEvent({ ...proposal, revision: runSnapshot.revision });
     expect(replies[1].saved).toBe(false);
+    // A refused save still tells the sidecar what memory is now, so the next learning does not reuse the old revision.
+    expect(savedMemory).toEqual({ revision: getMemory().revision, markdown: '' });
     expect(getMemory().facts).toEqual([]);
     const beforeShutdown = getMemory();
     manager.invalidateMemory();

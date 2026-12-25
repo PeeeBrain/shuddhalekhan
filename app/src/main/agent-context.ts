@@ -108,8 +108,9 @@ export function registerAgentContextIpcHandlers(directory: string, deps: {
         : event.agentRunId !== deps.getActiveAgentRunId() || !deps.getConfig().agent.enabled || !deps.getConfig().agent.memoryEnabled
           ? { saved: false, message: 'Memory learning is disabled or this run is no longer active.' }
           : memory.commit(parsed.data.revision, parsed.data.updates);
-      const saved = result.saved ? memory.snapshot() : undefined;
-      deps.reply(event.agentRunId, event.requestId, result, saved && { revision: saved.revision, markdown: saved.markdown });
+      // Always what memory is now, so a refused save (edited or cleared meanwhile) does not leave the next learning on a stale revision.
+      const current = memory.snapshot();
+      deps.reply(event.agentRunId, event.requestId, result, current.error ? undefined : { revision: current.revision, markdown: current.markdown });
       if (event.agentRunId === deps.getActiveAgentRunId() && deps.getConfig().agent.memoryEnabled) publish();
     },
   };
