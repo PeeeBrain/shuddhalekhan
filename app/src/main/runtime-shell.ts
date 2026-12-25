@@ -123,6 +123,8 @@ export class RuntimeShell {
     stream: null,
   };
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A delta arrived inside the stream interval and waits for the trailing publish. */
+  private agentStreamPending = false;
   private readonly windows;
 
   private recordingHandlers: RecordingHandlers | null = null;
@@ -369,13 +371,23 @@ export class RuntimeShell {
     this.agentResponseHeight = Math.max(this.agentResponseHeight, AGENT_RESPONSE_BASE_HEIGHT);
     this.agentStream = { agentRunId, steps };
     // Every delta carries all the steps, and each publish re-sends and
-    // re-parses it, so tokens coalesce: publish now, then at most once per interval.
-    if (this.agentTimers.stream && !closesApproval) return;
+    // re-parses them, so tokens coalesce: publish now, and let deltas inside
+    // the interval wait for one trailing publish that carries the latest steps.
+    if (this.agentTimers.stream && !closesApproval) {
+      this.agentStreamPending = true;
+      return;
+    }
+    this.publishAgentStream();
+  }
+
+  /** Publishes the live stream and opens the interval the next publish waits for. */
+  private publishAgentStream(): void {
+    this.clearAgentTimer('stream');
+    this.agentStreamPending = false;
     this.republish();
-    if (this.agentTimers.stream) return;
     this.agentTimers.stream = this.timers.setTimeoutFn(() => {
       this.agentTimers.stream = null;
-      this.republish();
+      if (this.agentStreamPending) this.publishAgentStream();
     }, AGENT_STREAM_PUBLISH_INTERVAL_MS);
   }
 
