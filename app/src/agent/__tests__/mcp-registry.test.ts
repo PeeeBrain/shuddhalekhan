@@ -313,6 +313,55 @@ describe('McpRegistry', () => {
     await snapshot.close();
     await registry.close();
   });
+
+  it('A server that never finishes connecting delays only the first command, and still joins later', async () => {
+    let releaseConnection: ((connection: McpClientConnection) => void) | undefined;
+    const ports = makePorts({});
+    ports.mcpClientFactory.connect = async () => new Promise<McpClientConnection>((resolve) => {
+      releaseConnection = resolve;
+    });
+    const registry = new McpRegistry(ports);
+    await registry.updateConfig(baseConfig as never);
+
+    expect(await registry.settle(10)).toEqual({ connected: 0, enabled: 1 });
+    // The second command must not wait out the same hung attempt again; the sentinel only wins if it does.
+    const sentinel = new Promise<string>((resolve) => setTimeout(() => resolve('still waiting'), 1000));
+    const second = await Promise.race([registry.settle(60_000).then(() => 'returned'), sentinel]);
+    expect(second).toBe('returned');
+
+    releaseConnection?.(new FakeConnection({ search: makeTool('search') }));
+    expect(await registry.settle(1000)).toEqual({ connected: 1, enabled: 1 });
+    const snapshot = registry.createRunSnapshot();
+    expect(Object.keys(snapshot.tools)).toEqual(['srv1__search']);
+    await snapshot.close();
+    await registry.close();
+  });
+
+  it('gives a fresh connection attempt its own budget after a config change', async () => {
+    let releaseHung: ((connection: McpClientConnection) => void) | undefined;
+    let connectionNumber = 0;
+    const ports = makePorts({});
+    ports.mcpClientFactory.connect = async () => {
+      connectionNumber += 1;
+      if (connectionNumber === 1) return new Promise<McpClientConnection>((resolve) => {
+        releaseHung = resolve;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return new FakeConnection({ search: makeTool('search') });
+    };
+    const registry = new McpRegistry(ports);
+    await registry.updateConfig(baseConfig as never);
+    expect(await registry.settle(10)).toEqual({ connected: 0, enabled: 1 });
+
+    await registry.updateConfig(withServer({
+      transport: { type: 'http', url: 'http://localhost:4000/mcp', redirect: 'error' },
+    }) as never);
+    // The replacement is still connecting when settle starts; it must be waited for, not skipped as already waited.
+    expect(await registry.settle(1000)).toEqual({ connected: 1, enabled: 1 });
+
+    releaseHung?.(new FakeConnection({}));
+    await registry.close();
+  });
 });
 
 class FakeConnection implements McpClientConnection {
