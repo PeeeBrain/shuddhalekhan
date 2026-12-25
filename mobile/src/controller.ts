@@ -9,7 +9,7 @@ import { defaultSettings, settingsError, type MobileSettings } from './settings'
 import { inOutputScript, transcribe, validateTranscript } from './transcription';
 import { chatGptEndpoint, type ChatGptAuth } from './chatgpt';
 import type { KeyboardSessionEvent } from './keyboard-session';
-import { recordingLimitSeconds } from './providers';
+import { agentCredentialsReady, recordingLimitSeconds, transcriptionEndpoint, transcriptionReady } from './providers';
 import type { DictationPreferences } from './dictation-preference-schema';
 
 export const SAVED_ANSWER_KEPT = 'Couldn’t remove the saved Agent answer.';
@@ -165,8 +165,15 @@ export class MobileController {
       active.signal.throwIfAborted();
       if (this.operation?.captureFailure) throw this.operation.captureFailure;
       this.update({ phase: 'recording', recordingStartedAt: Date.now(), status: intent === 'dictation' ? 'Recording dictation…' : 'Recording agent command…' });
+      // iOS keeps an idle connection for 10 s or more, so most recordings end with the speech service already connected.
+      if (!localOnly && this.state.settings.transcriptionSource !== 'on-device' && transcriptionReady(this.state.settings)) this.openConnection(active.signal, transcriptionEndpoint);
     } catch (error) { await this.finish(active, error, !(error instanceof RecordingInterruptedError)); }
   };
+
+  /** Connects to a service the current recording will need. It can only save time: incomplete settings are reported by the real request. */
+  private openConnection(signal: AbortSignal, endpoint: (settings: MobileSettings) => string) {
+    try { void prewarmConnection(endpoint(this.state.settings), this.ports.fetch, signal); } catch { /* No usable address yet. */ }
+  }
 
   stopRecording = async () => {
     const operation = this.operation;
@@ -174,6 +181,11 @@ export class MobileController {
     if (!operation || this.state.phase !== 'recording' || operation.controller.signal.aborted || operation.kind === 'finishing') return;
     const active = operation.controller;
     this.update({ phase: 'transcribing', status: 'Transcribing…' });
+    // The Agent model is the next request after recognition, on this phone or not.
+    const { agentProvider, agentEndpoint } = this.state.settings;
+    if (this.state.intent === 'agent' && (agentProvider === 'chatgpt' || agentCredentialsReady(this.state.settings))) {
+      this.openConnection(active.signal, () => agentProvider === 'chatgpt' ? chatGptEndpoint : agentEndpoint);
+    }
     let stopCue: Promise<void> | undefined;
     try {
       const audio = await this.ports.recorder.stop(() => {
@@ -189,8 +201,6 @@ export class MobileController {
         if (!this.ports.transcribeOnDevice) throw new Error('Install the updated app to use on-device Parakeet.');
         transcript = validateTranscript((await this.ports.transcribeOnDevice(active.signal, this.state.settings.language)).trim(), true);
       } else {
-        // The Agent model is the next request after recognition: its connection opens while the audio is recognized.
-        if (this.state.intent === 'agent') void prewarmConnection(this.state.settings.agentProvider === 'chatgpt' ? chatGptEndpoint : this.state.settings.agentEndpoint, this.ports.fetch, active.signal);
         transcript = await transcribe({ audio, settings: this.state.settings, fetch: this.ports.fetch, signal: active.signal, signGoogleJwt: this.ports.signGoogleJwt });
       }
       if (operation.dictation && this.ports.formatDictation) {
