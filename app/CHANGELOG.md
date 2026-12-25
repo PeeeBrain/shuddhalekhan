@@ -7,6 +7,8 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- Cloud Dictation and Agent Mode voice commands upload about a tenth as much audio to OpenAI, Azure Speech, Google Cloud Speech and Sarvam, encoded as Opus while you speak, so the text arrives sooner on slow connections. Local and self-hosted engines still receive the same WAV as before.
+- Cloud Dictation and Agent Mode with OpenAI or Sarvam send the audio while you speak instead of after you stop, so the text arrives sooner and long recordings no longer take longer to upload. A recording you cancel may already have been partly sent. If sending fails midway, the whole recording is sent when you stop, as before.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 
