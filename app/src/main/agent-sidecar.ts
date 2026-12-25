@@ -141,8 +141,8 @@ export class AgentSidecarManager {
     });
   }
 
-  sendMemoryResult(agentRunId: string, requestId: string, result: AgentMemoryCommitResult): void {
-    this.sendOrQueue({ type: 'memory:commit-result', agentRunId, requestId, result });
+  sendMemoryResult(agentRunId: string, requestId: string, result: AgentMemoryCommitResult, revision?: string): void {
+    this.sendOrQueue({ type: 'memory:commit-result', agentRunId, requestId, result, ...(revision ? { revision } : {}) });
   }
 
   stop(): Promise<void> {

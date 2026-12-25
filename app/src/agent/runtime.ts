@@ -12,7 +12,6 @@ import { COMPUTER_USE_INSTRUCTIONS } from './computer-use';
 import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
 import { BROWSER_USE_INSTRUCTIONS } from './browser-use';
 import { createSkillTools } from './skills';
-import { learnAgentMemory } from './memory';
 
 export type { ToolApprovalDecision };
 
@@ -30,7 +29,8 @@ export interface AgentRuntimeCallbacks {
   onAudit?(eventType: string, payload?: Record<string, unknown>): void;
   commitMemory?(revision: string, updates: AgentMemoryUpdate[]): Promise<AgentMemoryCommitResult>;
   onMemoryStatus?(status: string): void;
-  shouldLearnMemory?(): boolean;
+  /** Called once the answer is completed, with the command and the memory it was answered from. Learning runs after the answer is shown, so the caller owns it. */
+  learnMemory?(command: string, memory: NonNullable<AgentRunContext['memory']>): void;
 }
 
 export interface ToolApprovalRequest {
@@ -152,16 +152,13 @@ export async function runAgent(
       callbacks,
     );
 
-    if (memory && callbacks.shouldLearnMemory?.() !== false) {
-      const memoryNotice = await learnAgentMemory({ agentRunId, transcript, config, memory, storedApiKey, signal, callbacks });
-      if (memoryNotice) toolSummary.push(memoryNotice);
-    }
     signal.throwIfAborted();
     callbacks.onAudit?.("run_completed", {
       response: finalResponse,
       toolSummary,
     });
     callbacks.onCompleted(finalResponse, toolSummary, loop.steps);
+    if (memory) callbacks.learnMemory?.(transcript, memory);
     return loop.messages;
   } catch (err) {
     if (signal.aborted) {

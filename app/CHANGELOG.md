@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- With memory on, Agent Mode answers without waiting for memory: the answer shows Done, with Dismiss and reply, as soon as it is written, and anything it learns is saved a moment later. A note on the answer says if the save failed.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 

@@ -86,6 +86,8 @@ export type SidecarEvent =
   | { type: 'native:closed'; requestId: string }
   | { type: 'memory:propose'; agentRunId: string; requestId: string; revision: string; updates: AgentMemoryUpdate[] }
   | { type: 'memory:status'; agentRunId: string; status: string }
+  /** Automatic learning finished after its answer; `response` names the answer the note belongs to. */
+  | { type: 'agent:memory-note'; agentRunId: string; response: string; note: string }
   | { type: 'provider:test-result'; requestId: string; result: AgentProviderTestResult }
   /** The agent browser is open and streams its page on this localhost port; it outlives runs until `browser:closed`. */
   | { type: 'browser:live'; port: number }
@@ -145,7 +147,7 @@ export type ApprovalDecisionMessage = {
 };
 
 export type ElectronToSidecarMessage =
-  | { type: 'memory:commit-result'; agentRunId: string; requestId: string; result: AgentMemoryCommitResult }
+  | { type: 'memory:commit-result'; agentRunId: string; requestId: string; result: AgentMemoryCommitResult; revision?: string }
   | { type: 'provider:test'; requestId: string; provider: AgentProviderConfig; apiKey?: string }
   | { type: 'provider:cancel-test'; requestId: string }
   /** The user drives the agent browser in a visible window: the running command stops, the browser session stays. */
@@ -182,8 +184,10 @@ export function parseElectronMessage(line: string): ElectronToSidecarMessage | n
       return result.success ? result.data : null;
     }
     case 'memory:commit-result': {
+      // `revision` is the memory revision after a save; the sidecar names it in later learnings that began before it.
       const result = z.object({ type: z.literal('memory:commit-result'), agentRunId: z.string().min(1), requestId: z.string().min(1),
         result: z.discriminatedUnion('saved', [z.object({ saved: z.literal(true), message: z.string().optional() }), z.object({ saved: z.literal(false), message: z.string() })]),
+        revision: z.string().optional(),
       }).safeParse(parsed);
       return result.success ? result.data : null;
     }

@@ -97,6 +97,8 @@ export function createSidecarEventRouter(deps: SidecarEventRouterDeps): SidecarE
       deps.presenter.completed(event.agentRunId, event.response, event.toolSummary, event.steps);
       deps.onAgentTerminal?.(event.agentRunId);
     }),
+    // Learning finishes after the answer: the note joins that answer's card only while it is still shown.
+    'agent:memory-note': event => deps.presenter.memoryNote(event.agentRunId, event.response, event.note),
     'agent:failed': whenEnded((event) => {
       console.error(`Agent run ${event.agentRunId} failed: ${event.error}`);
       deps.presenter.failed(event.agentRunId, event.error);

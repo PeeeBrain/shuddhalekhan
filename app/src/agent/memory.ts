@@ -6,6 +6,10 @@ import { providerDiagnostic } from './provider-diagnostic';
 import type { AppConfig } from '../types/ipc';
 import type { AgentRuntimeCallbacks } from './runtime';
 
+/** Learning runs after its answer, so it reports through these alone; the answer's callbacks may already be done. */
+export type LearningCallbacks = Pick<AgentRuntimeCallbacks, 'commitMemory' | 'onAudit' | 'onMemoryStatus'>;
+
+/** Resolves with the note to show on the answer's card, if there is one. Errors are notes, never a failed answer. */
 export async function learnAgentMemory(args: {
   agentRunId: string;
   transcript: string;
@@ -13,7 +17,7 @@ export async function learnAgentMemory(args: {
   memory: NonNullable<AgentRunContext['memory']>;
   storedApiKey?: string;
   signal: AbortSignal;
-  callbacks: AgentRuntimeCallbacks;
+  callbacks: LearningCallbacks;
 }): Promise<string | undefined> {
   const { agentRunId, transcript, config, memory, storedApiKey, signal, callbacks } = args;
   if (!callbacks.commitMemory || signal.aborted) return;

@@ -1,8 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runAgent } from '../runtime';
 import type { AgentRuntimeCallbacks } from '../runtime';
+import { learnAgentMemory } from '../memory';
 
 const streamTextMock = mock();
+const generateTextMock = mock();
 const isStepCountMock = mock((n: number) => ({ stepCount: n }));
 const createMCPClientMock = mock();
 const actualAi = { ...await import('ai') };
@@ -10,6 +15,8 @@ const actualMcp = { ...await import('@ai-sdk/mcp') };
 
 mock.module('ai', () => ({
   streamText: streamTextMock,
+  generateText: generateTextMock,
+  Output: actualAi.Output,
   isStepCount: isStepCountMock,
 }));
 
@@ -42,6 +49,7 @@ const baseConfig = {
 describe('runAgent', () => {
   beforeEach(() => {
     streamTextMock.mockClear();
+    generateTextMock.mockReset();
     isStepCountMock.mockClear();
     createMCPClientMock.mockClear();
     delete process.env.OPENROUTER_API_KEY;
@@ -292,6 +300,40 @@ describe('runAgent', () => {
       [],
       [],
     );
+  });
+
+  it('completes the answer while memory learning still waits on its model, then saves what it learned', async () => {
+    process.env.OPENROUTER_API_KEY = 'sk-test';
+    streamTextMock.mockImplementation(() => makeStreamResult({
+      text: 'The answer is 42.', steps: [{ toolCalls: [], toolResults: [] }], toolCalls: [], toolResults: [],
+    }));
+    let finishLearning: (value: unknown) => void = () => undefined;
+    generateTextMock.mockReturnValue(new Promise(resolve => { finishLearning = resolve; }));
+    const commitMemory = mock(async () => ({ saved: true as const }));
+    const callbacks = makeCallbacks();
+    const config = { ...baseConfig, agent: { ...baseConfig.agent, memoryEnabled: true } };
+    const context = { skillsDirectory: mkdtempSync(join(tmpdir(), 'skills-')), memory: { revision: '0:start', markdown: '' } };
+    const learnings: Array<Promise<unknown>> = [];
+    let answered = false;
+    callbacks.onCompleted = mock(() => { answered = true; });
+
+    const run = runAgent('run-1', 'My name is Asha.', config as never, {}, new AbortController().signal, {
+      ...callbacks,
+      commitMemory,
+      learnMemory: (command, memory) => learnings.push(learnAgentMemory({
+        agentRunId: 'run-1', transcript: command, config: config as never, memory, signal: new AbortController().signal,
+        callbacks: { commitMemory, onAudit: callbacks.onAudit },
+      })),
+    }, undefined, context);
+    // Yields once so anything still awaiting the model would have run; learning is pending, so the answer must not wait for it.
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(answered).toBe(true);
+    expect(commitMemory).not.toHaveBeenCalled();
+    await run;
+    finishLearning({ usage: { inputTokens: 1, outputTokens: 1 }, output: { updates: [{ previous: null, text: 'The user is called Asha.' }] } });
+    await learnings[0];
+    expect(commitMemory).toHaveBeenCalledWith('0:start', [{ previous: null, text: 'The user is called Asha.' }]);
   });
 });
 

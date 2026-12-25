@@ -134,6 +134,8 @@ let cachedAgentEnabled = getConfig().agent.enabled;
 let activeAgentRun: { id: string } | null = null;
 /** Set when an Agent recording begins over a completed answer; that command continues the conversation. */
 let continueFromRunId: string | null = null;
+/** The run whose answer was last completed: its learning may still be saved until another command starts. */
+let answeredRunId: string | null = null;
 /** The provider of the latest run, which is the one on the card; a reply to another provider's answer starts fresh. */
 let lastRunProvider: string | null = null;
 let providerTestRevision = 0;
@@ -179,7 +181,9 @@ const sidecarEventRouter = createSidecarEventRouter({
   recordMcpStatus: (status) => mcpStatusStore.record(status),
   onMemoryEvent: event => agentContext.handleMemoryEvent(event),
   onAgentTerminal: (agentRunId) => {
-    if (activeAgentRun?.id === agentRunId) activeAgentRun = null;
+    if (activeAgentRun?.id !== agentRunId) return;
+    activeAgentRun = null;
+    answeredRunId = agentRunId;
   },
   onBrowser: port => showBrowser(port),
 });
@@ -220,8 +224,9 @@ const agentSidecar = new AgentSidecarManager(sidecarEventRouter.handle, {
 const agentContext = registerAgentContextIpcHandlers(getPersistentStoreDirectory(), {
   getConfig,
   setAgent: agent => { setConfig('agent', agent); publishAgentConfig(); },
-  getActiveAgentRunId: () => activeAgentRun?.id ?? null,
-  reply: (agentRunId, requestId, result) => agentSidecar.sendMemoryResult(agentRunId, requestId, result),
+  // Learning starts once its answer is shown, so that answer's run still accepts what it learns until another command starts.
+  getActiveAgentRunId: () => activeAgentRun?.id ?? answeredRunId,
+  reply: (agentRunId, requestId, result, revision) => agentSidecar.sendMemoryResult(agentRunId, requestId, result, revision),
   publish: snapshot => getSettingsWindow()?.webContents.send('memory:changed', snapshot),
 });
 registerPluginIpcHandlers(getPersistentStoreDirectory(), {
@@ -615,6 +620,7 @@ async function startAgentRun(text: string, config: AppConfig): Promise<void> {
   // A reply is part of the run it answers: one audit entry and one conversation on the card.
   const execution = { id: continueFrom ?? randomUUID() };
   const agentRunId = execution.id;
+  if (agentRunId !== answeredRunId) answeredRunId = null;
   activeAgentRun = execution;
   runtimeShell.startAgentTurn(agentRunId, text);
   let apiKey: string | undefined;

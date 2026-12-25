@@ -427,6 +427,14 @@ export class RuntimeShell {
     this.republish();
   }
 
+  /** A note that arrives after the answer's card is up joins it, if that answer is still the one on screen. */
+  addAgentNote(agentRunId: string, response: string, note: string): void {
+    const terminal = this.agentTerminal;
+    if (terminal?.phase !== 'completed' || terminal.agentRunId !== agentRunId || terminal.response !== response) return;
+    this.agentTerminal = { ...terminal, toolSummary: [...terminal.toolSummary, note] };
+    this.republish();
+  }
+
   showAgentFailed(agentRunId: string | null, message: string): void {
     this.clearAgentTimers();
     this.agentStatus = null;
