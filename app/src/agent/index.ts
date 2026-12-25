@@ -8,7 +8,7 @@ import { createInterface } from 'readline';
 import { randomUUID } from 'crypto';
 import { logSidecar, parseElectronMessage, writeJsonLine } from './protocol';
 import { runAgent } from './runtime';
-import { learnAgentMemory } from './memory';
+import { AgentMemoryLearner } from './memory-learner';
 import { testAgentProvider } from './provider-test';
 import { failedProviderTest } from '../shared/agent-provider';
 import type { ModelMessage } from 'ai';
@@ -17,7 +17,6 @@ import type { ApprovalDecisionMessage, ConfigUpdateMessage } from './protocol';
 import type { ToolApprovalDecision, ToolApprovalRequest } from './runtime';
 import { AgentAuditStore } from './audit';
 import { McpRegistry } from './mcp-registry';
-import { AgentMemoryCommitter } from './memory-committer';
 import { RUN_SETTLE_TIMEOUT_MS, SIDECAR_EXIT_TIMEOUT_MS } from '../shared/agent-timeouts';
 import type { AgentRunContext } from '../shared/agent-context';
 import {
@@ -188,14 +187,8 @@ let pendingApproval: PendingApproval | null = null;
 let approvalQueue: Promise<void> = Promise.resolve();
 let configUpdateQueue: Promise<void> = Promise.resolve();
 let shutdownPromise: Promise<void> | null = null;
-/**
- * Automatic memory learning runs after its answer is shown, one save at a time. A reply continues the answer and keeps it;
- * a new command, turning the agent or memory off, and shutdown end it. A learning that is ended before its turn never asks the model.
- */
-const learnings = new Set<{ agentRunId: string; controller: AbortController }>();
-let learningQueue: Promise<void> = Promise.resolve();
 const auditStore = new AgentAuditStore();
-const memoryCommitter = new AgentMemoryCommitter(writeJsonLine);
+const memoryLearner = new AgentMemoryLearner(writeJsonLine, (agentRunId, eventType, payload) => auditStore.record(agentRunId, eventType, payload));
 const oauthRedirectFactory = new SidecarOAuthRedirectFactory();
 const mcpRegistry = new McpRegistry({
   mcpClientFactory: new AisdkMcpClientFactory(oauthRedirectFactory),
@@ -305,7 +298,7 @@ function handleLine(line: string): void {
       const previousComputerUse = config?.agent.computerUse;
       const previousBrowserUse = JSON.stringify(browserUse);
       config = message.config;
-      if (!config.agent.enabled || !config.agent.memoryEnabled) for (const learning of learnings) learning.controller.abort();
+      if (!config.agent.enabled || !config.agent.memoryEnabled) memoryLearner.stop();
       computerUseExecutable = config.agent.enabled && config.agent.computerUse?.enabled
         ? message.computerUseExecutable : undefined;
       browserUse = config.agent.enabled && config.agent.browserUse?.enabled ? message.browserUse : undefined;
@@ -354,7 +347,7 @@ function handleLine(line: string): void {
       }
       break;
     case 'memory:commit-result':
-      memoryCommitter.accept(message);
+      memoryLearner.accept(message);
       break;
     case 'agent:cancel':
       handleAgentCancel(message.agentRunId);
@@ -385,31 +378,6 @@ function handleLine(line: string): void {
   }
 }
 
-function queueLearning(
-  agentRunId: string, runConfig: AppConfig, agentApiKey: string | undefined,
-  command: string, memory: NonNullable<AgentRunContext['memory']>, answer: string,
-): void {
-  const controller = new AbortController();
-  const learning = { agentRunId, controller };
-  learnings.add(learning);
-  const learn = async (): Promise<void> => {
-    if (controller.signal.aborted || config?.agent.memoryEnabled !== true) return;
-    const note = await learnAgentMemory({
-      agentRunId, transcript: command, config: runConfig, memory, storedApiKey: agentApiKey, signal: controller.signal,
-      callbacks: {
-        commitMemory: (revision, updates) => memoryCommitter.request(agentRunId, revision, updates, controller.signal),
-        onAudit: (eventType, payload) => auditStore.record(agentRunId, eventType, payload),
-        onMemoryStatus: status => writeJsonLine({ type: 'memory:status', agentRunId, status }),
-      },
-    });
-    if (note && !controller.signal.aborted) writeJsonLine({ type: 'agent:memory-note', agentRunId, response: answer, note });
-  };
-  learningQueue = learningQueue
-    .then(learn)
-    .catch((err: unknown) => logSidecar('memory learning failed', err))
-    .finally(() => { learnings.delete(learning); });
-}
-
 async function handleAgentStart(agentRunId: string, transcript: string, context?: AgentRunContext, continueFrom?: string): Promise<void> {
   providerTest?.controller.abort();
   // Taken once: a failed or cancelled reply ends the conversation instead of leaving it half-updated.
@@ -431,7 +399,8 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
   }
 
   // Another command ends the answer's learning, as it ends the answer; a reply keeps it, since it continues that answer.
-  for (const learning of learnings) if (learning.agentRunId !== agentRunId) learning.controller.abort();
+  memoryLearner.stop(agentRunId);
+  if (context?.memory) memoryLearner.memory = context.memory;
   const run: AgentExecution = {
     agentRunId, controller: new AbortController(), phase: 'running',
     audit: auditStore.forExecution(agentRunId, previousConversation?.usedComputerUse),
@@ -535,7 +504,15 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
         onAudit: (eventType, payload) => {
           if (ownsExecution(run)) run.audit.record(eventType, payload);
         },
-        learnMemory: (command, memory) => queueLearning(agentRunId, currentConfig, currentAgentApiKey, command, memory, finalAnswer),
+        learnMemory: command => {
+          // Turned off while the answer was being written.
+          if (!config?.agent.memoryEnabled) return;
+          memoryLearner.learn({
+            agentRunId, transcript: command, config: currentConfig, storedApiKey: currentAgentApiKey,
+            // A note belongs to this answer: once a reply is running, the card shows that instead.
+            onNote: note => { if (execution === run) writeJsonLine({ type: 'agent:memory-note', agentRunId, note }); },
+          });
+        },
       }, currentAgentApiKey, context, previousConversation?.messages);
       // A newer run may have started while this one finished; only the latest answer can be replied to.
       if (messages && execution === run && run.phase === 'completed' && !run.takenOver && config?.agent.enabled) {
@@ -717,7 +694,7 @@ function rejectPendingApproval(run: AgentExecution, message: string): void {
 
 async function shutdown(): Promise<void> {
   providerTest?.controller.abort();
-  for (const learning of learnings) learning.controller.abort();
+  memoryLearner.stop();
   const run = execution;
   if (run && ownsExecution(run)) {
     rejectPendingApproval(run, 'Agent Mode stopped before you answered.');
@@ -727,7 +704,7 @@ async function shutdown(): Promise<void> {
   // The aborted run records its own interruption; a tool that ignores the abort must not hold MCP cleanup hostage.
   const running = execution?.phase === 'running' ? execution : null;
   await Promise.race([
-    Promise.allSettled([...pendingRuns, learningQueue]).then(() => true),
+    Promise.allSettled([...pendingRuns, memoryLearner.settled]).then(() => true),
     new Promise<false>((resolve) => setTimeout(resolve, RUN_SETTLE_TIMEOUT_MS, false).unref()),
   ]);
   // A run that recorded its own ending left the running phase. One still in it either hung, or stopped before

@@ -226,7 +226,7 @@ const agentContext = registerAgentContextIpcHandlers(getPersistentStoreDirectory
   setAgent: agent => { setConfig('agent', agent); publishAgentConfig(); },
   // Learning starts once its answer is shown, so that answer's run still accepts what it learns until another command starts.
   getActiveAgentRunId: () => activeAgentRun?.id ?? answeredRunId,
-  reply: (agentRunId, requestId, result, revision) => agentSidecar.sendMemoryResult(agentRunId, requestId, result, revision),
+  reply: (agentRunId, requestId, result, memory) => agentSidecar.sendMemoryResult(agentRunId, requestId, result, memory),
   publish: snapshot => getSettingsWindow()?.webContents.send('memory:changed', snapshot),
 });
 registerPluginIpcHandlers(getPersistentStoreDirectory(), {

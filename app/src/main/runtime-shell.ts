@@ -428,9 +428,9 @@ export class RuntimeShell {
   }
 
   /** A note that arrives after the answer's card is up joins it, if that answer is still the one on screen. */
-  addAgentNote(agentRunId: string, response: string, note: string): void {
+  addAgentNote(agentRunId: string, note: string): void {
     const terminal = this.agentTerminal;
-    if (terminal?.phase !== 'completed' || terminal.agentRunId !== agentRunId || terminal.response !== response) return;
+    if (terminal?.phase !== 'completed' || terminal.agentRunId !== agentRunId) return;
     this.agentTerminal = { ...terminal, toolSummary: [...terminal.toolSummary, note] };
     this.republish();
   }

@@ -6,7 +6,7 @@ import type { AppConfig } from "../types/ipc";
 import { logSidecar } from "./protocol";
 import { createAgentProvider } from "./provider";
 import { providerDiagnostic, redactProviderText } from "./provider-diagnostic";
-import type { AgentMemoryCommitResult, AgentMemoryUpdate, AgentRunContext } from '../shared/agent-context';
+import type { AgentRunContext } from '../shared/agent-context';
 import { COMPUTER_USE_SOURCE_ID } from '../shared/computer-use';
 import { COMPUTER_USE_INSTRUCTIONS } from './computer-use';
 import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
@@ -27,10 +27,8 @@ export interface AgentRuntimeCallbacks {
     request: ToolApprovalRequest,
   ): Promise<ToolApprovalDecision>;
   onAudit?(eventType: string, payload?: Record<string, unknown>): void;
-  commitMemory?(revision: string, updates: AgentMemoryUpdate[]): Promise<AgentMemoryCommitResult>;
-  onMemoryStatus?(status: string): void;
-  /** Called once the answer is completed, with the command and the memory it was answered from. Learning runs after the answer is shown, so the caller owns it. */
-  learnMemory?(command: string, memory: NonNullable<AgentRunContext['memory']>): void;
+  /** Called with the command once its answer is completed, if memory is on. Learning outlives the run, so the caller owns it. */
+  learnMemory?(command: string): void;
 }
 
 export interface ToolApprovalRequest {
@@ -158,7 +156,7 @@ export async function runAgent(
       toolSummary,
     });
     callbacks.onCompleted(finalResponse, toolSummary, loop.steps);
-    if (memory) callbacks.learnMemory?.(transcript, memory);
+    if (memory) callbacks.learnMemory?.(transcript);
     return loop.messages;
   } catch (err) {
     if (signal.aborted) {

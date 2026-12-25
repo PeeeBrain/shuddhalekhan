@@ -16,7 +16,7 @@ export function registerAgentContextIpcHandlers(directory: string, deps: {
   getConfig: () => Pick<AppConfig, 'agent'>;
   setAgent: (agent: AppConfig['agent']) => void;
   getActiveAgentRunId: () => string | null;
-  reply: (agentRunId: string, requestId: string, result: AgentMemoryCommitResult, revision?: string) => void;
+  reply: (agentRunId: string, requestId: string, result: AgentMemoryCommitResult, memory?: NonNullable<AgentRunContext['memory']>) => void;
   publish: (snapshot: AgentMemorySnapshot) => void;
 }) {
   const skills = new AgentSkillStore(join(directory, 'skills'));
@@ -108,7 +108,8 @@ export function registerAgentContextIpcHandlers(directory: string, deps: {
         : event.agentRunId !== deps.getActiveAgentRunId() || !deps.getConfig().agent.enabled || !deps.getConfig().agent.memoryEnabled
           ? { saved: false, message: 'Memory learning is disabled or this run is no longer active.' }
           : memory.commit(parsed.data.revision, parsed.data.updates);
-      deps.reply(event.agentRunId, event.requestId, result, result.saved ? memory.snapshot().revision : undefined);
+      const saved = result.saved ? memory.snapshot() : undefined;
+      deps.reply(event.agentRunId, event.requestId, result, saved && { revision: saved.revision, markdown: saved.markdown });
       if (event.agentRunId === deps.getActiveAgentRunId() && deps.getConfig().agent.memoryEnabled) publish();
     },
   };

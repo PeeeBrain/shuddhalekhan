@@ -470,9 +470,9 @@ describe('Agent Mode runtime shell presentation', () => {
     shell.prepare();
 
     shell.showAgentCompleted('run-1', 'Answer', [], []);
-    shell.addAgentNote('run-1', 'Earlier answer', 'Memory was not saved: Memory changed.');
+    shell.addAgentNote('run-0', 'Memory was not saved: Memory changed.');
     expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-completed', toolSummary: [] });
-    shell.addAgentNote('run-1', 'Answer', 'Memory was not saved: Memory changed.');
+    shell.addAgentNote('run-1', 'Memory was not saved: Memory changed.');
     expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-completed', toolSummary: ['Memory was not saved: Memory changed.'] });
   });
 
