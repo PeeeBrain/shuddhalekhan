@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, it, mock, vi } from 'bun:test';
 import { DEFAULT_SHORTCUTS } from '../../shared/shortcut-bindings';
 import type { AppConfig, TranscriptionProviderId } from '../../types/ipc';
 import { installElectronMock, resetElectronMock, electronMock } from '../../test/electron-mock';
@@ -244,6 +244,38 @@ describe('live compressed uploads', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(seen[0]!.finished).toBe(false);
     expect(seen[0]!.aborted).toBe(true);
+  });
+
+  it('a connection that died without an error costs a wait, not the recording', async () => {
+    const { transcribeRecording, LIVE_ANSWER_GRACE_MS } = await import('../transcription');
+    const abort = mock();
+    const transcribe = mock(async () => 'complete text');
+    vi.useFakeTimers();
+    try {
+      const result = transcribeRecording({ id: 'azure-speech', capabilities: { maxDurationSeconds: null }, transcribe }, {
+        audio: speechWav(), recognition: RECOGNITION, liveUpload: { write: () => true, finish: () => new Promise(() => {}), abort },
+      });
+      vi.advanceTimersByTime(LIVE_ANSWER_GRACE_MS - 1);
+      await Promise.resolve();
+      expect(transcribe).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(await result).toBe('complete text');
+      expect(abort).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a provider that answers live uploads with nothing is not sent every recording twice', async () => {
+    const { transcribeRecording, acceptsLiveUpload } = await import('../transcription');
+    const live = { write: () => true, finish: async () => '', abort: () => {} };
+    const transcriber: Transcriber = {
+      id: 'sarvam', capabilities: { maxDurationSeconds: null }, acceptsCompressedAudio: true,
+      startLiveUpload: () => live, transcribe: async () => 'complete text',
+    };
+    expect(acceptsLiveUpload(transcriber)).toBe(true);
+    expect(await transcribeRecording(transcriber, { audio: speechWav(), recognition: RECOGNITION, liveUpload: live })).toBe('complete text');
+    expect(acceptsLiveUpload(transcriber)).toBe(false);
   });
 
   it('an accidental tap, shorter than the hold minimum, opens no request', async () => {
