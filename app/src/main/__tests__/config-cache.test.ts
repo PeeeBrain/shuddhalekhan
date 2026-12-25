@@ -15,6 +15,14 @@ const previousProfileDirectory = process.env.SHUDDHALEKHAN_PROFILE_DIR;
 
 type ConfigModule = typeof import('../config');
 let config: ConfigModule;
+// atomically captures fs.renameSync when conf loads, so the failure switch must be installed before that. It passes
+// through unless a test raises it, and stays installed for the rest of the process.
+let failRenames = false;
+const realRenameSync = fs.renameSync;
+spyOn(fs, 'renameSync').mockImplementation(((...args: Parameters<typeof fs.renameSync>) => {
+  if (failRenames) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  return realRenameSync(...args);
+}) as typeof fs.renameSync);
 
 beforeAll(async () => {
   process.env.SHUDDHALEKHAN_PROFILE_DIR = profileDirectory;
@@ -113,6 +121,47 @@ describe('getConfig settings cache', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('leaves the next getConfig on the file as it is when a write fails', () => {
+    config.setConfig('selectedDeviceId', 'before-failed-write');
+    config.getConfig();
+    failRenames = true;
+    try {
+      expect(() => config.setConfig('selectedDeviceId', 'never-saved')).toThrow('ENOSPC');
+    } finally {
+      failRenames = false;
+    }
+    expect(config.getConfig().selectedDeviceId).toBe('before-failed-write');
+  });
+
+  it('does not remember a read or stat failure, and a corrupt file throws until it is repaired', () => {
+    config.setConfig('selectedDeviceId', 'before-read-failure');
+    const realReadFileSync = fs.readFileSync;
+    const read = spyOn(fs, 'readFileSync').mockImplementationOnce(((...args: Parameters<typeof fs.readFileSync>) => {
+      if (String(args[0]) === settingsPath) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return realReadFileSync(...args);
+    }) as typeof fs.readFileSync);
+    try {
+      expect(() => config.getConfig()).toThrow('EBUSY');
+    } finally {
+      read.mockRestore();
+    }
+    expect(config.getConfig().selectedDeviceId).toBe('before-read-failure');
+
+    const stat = spyOn(fsModule, 'statSync').mockImplementation((() => {
+      throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+    }) as typeof fs.statSync);
+    try {
+      expect(config.getConfig().selectedDeviceId).toBe('before-read-failure');
+    } finally {
+      stat.mockRestore();
+    }
+
+    writeFileSync(settingsPath, '{"selectedDeviceId": "half-written');
+    expect(() => config.getConfig()).toThrow(SyntaxError);
+    writeFileSync(settingsPath, JSON.stringify({ selectedDeviceId: 'repaired' }));
+    expect(config.getConfig().selectedDeviceId).toBe('repaired');
   });
 
   it('hands each caller its own copy, so a mutation cannot reach the next call', () => {
