@@ -359,3 +359,25 @@ test('a provider that refuses a compressed recording makes the next recording WA
   expect(formats).toEqual(['m4a', 'wav']);
   expect(uploadNames).toEqual(['recording.m4a', 'recording.wav']);
 });
+
+test('a phone that cannot record M4A uploads its WAV fallback as WAV', async () => {
+  const native = recorder();
+  const requested: RecordingFormat[] = [];
+  const uploadNames: string[] = [];
+  const controller = new MobileController({
+    recorder: { ...native.port, start: async (_signal, format) => { requested.push(format); return 'wav'; } },
+    fetch: Object.assign(async (_url: string | URL | Request, init?: RequestInit) => {
+      const file = init?.body instanceof FormData ? init.body.get('file') : null;
+      uploadNames.push(file instanceof File ? file.name : '');
+      return Response.json({ text: 'heard' });
+    }, { preconnect: fetch.preconnect }),
+    loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'endpoint', transcriptionProvider: 'openai',
+      transcriptionEndpoint: 'https://api.openai.com/v1/audio/transcriptions', transcriptionModel: 'gpt-4o-transcribe', transcriptionKey: 'key', language: 'en' }),
+    saveSettings: async value => value,
+  });
+  await controller.initialize();
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(requested).toEqual(['m4a']);
+  expect(uploadNames).toEqual(['recording.wav']);
+});
