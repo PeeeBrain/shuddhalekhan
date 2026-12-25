@@ -8,6 +8,8 @@ const STREAM_SAMPLE_RATE = 16_000;
 // Speech at this rate is intelligible and keeps a minute of recording near 180 KB.
 const OPUS_BITRATE = 24_000;
 const FRAME_MICROSECONDS = 20_000;
+// A flush takes a few milliseconds. An encoder that hangs must not hold the finished recording: the WAV goes up instead.
+const FLUSH_TIMEOUT_MS = 250;
 
 export interface OpusStream {
   /** Encodes one spool batch; call it with the same bytes that are spooled, in order. */
@@ -96,7 +98,11 @@ export function createOpusStream(): OpusStream | null {
       try {
         // Pad to whole packets and past the decoder's preskip, so the last spoken sample is decoded.
         encodeSamples(new Uint8Array(OPUS_FLUSH_PAD_SAMPLES * 2), OPUS_FLUSH_PAD_SAMPLES);
-        await encoder.flush();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          encoder.flush(),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Opus flush timed out.')), FLUSH_TIMEOUT_MS); }),
+        ]).finally(() => clearTimeout(timer));
       } catch {
         failed = true;
       }

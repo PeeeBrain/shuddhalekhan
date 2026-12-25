@@ -57,8 +57,8 @@ export class OpusPacketCollector {
         offset += length;
       }
     } catch {
-      this.failed = true;
       this.clear();
+      this.failed = true;
     }
   }
 
@@ -114,6 +114,7 @@ export class OpusPacketCollector {
     this.locations = [];
     this.head?.fill(0);
     this.head = null;
+    this.failed = false;
   }
 }
 

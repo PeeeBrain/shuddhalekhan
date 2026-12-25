@@ -287,7 +287,7 @@ export function acceptsCompressedUpload(transcriber: Transcriber): boolean {
 
 /**
  * One provider attempt. A compressed upload the provider refuses is retried once
- * as WAV, and that provider gets WAV for the rest of the process. Other failures,
+ * as WAV; if that works, the provider gets WAV for the rest of the process. Other failures,
  * aborts and providers that do not take compressed audio pass through as WAV.
  */
 export async function transcribeRecording(transcriber: Transcriber, request: TranscriptionRequest): Promise<string> {
@@ -299,11 +299,13 @@ export async function transcribeRecording(transcriber: Transcriber, request: Tra
     if (!(error instanceof TranscriptionFailure) || !COMPRESSED_REJECTED_STATUSES.has(error.status ?? 0) || request.signal?.aborted) {
       throw error;
     }
+    const text = await transcriber.transcribe(wavRequest);
+    // Only a WAV that then succeeds shows the format was the problem, not the model or language.
     compressedRejectedProviders.add(transcriber.id);
-    console.info('Provider rejected a compressed upload; sending WAV for this and later recordings', {
+    console.info('Provider rejected a compressed upload; sending WAV for later recordings', {
       provider: transcriber.id, status: error.status,
     });
-    return transcriber.transcribe(wavRequest);
+    return text;
   }
 }
 

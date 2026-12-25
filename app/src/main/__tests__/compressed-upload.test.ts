@@ -117,6 +117,21 @@ describe('compressed recording uploads', () => {
     expect(await uploadedFile(fetchMock.mock.calls[0]!)).toEqual({ type: 'audio/wav', bytes: WAV });
   });
 
+  it('a request that fails as WAV too does not switch the provider off compressed uploads', async () => {
+    const { getTranscriber } = await import('../providers');
+    const { transcribeRecording } = await import('../transcription');
+    const transcribe = () => transcribeRecording(getTranscriber(config('openai'), vault), {
+      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION,
+    });
+    fetchMock.mockResolvedValue({ ok: false, status: 400 } as Response);
+    await expect(transcribe()).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockResolvedValue(okResponse('model fixed'));
+    expect(await transcribe()).toBe('model fixed');
+    expect((await uploadedFile(fetchMock.mock.calls[2]!)).type).toBe('audio/webm');
+  });
+
   it('retries a refused compressed upload once as WAV, then never sends that provider compressed audio again', async () => {
     const { getTranscriber } = await import('../providers');
     const { transcribeRecording } = await import('../transcription');
@@ -158,11 +173,15 @@ describe('Opus packet collection', () => {
     expect(collector.take()).toBeNull();
   });
 
-  it('holds nothing after a cancel clears it', () => {
+  it('a cancelled recording leaves nothing behind, and the next one is compressed even if it was broken', () => {
     const collector = new OpusPacketCollector();
-    collector.append({ head: new ArrayBuffer(19), frames: packetFrame(0, [1, 2]) });
+    collector.append({ head: new ArrayBuffer(19), frames: packetFrame(1, [1, 2]) });
     collector.clear();
-
     expect(collector.take()).toBeNull();
+
+    collector.append({ head: new ArrayBuffer(19), frames: packetFrame(1, [1, 2]) });
+    collector.clear();
+    collector.append({ head: new ArrayBuffer(19), frames: packetFrame(0, [5]) });
+    expect([...collector.take()!.packet(0)]).toEqual([5]);
   });
 });
