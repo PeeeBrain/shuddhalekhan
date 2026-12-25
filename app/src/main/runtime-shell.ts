@@ -3,6 +3,8 @@ import { ipcMain, screen } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import type { AgentApprovalPresentation } from './agent-presentation';
 import { AudioSpool, sweepOrphanedSpools } from './audio-spool';
+import { OpusPacketCollector, type OpusCapture } from './webm-opus';
+import type { OpusBatch } from '../shared/opus-upload';
 import { markTiming } from './eval-timing';
 import type {
   AgentStep,
@@ -88,7 +90,8 @@ interface WindowGeometry {
 
 export interface RecordingHandlers {
   onCrash(reason: string): void;
-  onAudioData(event: unknown, generation: number, recordingSessionId: string, sequence: number, audio: ArrayBuffer): Promise<void>;
+  /** `opus` is the recording's Opus packets when they all arrived; the consumer zeroes them. */
+  onAudioData(event: unknown, generation: number, recordingSessionId: string, sequence: number, audio: ArrayBuffer, opus: OpusCapture | null): Promise<void>;
   onAudioFailed(event: unknown, generation: number, recordingSessionId: string, sequence: number): void;
 }
 
@@ -96,10 +99,11 @@ export interface RecordingHandlers {
 export class RuntimeShell {
   private ready = false;
   private warmMicrophone = false;
-  private pendingBegin: { envelope: RecordingPresentationEnvelope; pressedAt: number | null } | null = null;
+  private pendingBegin: { envelope: RecordingPresentationEnvelope; pressedAt: number | null; compressed: boolean } | null = null;
   private activeCommand: RuntimeAudioCommand | null = null;
   /** The active command's canonical audio; lives exactly as long as that command. */
   private spool: AudioSpool | null = null;
+  private readonly opusPackets = new OpusPacketCollector();
   private generation = 1;
   private revision = 0;
   private pendingSnapshot: RuntimePresentationSnapshot | null = null;
@@ -185,20 +189,20 @@ export class RuntimeShell {
     // A recreated renderer starts cold: tell it again.
     this.send('audio:set-warm-microphone', this.warmMicrophone);
     if (this.pendingBegin) {
-      const { envelope, pressedAt } = this.pendingBegin;
+      const { envelope, pressedAt, compressed } = this.pendingBegin;
       this.pendingBegin = null;
-      this.startAudio(envelope, pressedAt);
+      this.startAudio(envelope, pressedAt, compressed);
     }
   }
 
   /** `pressedAt` takes warm pre-roll heard before it (see RuntimeAudioCommand). */
-  beginCapture(envelope?: RecordingPresentationEnvelope, pressedAt: number | null = null): void {
+  beginCapture(envelope?: RecordingPresentationEnvelope, pressedAt: number | null = null, compressed = false): void {
     if (!envelope) return;
     if (!this.ready) {
-      this.pendingBegin = { envelope, pressedAt };
+      this.pendingBegin = { envelope, pressedAt, compressed };
       return;
     }
-    this.startAudio(envelope, pressedAt);
+    this.startAudio(envelope, pressedAt, compressed);
   }
 
   endCapture(tailEndsAt = 0): boolean {
@@ -797,6 +801,7 @@ export class RuntimeShell {
     this.activeCommand = null;
     this.spool?.discard();
     this.spool = null;
+    this.opusPackets.clear();
   }
 
   /**
@@ -811,6 +816,7 @@ export class RuntimeShell {
     commandSequence: number,
     chunkSequence: number,
     pcm: unknown,
+    opus: unknown,
   ): boolean => {
     if (event.sender !== this.getWebContents()) return false;
     if (!this.acceptsAudioEvent(generation, recordingSessionId, commandSequence)) return false;
@@ -822,6 +828,7 @@ export class RuntimeShell {
     try {
       this.spool ??= AudioSpool.open();
       this.spool.append(chunkSequence, data);
+      this.appendOpus(opus);
       return true;
     } catch (error) {
       this.failCapture(event, error);
@@ -842,11 +849,13 @@ export class RuntimeShell {
     commandSequence: number,
     chunkCount: number,
     sampleCount: number,
+    opus: unknown,
   ): void => {
     if (event.sender !== this.getWebContents()) return;
     if (!this.acceptsAudioEvent(generation, recordingSessionId, commandSequence)) return;
     let wav: Uint8Array<ArrayBuffer>;
     try {
+      this.appendOpus(opus);
       wav = (this.spool ?? AudioSpool.open()).finish(chunkCount, sampleCount);
     } catch (error) {
       this.failCapture(event, error);
@@ -855,10 +864,19 @@ export class RuntimeShell {
       this.spool = null;
     }
     const command = this.activeCommand;
-    void this.recordingHandlers?.onAudioData(event, generation, recordingSessionId, commandSequence, wav.buffer);
+    const packets = this.opusPackets.take();
+    void this.recordingHandlers?.onAudioData(event, generation, recordingSessionId, commandSequence, wav.buffer, packets);
     // The end boundary retires the command even if no consumer claimed it.
     if (this.activeCommand === command) this.clearCommand();
   };
+
+  /** Packets ride along with spool batches; a malformed batch only drops the Opus path (the WAV is intact). */
+  private appendOpus(opus: unknown): void {
+    if (opus == null) return;
+    const batch = opus as Partial<OpusBatch>;
+    if (typeof batch !== 'object' || !(batch.frames instanceof ArrayBuffer)) return;
+    this.opusPackets.append({ head: batch.head instanceof ArrayBuffer ? batch.head : null, frames: batch.frames });
+  }
 
   /** Recoverable capture failure (e.g. disk full, lost chunk): drop audio, release the mic, report once. */
   private failCapture(event: IpcMainEvent | IpcMainInvokeEvent, error: unknown): void {
@@ -867,18 +885,20 @@ export class RuntimeShell {
     console.error('Audio capture spool failed:', error);
     this.spool?.discard();
     this.spool = null;
+    this.opusPackets.clear();
     this.send('runtime:audio-cancel', command);
     this.recordingHandlers?.onAudioFailed(event, command.generation, command.recordingSessionId, command.sequence);
     if (this.activeCommand === command) this.clearCommand();
   }
 
-  private startAudio(envelope: RecordingPresentationEnvelope, pressedAt: number | null): void {
+  private startAudio(envelope: RecordingPresentationEnvelope, pressedAt: number | null, compressed: boolean): void {
     this.clearCommand();
     this.activeCommand = {
       generation: this.generation,
       recordingSessionId: envelope.recordingSessionId,
       sequence: envelope.sequence,
       streaming: envelope.streamingActive === true,
+      compressed,
       pressedAt,
     };
     this.send('runtime:audio-start', this.activeCommand);

@@ -15,10 +15,13 @@ import {
 } from '../shared/dictation-runtime';
 import {
   TranscriptionFailure,
+  acceptsCompressedUpload,
+  transcribeRecording,
   type RecognitionSettings,
   type StreamingTranscriptionSession,
   type Transcriber,
 } from './transcription';
+import { buildOpusWebm, type OpusCapture } from './webm-opus';
 import { createStreamingTranscriptLedger, type StreamingTranscriptLedger } from './streaming-transcript';
 import { RECOGNITION_TIMEOUT_MS } from './managed-local-runtime';
 import { markTiming } from './eval-timing';
@@ -94,6 +97,8 @@ interface RecordingRunContext {
   recordingSince: number | null;
   /** Warm pre-roll heading the spool, in 16 kHz samples. */
   preRollSamples: number;
+  /** The renderer encodes Opus alongside the spool, and the provider takes it (see acceptsCompressedUpload). */
+  compressed: boolean;
   /** Head samples the silence gate skips: warm pre-roll, or through the Start cue if it played at capture-ready. */
   gateSkipSamples: number;
   abort: AbortController;
@@ -182,6 +187,7 @@ export class RecordingSession {
       state: 'starting',
       recordingSince: null,
       preRollSamples: 0,
+      compressed: acceptsCompressedUpload(transcriber),
       gateSkipSamples: 0,
       abort: new AbortController(),
       dictation: intent === 'dictation' ? structuredClone(this.getDictationContext()) : null,
@@ -200,7 +206,7 @@ export class RecordingSession {
     this.runtimeShell.prepare();
     // Pre-roll waits for the silence gate, so only a Dictation recognized after it ends takes it:
     // live streaming would recognize, and preview, pre-press audio before the gate could refuse it.
-    this.runtimeShell.beginCapture(presentation, intent === 'dictation' && !streaming ? pressedAt : null);
+    this.runtimeShell.beginCapture(presentation, intent === 'dictation' && !streaming ? pressedAt : null, run.compressed);
     this.runtimeShell.show(
       intent,
       run.id,
@@ -288,7 +294,11 @@ export class RecordingSession {
     this.onErrorCallback(error);
   }
 
-  async complete(audioData: Uint8Array<ArrayBuffer>): Promise<RecordingResult | null> {
+  /**
+   * `opus`, when present, holds the same audio as Opus packets; the WebM is built
+   * from them after trimming. Any failure there sends the WAV alone, unchanged.
+   */
+  async complete(audioData: Uint8Array<ArrayBuffer>, opus: OpusCapture | null = null): Promise<RecordingResult | null> {
     const run = this.activeRun;
     if (!run) {
       audioData.fill(0);
@@ -342,6 +352,15 @@ export class RecordingSession {
       return null;
     }
 
+    let compressedAudio: Uint8Array<ArrayBuffer> | null = null;
+    if (run.compressed && opus) {
+      try {
+        compressedAudio = buildOpusWebm(opus, spooled.length, lead, pcm.length);
+      } catch (error) {
+        console.info('Compressed upload unavailable; sending WAV', { reason: error instanceof Error ? error.message : 'unknown' });
+      }
+    }
+
     let wav = audioData;
     if (pcm.length !== spooled.length) {
       // The header moves to just before the first kept sample; `finally` zeroes the dropped head with the rest.
@@ -353,7 +372,7 @@ export class RecordingSession {
     }
     const transcriber = run.transcriber;
     try {
-      const recognized = await this.recognizeWithinDeadline(run, transcriber, wav);
+      const recognized = await this.recognizeWithinDeadline(run, transcriber, wav, compressedAudio);
       if (recognized === null || this.activeRun !== run) return null;
       const text = recognized;
       if (!text.trim()) {
@@ -424,6 +443,7 @@ export class RecordingSession {
       return null;
     } finally {
       audioData.fill(0);
+      compressedAudio?.fill(0);
       this.cancelStreaming(run);
       if (this.activeRun === run) {
         this.activeRun = null;
@@ -549,6 +569,7 @@ export class RecordingSession {
     run: RecordingRunContext,
     transcriber: Transcriber,
     audioData: Uint8Array<ArrayBuffer>,
+    compressedAudio: Uint8Array<ArrayBuffer> | null,
   ): Promise<string | null> {
     const recognition = new AbortController();
     const cancelled = new Promise<null>((resolve) => {
@@ -564,7 +585,7 @@ export class RecordingSession {
         this.cancelStreaming(run);
       }, RECOGNITION_TIMEOUT_MS);
     });
-    const work = this.transcribeCompletedAudio(run, transcriber, audioData, recognition.signal);
+    const work = this.transcribeCompletedAudio(run, transcriber, audioData, compressedAudio, recognition.signal);
     work.catch(() => undefined);
     try {
       return await Promise.race([work, deadline, cancelled]);
@@ -577,6 +598,7 @@ export class RecordingSession {
     run: RecordingRunContext,
     transcriber: Transcriber,
     audioData: Uint8Array<ArrayBuffer>,
+    compressedAudio: Uint8Array<ArrayBuffer> | null,
     signal: AbortSignal,
   ): Promise<string | null> {
     const stale = () => signal.aborted || this.activeRun !== run;
@@ -598,7 +620,12 @@ export class RecordingSession {
     }
 
     if (stale()) return null;
-    const text = await transcriber.transcribe({ audio: audioData, recognition: run.recognition, signal });
+    const text = await transcribeRecording(transcriber, {
+      audio: audioData,
+      compressedAudio: compressedAudio ?? undefined,
+      recognition: run.recognition,
+      signal,
+    });
     if (stale()) return null;
     return text;
   }
@@ -759,16 +786,21 @@ export class RecordingSession {
     recordingSessionId: string,
     sequence: number,
     audioData: ArrayBuffer,
+    opus: OpusCapture | null,
   ): Promise<void> => {
     const data = new Uint8Array(audioData);
     if (!this.runtimeShell.consumeAudioEvent(generation, recordingSessionId, sequence)) {
       data.fill(0);
+      opus?.zero();
       return;
     }
     try {
-      await this.complete(data);
+      await this.complete(data, opus);
     } catch {
       // Defensively catch in async ipcMain.on listener
+    } finally {
+      // Packets are audio too: zeroed with the WAV, whether the recording delivered, failed or was cancelled.
+      opus?.zero();
     }
   };
 
