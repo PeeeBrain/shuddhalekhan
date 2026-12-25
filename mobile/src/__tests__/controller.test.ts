@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { MobileController, RecordingInterruptedError, type Recorder } from '../controller';
 import { defaultSettings, type MobileSettings } from '../settings';
+import type { RecordingFormat } from '../providers';
 import { chatReply } from './model-stream';
 
 function recorder(permission = Promise.resolve(true)) {
@@ -9,7 +10,7 @@ function recorder(permission = Promise.resolve(true)) {
     calls,
     port: {
       requestPermission: () => permission,
-      start: async () => { calls.starts++; },
+      start: async (_signal: AbortSignal, format: RecordingFormat) => { calls.starts++; return format; },
       stop: async (onClosed: () => void) => { calls.stops++; onClosed(); return new Blob(['RIFF-audio'], { type: 'audio/wav' }); },
       discard: async () => { calls.discards++; },
     } satisfies Recorder,
@@ -332,4 +333,51 @@ test('a Cancel during recording cleanup keeps the finished take and does not cal
   await stopped;
   await when(controller, () => controller.getSnapshot().phase === 'idle');
   expect(controller.getSnapshot()).toMatchObject({ draft: 'Edited.\nKept line.', status: 'Done.', error: null });
+});
+
+test('a provider that refuses a compressed recording makes the next recording WAV', async () => {
+  const native = recorder();
+  const formats: RecordingFormat[] = [];
+  const uploadNames: string[] = [];
+  const controller = new MobileController({
+    recorder: { ...native.port, start: async (_signal, format) => { formats.push(format); return format; } },
+    fetch: Object.assign(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = init?.body;
+      const file = body instanceof FormData ? body.get('file') : null;
+      uploadNames.push(file instanceof File ? file.name : '');
+      return new Response('unsupported container', { status: 415 });
+    }, { preconnect: fetch.preconnect }),
+    loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'endpoint', transcriptionProvider: 'sarvam', transcriptionKey: 'key', language: 'en' }),
+    saveSettings: async value => value,
+  });
+  await controller.initialize();
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(controller.getSnapshot().error).toContain('will be uncompressed');
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(formats).toEqual(['m4a', 'wav']);
+  expect(uploadNames).toEqual(['recording.m4a', 'recording.wav']);
+});
+
+test('a phone that cannot record M4A uploads its WAV fallback as WAV', async () => {
+  const native = recorder();
+  const requested: RecordingFormat[] = [];
+  const uploadNames: string[] = [];
+  const controller = new MobileController({
+    recorder: { ...native.port, start: async (_signal, format) => { requested.push(format); return 'wav'; } },
+    fetch: Object.assign(async (_url: string | URL | Request, init?: RequestInit) => {
+      const file = init?.body instanceof FormData ? init.body.get('file') : null;
+      uploadNames.push(file instanceof File ? file.name : '');
+      return Response.json({ text: 'heard' });
+    }, { preconnect: fetch.preconnect }),
+    loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'endpoint', transcriptionProvider: 'openai',
+      transcriptionEndpoint: 'https://api.openai.com/v1/audio/transcriptions', transcriptionModel: 'gpt-4o-transcribe', transcriptionKey: 'key', language: 'en' }),
+    saveSettings: async value => value,
+  });
+  await controller.initialize();
+  await controller.startRecording('dictation');
+  await controller.stopRecording();
+  expect(requested).toEqual(['m4a']);
+  expect(uploadNames).toEqual(['recording.wav']);
 });

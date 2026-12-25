@@ -52,6 +52,43 @@ export function transcriptionEndpoint(settings: MobileSettings): string {
   return settings.transcriptionEndpoint;
 }
 
+export type RecordingFormat = 'wav' | 'm4a';
+
+/**
+ * Remote providers whose documented API accepts an M4A (AAC) upload. Everything else keeps the WAV it has always had.
+ * A new provider fails typecheck here until someone decides.
+ */
+const acceptsM4A = {
+  openai: true,
+  sarvam: true,
+  'google-cloud-speech-v2': true,
+  'azure-speech': false,
+  'nvidia-speech-nim': false,
+  'local-whisper-cpp': false,
+  'whisper-live-kit': false,
+  'custom-open-ai-compatible': false,
+} satisfies Record<TranscriptionProvider, boolean>;
+
+/** Providers that refused an M4A upload. Kept in memory only, so the next app launch tries M4A again. */
+const refusedM4A = new Set<TranscriptionProvider>();
+export function refuseM4A(provider: TranscriptionProvider): void { refusedM4A.add(provider); }
+
+/**
+ * The container a recording is made in, chosen when recording starts. On-device transcription and self-hosted
+ * servers keep WAV; OpenAI keeps M4A only on its own host, since a changed endpoint may be a server that wants WAV.
+ */
+export function recordingFormat(settings: MobileSettings, onDevice: boolean): RecordingFormat {
+  const provider = settings.transcriptionProvider;
+  if (onDevice || !acceptsM4A[provider] || refusedM4A.has(provider)) return 'wav';
+  if (provider === 'openai' && hostOf(settings.transcriptionEndpoint) !== 'api.openai.com') return 'wav';
+  return 'm4a';
+}
+
+function hostOf(endpoint: string): string {
+  try { return new URL(endpoint).hostname; } catch { return ''; }
+}
+
+// Byte caps stay as size guards. Duration is enforced by the recorder timer for both formats, because compressed bytes no longer show it.
 const standardRecordingLimits = { seconds: 300, maxBytes: 15_000_000 };
 export const recordingLimits = {
   openai: standardRecordingLimits,
