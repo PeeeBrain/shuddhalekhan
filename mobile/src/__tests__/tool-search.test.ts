@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { simulateReadableStream, tool, type Tool } from 'ai';
+import { simulateReadableStream, tool, type ModelMessage, type Tool } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
 import { runAgentLoop, TOOL_SEARCH_TOOL } from '@shuddhalekhan/shared/agent-loop';
@@ -48,5 +48,43 @@ describe('tool search', () => {
     expect(sentTools[0]).toEqual(['notes', TOOL_SEARCH_TOOL]);
     // The third call is a new generation after the approval pause; the SDK alone would have forgotten the search.
     expect(sentTools[2]).toEqual(['notes', TOOL_SEARCH_TOOL, 'weather__alerts', 'weather__forecast']);
+  });
+
+  it('keeps the tools a long run found when the reply comes, after old results are cleared', async () => {
+    const tools: Record<string, Tool> = {
+      notes: tool({ description: 'Built-in notes.', inputSchema: z.object({}), execute: async () => 'none' }),
+      // Five 100k-character reads pass the context budget, so the oldest results are cleared before the reply.
+      bulk__read: tool({ description: 'Read a large file.', inputSchema: z.object({}), execute: async () => 'x'.repeat(100_000) }),
+    };
+    // The search finds all five; the run never calls them, so only the search result keeps them loaded for a reply.
+    for (let index = 1; index <= 5; index++) {
+      tools[`orders__${index}`] = tool({ description: 'Order lookup.', inputSchema: z.object({}), deferLoading: true, execute: async () => '' });
+    }
+    for (let index = 0; index < 10; index++) {
+      tools[`other__tool_${index}`] = tool({ description: 'Unrelated.', inputSchema: z.object({}), deferLoading: true, execute: async () => '' });
+    }
+    const replies = [
+      reply({ type: 'tool-call', toolCallId: 'search-1', toolName: TOOL_SEARCH_TOOL, input: '{"query":"orders"}' }),
+      ...[1, 2, 3, 4, 5].map(index => reply({ type: 'tool-call' as const, toolCallId: `read-${index}`, toolName: 'bulk__read', input: '{}' })),
+      reply({ type: 'text-delta', id: 'done', delta: 'Read them.' }),
+      reply({ type: 'text-delta', id: 'answer', delta: 'Two are open.' }),
+    ];
+    const model = new MockLanguageModelV4({ doStream: async () => replies.shift() ?? reply({ type: 'text-delta', id: 'extra', delta: '' }) });
+    const run = (messages: ModelMessage[]) => runAgentLoop({
+      client: { model, providerOptions: {} },
+      instructions: 'Test.',
+      messages,
+      tools,
+      signal: new AbortController().signal,
+      onStatus: () => {},
+      requestToolApproval: async () => ({ approved: true }),
+    });
+
+    const first = await run([{ role: 'user', content: 'Read the files and find the orders.' }]);
+    const second = await run([...first.messages, { role: 'user', content: 'Which orders are open?' }]);
+
+    expect(second.text).toBe('Two are open.');
+    // Without the search result, the reply's request has no order tools, and the model must search again.
+    expect(model.doStreamCalls.at(-1)?.tools?.map(item => item.name).sort()).toEqual(['bulk__read', 'notes', 'orders__1', 'orders__2', 'orders__3', 'orders__4', 'orders__5', TOOL_SEARCH_TOOL]);
   });
 });
