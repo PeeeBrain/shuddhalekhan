@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- iPhone dictation and agent commands send about a fifth of the data to OpenAI, Google Cloud Speech and Sarvam, so they finish sooner on slow connections.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 

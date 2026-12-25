@@ -1,18 +1,22 @@
 import { nimLocale as sharedNimLocale } from '@shuddhalekhan/shared/languages';
 import { z } from 'zod';
-import { bearerHeaders, parseResponse, readJSON, request, type Fetch } from './network';
+import { bearerHeaders, parseResponse, readJSON, request, RequestFailedError, type Fetch } from './network';
 import { validSecretHeader, type MobileSettings } from './settings';
 import { dictionaryTerms, googleServiceAccountSchema } from './validation';
 import { languageBase, languageLocale, normalizeLanguage } from './languages';
-import { transcriptionEndpoint, recordingLimits } from './providers';
+import { transcriptionEndpoint, recordingLimits, refuseM4A, type RecordingFormat } from './providers';
 import { sarvamLanguageCode, sarvamRequestMode } from '@shuddhalekhan/shared/sarvam';
 import { loadRomanizer } from '@shuddhalekhan/shared/romanize';
 
 type SignGoogleJwt = (privateKey: string, input: string) => Promise<string>;
 
-/** One recording → one provider request. Language is a hint unless the provider requires it. */
-export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt }: {
+/**
+ * One recording → one provider request. Language is a hint unless the provider requires it.
+ * `format` is the container `audio` was recorded in; it names the upload, so it must match the bytes.
+ */
+export async function transcribe({ audio, format, settings, signal, fetch, signGoogleJwt }: {
   audio: Blob;
+  format: RecordingFormat;
   settings: MobileSettings;
   signal: AbortSignal;
   fetch: Fetch;
@@ -22,8 +26,17 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
   const provider = settings.transcriptionProvider;
   const language = normalizeLanguage(settings.language);
   const terms = dictionaryTerms(settings.dictionary);
+  // Append the recording itself. React Native's `new Blob([file])` would upload the text "[object Object]".
+  const fileName = `recording.${format}`;
   const send = (body: BodyInit, headers: Record<string, string>) => request({ fetch, endpoint: transcriptionEndpoint(settings),
-    allowHTTP: settings.allowInsecureHTTP, signal, init: { method: 'POST', headers, body }, read: readJSON });
+    allowHTTP: settings.allowInsecureHTTP, signal, init: { method: 'POST', headers, body }, read: readJSON }).catch((error: unknown) => {
+    // The status can also mean something other than the container, so keep it in the message.
+    if (format === 'm4a' && error instanceof RequestFailedError && [400, 415, 422].includes(error.status)) {
+      refuseM4A(provider);
+      throw new Error(`${error.message} The next recording for this provider will be uncompressed. Record again.`);
+    }
+    throw error;
+  });
   const requireKey = () => {
     if (!settings.transcriptionKey) throw new Error('Enter the transcription provider API key in Settings.');
     return settings.transcriptionKey;
@@ -36,7 +49,7 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
     const token = await googleAccessToken({ settings, signal, fetch, signGoogleJwt });
     const content = base64(new Uint8Array(await audio.arrayBuffer()));
     const data = await send(JSON.stringify({ config: {
-      // A 16 kHz mono PCM16 WAV; Google reads the decoding values from its header.
+      // Google reads the decoding values from the WAV or M4A header.
       autoDecodingConfig: {}, languageCodes: [languageLocale(language)], model: settings.transcriptionModel,
       ...(terms.length ? { adaptation: { phraseSets: [{ inlinePhraseSet: { phrases: terms.map(value => ({ value })) } }] } } : {}),
     }, content }), { 'Content-Type': 'application/json', ...bearerHeaders(token) });
@@ -44,7 +57,7 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
     text = result.results.map(result => result.alternatives[0]?.transcript ?? '').join(' ');
   } else if (provider === 'azure-speech') {
     const form = new FormData();
-    form.append('audio', audio, 'recording.wav');
+    form.append('audio', audio, fileName);
     form.append('definition', JSON.stringify({ ...(language ? { locales: [languageLocale(language)] } : {}),
       ...(terms.length ? { phraseList: { phrases: terms } } : {}) }));
     const data = await send(form, { 'Ocp-Apim-Subscription-Key': requireKey() });
@@ -54,7 +67,7 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
     const code = language ? sarvamLanguageCode(languageBase(language)) : undefined;
     if (language && !code) throw new Error('Choose a language supported by Sarvam, or Auto-Detect.');
     const form = new FormData();
-    form.append('file', audio, 'recording.wav');
+    form.append('file', audio, fileName);
     form.append('model', settings.transcriptionModel);
     form.append('mode', sarvamRequestMode({ mode: settings.sarvamMode, task: 'transcribe', script: settings.transcriptionScript }));
     if (code) form.append('language_code', code);
@@ -64,7 +77,7 @@ export async function transcribe({ audio, settings, signal, fetch, signGoogleJwt
   } else {
     // OpenAI's multipart contract, shared by whisper.cpp, NVIDIA NIM, WhisperLiveKit, and custom servers.
     const form = new FormData();
-    form.append('file', audio, 'recording.wav');
+    form.append('file', audio, fileName);
     if (settings.transcriptionModel && provider !== 'local-whisper-cpp') form.append('model', settings.transcriptionModel);
     form.append('response_format', 'json');
     if (language) form.append('language', provider === 'nvidia-speech-nim' ? nimLocale(language) : languageBase(language));

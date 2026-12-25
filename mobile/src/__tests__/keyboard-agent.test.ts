@@ -20,7 +20,7 @@ function setup(endpoint: string, start: AgentActivityPort['start'] = async () =>
   };
   const recorder: Recorder = {
     requestPermission: async () => { recorderCalls.push('permission'); return true; },
-    start: async () => { recorderCalls.push('start'); },
+    start: async (_signal, format) => { recorderCalls.push('start'); return format; },
     stop: async () => { recorderCalls.push('stop'); return new Blob(); },
     discard: async () => { recorderCalls.push('discard'); },
   };
