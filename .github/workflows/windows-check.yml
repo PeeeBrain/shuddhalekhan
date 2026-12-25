@@ -15,8 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { branch: 10wh-config-cache, mode: settings }
-          - { branch: 10wh-opus-upload, mode: cloud }
+          - { branch: 10wh-live-upload, mode: cloud }
     steps:
       - uses: actions/checkout@v6
         with: { fetch-depth: 0, persist-credentials: false }
@@ -34,11 +33,11 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/jfk.wav" https://raw.githubusercontent.com/ggerganov/whisper.cpp/master/samples/jfk.wav
       - name: Measure
         shell: bash
-        env: { RIG_MBPS: "2", RIG_RTT: "150" }
+        env: { RIG_MBPS: "1", RIG_RTT: "150" }
         run: |
           export CLIP="$RUNNER_TEMP/jfk.wav"; cd "$RUNNER_TEMP"; status=0
           for round in 1 2; do for tree in base pr; do
             DUMP=$([ $round = 1 ] && echo 1) bun win-check/rig.ts $tree-$round $tree/app ${{ matrix.mode }} ${{ matrix.mode == 'cloud' && 3 || 6 }} || status=1
           done; done
-          if [ ${{ matrix.mode }} = cloud ]; then RIG_REJECT=1 bun win-check/rig.ts pr-refused pr/app cloud 2 || status=1; fi
+          for mode in drop freeze; do LINK_MODE=$mode bun win-check/rig.ts pr-$mode pr/app cloud 2 || status=1; done
           exit $status

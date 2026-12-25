@@ -54,9 +54,11 @@ await until(() => lines.find(l => l.ready), 'the target window', 60_000);
 await tell('focus', l => 'focused' in l);
 const typed = async () => (await tell('type 40', l => l.typed, 200_000)).typed as (number | null)[];
 const none = mode === 'settings' ? await typed() : [];
+const LINK_PORT = '47811';
+const link = Bun.spawn(['node', join(import.meta.dir, 'link.mjs'), LINK_PORT, process.env.RIG_RTT!, process.env.RIG_MBPS!, process.env.LINK_MODE ?? 'normal', uploads], { stdout: 'inherit', stderr: 'inherit' });
 const app = Bun.spawn([electron, ...(mode === 'cloud' ? ['-r', join(import.meta.dir, 'pre.cjs')] : []), appDir, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`], {
   cwd: appDir, stdout: Bun.file(join(work, 'app.log')), stderr: Bun.file(join(work, 'app.err')),
-  env: { ...process.env, SHUDDHALEKHAN_PROFILE_DIR: profile, SHUDDHALEKHAN_TIMING_LOG: timing, ELECTRON_RENDERER_URL: `http://127.0.0.1:${renderer.port}/`, RIG_LOG: uploads, ELECTRON_ENABLE_LOGGING: '1' } });
+  env: { ...process.env, SHUDDHALEKHAN_PROFILE_DIR: profile, SHUDDHALEKHAN_TIMING_LOG: timing, ELECTRON_RENDERER_URL: `http://127.0.0.1:${renderer.port}/`, LINK_PORT, ELECTRON_ENABLE_LOGGING: '1' } });
 let code = 0;
 try {
   // Windows has no shortcuts-ready mark: the runtime window has loaded, then give the hook time to install.
@@ -98,6 +100,6 @@ try {
 } finally {
   if (code) for (const f of ['app.log', 'app.err']) try { console.log(readFileSync(join(work, f), 'utf8').slice(-3000)); } catch { /* none */ }
   Bun.spawnSync(['taskkill', '/PID', String(app.pid), '/T', '/F']);
-  target.kill();
+  target.kill(); link.kill();
 }
 process.exit(code);
