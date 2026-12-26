@@ -90,6 +90,8 @@ export interface RecordingHandlers {
   onCrash(reason: string): void;
   onAudioData(event: unknown, generation: number, recordingSessionId: string, sequence: number, audio: ArrayBuffer): Promise<void>;
   onAudioFailed(event: unknown, generation: number, recordingSessionId: string, sequence: number): void;
+  /** Each batch as it is appended to the spool, before the next one: the bytes are zeroed once this returns. */
+  onAudioSpooled?(recordingSessionId: string, pcm: Uint8Array): void;
 }
 
 /** Startup-warmed renderer shared by Batch Dictation capture and presentation. */
@@ -822,6 +824,7 @@ export class RuntimeShell {
     try {
       this.spool ??= AudioSpool.open();
       this.spool.append(chunkSequence, data);
+      this.recordingHandlers?.onAudioSpooled?.(recordingSessionId, data);
       return true;
     } catch (error) {
       this.failCapture(event, error);
