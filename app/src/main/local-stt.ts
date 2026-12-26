@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createLocalRecognizer } from './managed-local-recognizer';
 import { decodePcm16Wave } from './managed-local-wave';
 import { isManagedLocalThreadCount } from './managed-local-threads';
-import { decodeManagedLocal, type LocalRecognizer } from './managed-local-decode';
+import { decodeManagedLocal, decodeWindow, type LocalRecognizer } from './managed-local-decode';
 import { localVocabularySchema } from './managed-local-vocabulary';
 import { cleanFillerWords } from './transcription';
 
@@ -39,12 +39,14 @@ async function handleMessage(message: unknown): Promise<void> {
   }
   try {
     const wave = decodePcm16Wave(message.audio);
-    const decoded = await decodeManagedLocal(recognizer, wave, message.dictionary, message.language, message.keep);
-    // A window returns its raw words. The final decode joins the windows before it and formats the recording once.
+    // A window that is followed by another returns its raw words and where the next window starts.
     if (message.keep && message.prefix === undefined) {
-      port.postMessage({ kind: 'result', requestId: message.requestId, text: decoded });
+      const { text, end } = await decodeWindow(recognizer, wave, message.dictionary, message.language, message.keep, true);
+      port.postMessage({ kind: 'result', requestId: message.requestId, text, end });
       return;
     }
+    // The last window joins the windows before it and formats the recording once.
+    const decoded = await decodeManagedLocal(recognizer, wave, message.dictionary, message.language, message.keep);
     const joined = message.prefix === undefined ? decoded
       : [message.prefix, decoded].map(text => text.trim()).filter(Boolean).join(' ');
     const text = message.removeFillerWords ? cleanFillerWords(joined) : joined;

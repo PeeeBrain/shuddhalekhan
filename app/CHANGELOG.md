@@ -7,7 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
-- On Windows and Linux, Managed Local transcribes a long Dictation or Agent Mode recording while you are still speaking, so stopping returns its text in a moment. Recordings longer than about six and a half minutes, which failed outright before, now transcribe in full, and speech the model skipped mid-recording is decoded again.
+- On Windows and Linux, Parakeet on the CPU without custom vocabulary transcribes a long recording while you are still speaking, so stopping returns its text in a moment. Recordings longer than about six and a half minutes, which failed before, now transcribe in full, and a word at a cut between windows is neither repeated nor dropped.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 

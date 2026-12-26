@@ -7,8 +7,10 @@ export type LocalRecognizer = Pick<OfflineRecognizer, 'decodeAsync'> & {
 };
 
 type Wave = Parameters<OfflineStream['acceptWaveform']>[0];
-/** A window keeps the words whose first token starts in [from, to) seconds of the audio it was decoded from. */
+/** A window keeps the words that start in [from, to) seconds of the audio it was decoded from. */
 export interface WordWindow { from: number; to: number }
+/** `end` is where the next window starts, in seconds of the same audio: the middle of a gap between words. */
+export interface WindowReply { text: string; end: number }
 
 const BLOCK = 1600; // 100 ms at 16 kHz: the level grain of the skipped-speech check
 const GAP_SECONDS = 1.2; // skipped speech this long or longer decodes the window again
@@ -22,7 +24,7 @@ export async function decodeManagedLocal(
   language?: string,
   keep?: WordWindow,
 ): Promise<string> {
-  if (keep) return decodeWindow(recognizer, wave, dictionary, language, keep);
+  if (keep) return (await decodeWindow(recognizer, wave, dictionary, language, keep, false)).text;
   return (await decodeWithRetry(recognizer, wave, dictionary, language)).result.text;
 }
 
@@ -64,22 +66,41 @@ async function decodeWithRetry(
  * Parakeet sometimes stops producing words part-way through audio that holds speech. When the window leaves
  * 1.2 s or more of such speech without words, it is decoded again: with 4 s of left context, then with 0.5 s of
  * silence on both sides. The attempt with the least skipped speech wins. Normal speech measures at most 1 s here.
+ * A window that is followed by another (`moveEnd`) ends in the widest gap between word starts near `keep.to`,
+ * so a word next to the cut is kept by exactly one of the two windows. The skip check uses the unmoved `keep.to`.
  */
-async function decodeWindow(recognizer: LocalRecognizer, wave: Wave, dictionary: readonly string[], language: string | undefined, keep: WordWindow): Promise<string> {
+export async function decodeWindow(recognizer: LocalRecognizer, wave: Wave, dictionary: readonly string[], language: string | undefined,
+  keep: WordWindow, moveEnd: boolean): Promise<WindowReply> {
   const plans = keep.from > 0
     ? [{ drop: 0, lead: 0 }, { drop: keep.from - 4, lead: 0 }, { drop: 0, lead: 0.5 }]
     : [{ drop: 0, lead: 0 }, { drop: 0, lead: 0.5 }];
-  let best: { skipped: number; text: string } | undefined;
+  let best: WindowReply & { skipped: number } | undefined;
   for (const { drop, lead } of plans) {
     const samples = wave.samples.subarray(Math.round(drop * wave.sampleRate));
     const attempt = { samples, sampleRate: wave.sampleRate };
     const { result, shift } = await decodeWithRetry(recognizer, attempt, dictionary, language, lead);
     const window = { from: keep.from - drop, to: keep.to - drop };
     const skipped = skippedSeconds(samples, result.timestamps.map(time => time - shift), window);
-    if (!best || skipped < best.skipped) best = { skipped, text: keptWords(result, window, shift) };
+    if (!best || skipped < best.skipped) {
+      const end = moveEnd ? cutPoint(result, window.to, shift) : window.to;
+      best = { skipped, text: keptWords(result, window, shift), end: end + drop };
+    }
     if (skipped < GAP_SECONDS) break;
   }
-  return best?.text ?? '';
+  return best ?? { text: '', end: keep.to };
+}
+
+/** The middle of the widest gap between word starts within a second of `to`; the first gap wins a tie. */
+function cutPoint(result: DecodeResult, to: number, shift: number): number {
+  const starts = wordsOf(result, shift).map(word => word.at).filter(at => at > to - 1 && at < to + 1);
+  const points = [to - 1, ...starts, to + 1];
+  let widest = -1;
+  let end = to;
+  for (let k = 0; k + 1 < points.length; k++) {
+    const gap = points[k + 1] - points[k];
+    if (gap > widest) { widest = gap; end = (points[k] + points[k + 1]) / 2; }
+  }
+  return end;
 }
 
 /** Seconds of the longest stretch between kept token times that holds speech-level audio with no token in it. */
@@ -115,13 +136,17 @@ function withSilence(samples: Float32Array, pad: number): Float32Array {
 
 type DecodeResult = OfflineRecognizerResult;
 
-/** A word starts at a token that begins with a space (or the SentencePiece space) and belongs to the window where it starts. */
-function keptWords(result: DecodeResult, { from, to }: WordWindow, shift: number): string {
+/** A word starts at a token that begins with a space (or the SentencePiece space). */
+function wordsOf(result: DecodeResult, shift: number): { at: number; text: string }[] {
   const words: { at: number; text: string }[] = [];
   result.tokens.forEach((token, index) => {
     const text = token.replace(/▁/g, ' ');
     if (!words.length || /^\s/.test(text)) words.push({ at: result.timestamps[index] - shift, text });
     else words[words.length - 1].text += text;
   });
-  return words.filter(word => word.at >= from && word.at < to).map(word => word.text.trim()).join(' ');
+  return words;
+}
+
+function keptWords(result: DecodeResult, { from, to }: WordWindow, shift: number): string {
+  return wordsOf(result, shift).filter(word => word.at >= from && word.at < to).map(word => word.text.trim()).join(' ');
 }

@@ -1107,9 +1107,13 @@ describe('RecordingSession', () => {
       ...createTranscriber(batchTranscribe),
       id: 'managed-local' as const,
       startPieces: (_recognition: RecognitionSettings, headOf: (pcm: Int16Array) => number) => createPieceSession({
-        decode: async (_wav, request) => {
-          windows.push(request.prefix);
-          return request.prefix === undefined ? 'window' : `${request.prefix} tail`;
+        window: async () => {
+          windows.push(undefined);
+          return { text: 'window', end: 0 };
+        },
+        last: async (_wav, _keep, prefix) => {
+          windows.push(prefix);
+          return `${prefix} tail`;
         },
       }, headOf),
     };

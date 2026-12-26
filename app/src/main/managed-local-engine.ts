@@ -136,7 +136,7 @@ export function createManagedLocalEngine({
    * One piece decode on the pinned worker, counted as transcribing. A failed piece restarts the worker like a
    * failed recording does; the recording then decodes whole after stop.
    */
-  const pinnedPiece = async (settings: EngineSettings, signal: AbortSignal, decode: (worker: Worker) => Promise<string>) => {
+  const pinnedPiece = async <T>(settings: EngineSettings, signal: AbortSignal, decode: (worker: Worker) => Promise<T>): Promise<T> => {
     transcribing++;
     const operationGeneration = generation;
     const stopped = () => operationGeneration !== generation || signal.aborted;
@@ -207,8 +207,10 @@ export function createManagedLocalEngine({
           if (settings.selection.model !== 'parakeet' || recognition.dictionary.length > 0 || recognition.task !== 'transcribe') return null;
           const pinned = structuredClone(recognition);
           return createPieceSession({
-            decode: (wav, request, signal) => pinnedPiece(settings, signal,
-              worker => worker.transcribe({ audio: wav, recognition: pinned, signal }, request)),
+            window: (wav, keep, signal) => pinnedPiece(settings, signal,
+              worker => worker.transcribeWindow({ audio: wav, recognition: pinned, signal }, { keep })),
+            last: (wav, keep, prefix, signal) => pinnedPiece(settings, signal,
+              worker => worker.transcribe({ audio: wav, recognition: pinned, signal }, { keep, prefix })),
           }, headOf);
         },
       };

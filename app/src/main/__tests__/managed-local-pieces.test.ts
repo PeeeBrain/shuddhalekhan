@@ -29,33 +29,40 @@ function bytesOf(pcm: Int16Array): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** The worker boundary: a segment's words, by the time each starts, in the same format the worker returns. */
+/** The worker boundary: a window's words, by the time each starts, in the same format the worker returns. */
 function workerLike(onDecode: (keep: { from: number; to: number }) => string | void = () => undefined): PieceDecoder & { calls: number } {
   const decoder: PieceDecoder & { calls: number } = {
     calls: 0,
-    async decode(wav, request) {
+    async window(wav, keep) {
       decoder.calls++;
-      const replaced = onDecode(request.keep);
-      if (replaced !== undefined) return replaced;
-      const pcm = new Int16Array(wav.buffer, wav.byteOffset + 44, (wav.byteLength - 44) / 2);
-      const words: string[] = [];
-      let open = -1;
-      let quiet = 0;
-      for (let i = 0; i < pcm.length; i++) {
-        if (Math.abs(pcm[i]) >= 200) {
-          if (open < 0) open = i;
-          quiet = 0;
-        } else if (open >= 0 && ++quiet === WORD_GAP / 2) {
-          const at = open / RATE;
-          if (at >= request.keep.from && at < request.keep.to) words.push(`w${Math.round((i - quiet - open + 1) / 1000)}`);
-          open = -1;
-        }
-      }
-      const text = words.join(' ');
-      return [request.prefix, text].filter(Boolean).join(' ');
+      return { text: wordsIn(wav, keep, onDecode), end: keep.to };
+    },
+    async last(wav, keep, prefix) {
+      decoder.calls++;
+      return [prefix, wordsIn(wav, keep, onDecode)].filter(Boolean).join(' ');
     },
   };
   return decoder;
+}
+
+function wordsIn(wav: Uint8Array<ArrayBuffer>, keep: { from: number; to: number }, onDecode: (keep: { from: number; to: number }) => string | void): string {
+  const replaced = onDecode(keep);
+  if (replaced !== undefined) return replaced;
+  const pcm = new Int16Array(wav.buffer, wav.byteOffset + 44, (wav.byteLength - 44) / 2);
+  const words: string[] = [];
+  let open = -1;
+  let quiet = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    if (Math.abs(pcm[i]) >= 200) {
+      if (open < 0) open = i;
+      quiet = 0;
+    } else if (open >= 0 && ++quiet === WORD_GAP / 2) {
+      const at = open / RATE;
+      if (at >= keep.from && at < keep.to) words.push(`w${Math.round((i - quiet - open + 1) / 1000)}`);
+      open = -1;
+    }
+  }
+  return words.join(' ');
 }
 
 function pushAll(session: ReturnType<typeof createPieceSession>, pcm: Uint8Array): void {
@@ -105,21 +112,25 @@ describe('windowed recognition of a recording while it is captured', () => {
     let started = 0;
     let markStarted = (): void => {};
     const firstStarted = new Promise<void>(resolve => { markStarted = resolve; });
+    const plain = workerLike();
     const gated: PieceDecoder = {
-      async decode(wav, request) {
+      async window(wav, keep, signal) {
         started++;
         markStarted();
         await gate;
-        return workerLike().decode(wav, request, new AbortController().signal);
+        return plain.window(wav, keep, signal);
       },
+      last: (wav, keep, prefix, signal) => plain.last(wav, keep, prefix, signal),
     };
     const session = createPieceSession(gated, () => 0);
     pushAll(session, bytesOf(pcm));
 
-    await firstStarted; // the first window is decoding; the rest are queued
+    // finish() is called while the session is alive; the first window is decoding and the rest are queued.
+    const finishing = session.finish(pcm.byteLength, new AbortController().signal);
+    await firstStarted;
     session.cancel();
     release();
-    expect(await session.finish(pcm.byteLength, new AbortController().signal)).toBeNull();
+    expect(await finishing).toBeNull();
     expect(started).toBe(1);
   });
 });

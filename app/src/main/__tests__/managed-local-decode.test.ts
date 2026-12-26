@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { decodeManagedLocal, type LocalRecognizer } from '../managed-local-decode';
+import { decodeManagedLocal, decodeWindow, type LocalRecognizer } from '../managed-local-decode';
 import type { OfflineStream } from 'sherpa-onnx-node';
 
 // Model inference stays in the opt-in eval. This fake records the actual native waveform boundary.
@@ -51,6 +51,37 @@ describe('word windows', () => {
       { text: 'there', tokens: ['▁there'], timestamps: [2.06] },
     ]);
     expect(await decodeManagedLocal(recognizer, wave, [], undefined, { from: 1.5, to: 1.95 })).toBe('there');
+  });
+});
+
+describe('a word next to the cut between two windows', () => {
+  type Decoded = { text: string; tokens: string[]; timestamps: number[] };
+  /** Words as a decode returns them: one token per word, each starting with the SentencePiece space. */
+  const decodedOf = (words: [string, number][]): Decoded => ({
+    text: words.map(([word]) => word).join(' '),
+    tokens: words.map(([word]) => `▁${word}`),
+    timestamps: words.map(([, at]) => at),
+  });
+  // A word every second keeps every gap under the 1.2 s that triggers a second attempt.
+  const steady = Array.from({ length: 15 }, (_, i): [string, number] => [`w${i + 1}`, i + 1]);
+  const tail: [string, number][] = [['tenfold', 17.2], ['more', 18.2], ['last', 19.2]];
+  const tone = Float32Array.from({ length: 16_000 * 20 }, (_, i) => Math.sin(i * 0.2) * 0.3);
+  const scripted = (results: Decoded[]): LocalRecognizer => ({
+    createStream: () => ({ acceptWaveform: () => {} }),
+    decodeAsync: async () => results.shift() as Decoded,
+  });
+
+  // The same word is timed on either side of the first window's nominal end (16.10 s) by the two decodes.
+  it.each([
+    { name: 'first window hears it before the cut, the second after', first: 16.08, second: 16.12 },
+    { name: 'first window hears it after the cut, the second before', first: 16.12, second: 16.08 },
+  ])('is kept exactly once when $name', async ({ first, second }: { first: number; second: number }) => {
+    const wave = { samples: tone, sampleRate: 16_000 };
+    const one = await decodeWindow(scripted([decodedOf([...steady, ['gift', first], ...tail])]), wave, [], undefined,
+      { from: 0, to: 16.1 }, true);
+    const two = await decodeWindow(scripted([decodedOf([...steady, ['gift', second], ...tail])]), wave, [], undefined,
+      { from: one.end, to: 20 }, false);
+    expect([one.text, two.text].join(' ')).toBe([...steady.map(([word]) => word), 'gift', 'tenfold', 'more', 'last'].join(' '));
   });
 });
 

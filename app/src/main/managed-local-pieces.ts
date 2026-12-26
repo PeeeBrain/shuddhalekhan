@@ -1,5 +1,5 @@
 import { writeWavHeader } from './audio-spool';
-import type { WordWindow } from './managed-local-decode';
+import type { WindowReply, WordWindow } from './managed-local-decode';
 import type { PieceSession } from './transcription';
 
 /**
@@ -18,8 +18,10 @@ const BLOCK = RATE / 5, STEP = RATE / 100; // the quiet block, searched every 10
 const CUT_AFTER = OWN + SEARCH + RIGHT;
 
 export interface PieceDecoder {
-  /** Raw words of one window as a WAV; the last piece also takes the text of the pieces before it. */
-  decode(wav: Uint8Array<ArrayBuffer>, request: { keep: WordWindow; prefix?: string }, signal: AbortSignal): Promise<string>;
+  /** A window followed by another, as a WAV: its words, and where the next window starts (seconds into the WAV). */
+  window(wav: Uint8Array<ArrayBuffer>, keep: WordWindow, signal: AbortSignal): Promise<WindowReply>;
+  /** The last window: its words, after the text of the windows before it. */
+  last(wav: Uint8Array<ArrayBuffer>, keep: WordWindow, prefix: string, signal: AbortSignal): Promise<string>;
 }
 
 export function createPieceSession(decoder: PieceDecoder, headOf: (pcm: Int16Array) => number): PieceSession {
@@ -29,6 +31,7 @@ export function createPieceSession(decoder: PieceDecoder, headOf: (pcm: Int16Arr
   let total = 0, start = 0, dead = false; // samples pushed; first sample of the window being filled
   let head: number | null = null; // the pre-roll the recording starts with: no window covers it
   let floor = 0; // first sample a window may take as context
+  let carried = 0; // absolute sample where the next window starts, as the last decoded window ended
   let chain: Promise<void> = Promise.resolve();
   const texts: string[] = [];
 
@@ -58,12 +61,14 @@ export function createPieceSession(decoder: PieceDecoder, headOf: (pcm: Int16Arr
       if (energy < best) { best = energy; end = at + BLOCK / 2; }
     }
     const from = Math.max(floor, start - LEFT);
-    const keep = { from: (start - from) / RATE, to: (end - from) / RATE };
     const wav = wavOf(store.slice(from - base, end + RIGHT - base));
     const index = texts.push('') - 1;
+    // The chain is sequential, so the window starts where the previous one's end was, not where the cut was.
     chain = chain.then(async () => {
       if (dead) return;
-      texts[index] = await decoder.decode(wav, { keep }, abort.signal);
+      const reply = await decoder.window(wav, { from: (carried - from) / RATE, to: (end - from) / RATE }, abort.signal);
+      carried = from + Math.round(reply.end * RATE);
+      texts[index] = reply.text;
     }).catch(fail);
     start = end;
     const drop = Math.max(floor, start - LEFT) - base;
@@ -91,7 +96,7 @@ export function createPieceSession(decoder: PieceDecoder, headOf: (pcm: Int16Arr
         // Judged once, on the audio so far; the windows start after the pre-roll, and its samples are dropped.
         head = headOf(store.subarray(0, filled));
         store.fill(0, 0, head);
-        floor = start = head;
+        floor = start = carried = head;
       }
       while (!dead && head !== null && total - start > CUT_AFTER) cut();
     },
@@ -103,11 +108,9 @@ export function createPieceSession(decoder: PieceDecoder, headOf: (pcm: Int16Arr
       await chain;
       if (dead || signal.aborted) return null;
       const from = Math.max(floor, start - LEFT);
-      const keep = { from: (start - from) / RATE, to: (total - from) / RATE };
       try {
-        const text = await decoder.decode(wavOf(store.slice(from - base, filled)),
-          { keep, prefix: texts.filter(Boolean).join(' ') }, signal);
-        return text;
+        return await decoder.last(wavOf(store.slice(from - base, filled)), { from: (carried - from) / RATE, to: (total - from) / RATE },
+          texts.filter(Boolean).join(' '), signal);
       } catch {
         return null;
       } finally {
