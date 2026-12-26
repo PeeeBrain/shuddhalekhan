@@ -83,7 +83,7 @@ export async function decodeWindow(recognizer: LocalRecognizer, wave: Wave, dict
     const skipped = skippedSeconds(samples, result.timestamps.map(time => time - shift), window);
     if (!best || skipped < best.skipped) {
       const end = moveEnd ? cutPoint(result, window.to, shift) : window.to;
-      best = { skipped, text: keptWords(result, window, shift), end: end + drop };
+      best = { skipped, text: keptWords(result, { from: window.from, to: end }, shift), end: end + drop };
     }
     if (skipped < GAP_SECONDS) break;
   }

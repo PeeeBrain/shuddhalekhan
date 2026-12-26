@@ -29,13 +29,14 @@ function bytesOf(pcm: Int16Array): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** The worker boundary: a window's words, by the time each starts, in the same format the worker returns. */
-function workerLike(onDecode: (keep: { from: number; to: number }) => string | void = () => undefined): PieceDecoder & { calls: number } {
+/** The worker boundary: a window's words, by the time each starts, in the same format the worker returns. `move` shifts where each window ends. */
+function workerLike(onDecode: (keep: { from: number; to: number }) => string | void = () => undefined, move = 0): PieceDecoder & { calls: number } {
   const decoder: PieceDecoder & { calls: number } = {
     calls: 0,
     async window(wav, keep) {
       decoder.calls++;
-      return { text: wordsIn(wav, keep, onDecode), end: keep.to };
+      const end = keep.to + move;
+      return { text: wordsIn(wav, { from: keep.from, to: end }, onDecode), end };
     },
     async last(wav, keep, prefix) {
       decoder.calls++;
@@ -81,6 +82,16 @@ describe('windowed recognition of a recording while it is captured', () => {
 
     expect(text).toBe(lengths.map(length => `w${Math.round(length / 1000)}`).join(' '));
     expect(decoder.calls).toBeGreaterThan(2);
+  });
+
+  it.each([-0.7, 0.7])('a window that ends %d s from its cut hands the words between to exactly one window', async (move: number) => {
+    const lengths = speechOf(110);
+    const pcm = wordsOf(lengths);
+    const session = createPieceSession(workerLike(undefined, move), () => 0);
+    pushAll(session, bytesOf(pcm));
+
+    expect(await session.finish(pcm.byteLength, new AbortController().signal))
+      .toBe(lengths.map(length => `w${Math.round(length / 1000)}`).join(' '));
   });
 
   it('a recording under 25 seconds is left to the single decode after stop', async () => {

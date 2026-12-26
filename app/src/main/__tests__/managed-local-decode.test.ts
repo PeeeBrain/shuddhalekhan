@@ -83,6 +83,18 @@ describe('a word next to the cut between two windows', () => {
       { from: one.end, to: 20 }, false);
     expect([one.text, two.text].join(' ')).toBe([...steady.map(([word]) => word), 'gift', 'tenfold', 'more', 'last'].join(' '));
   });
+
+  // Close words around the nominal end (16.10 s) move the cut past one of them, in either direction.
+  it.each([
+    { name: 'back', near: [['near', 16.05], ['by', 16.3], ['the', 16.55], ['edge', 16.8]] },
+    { name: 'forward', near: [['near', 15.3], ['by', 15.55], ['the', 15.8], ['edge', 16.15]] },
+  ] as { name: string; near: [string, number][] }[])('is kept exactly once when the cut moves $name past it', async ({ near }: { near: [string, number][] }) => {
+    const wave = { samples: tone, sampleRate: 16_000 };
+    const words = [...steady, ...near, ...tail].sort((x, y) => x[1] - y[1]);
+    const one = await decodeWindow(scripted([decodedOf(words)]), wave, [], undefined, { from: 0, to: 16.1 }, true);
+    const two = await decodeWindow(scripted([decodedOf(words)]), wave, [], undefined, { from: one.end, to: 20 }, false);
+    expect(`${one.text} ${two.text}`).toBe(words.map(([word]) => word).join(' '));
+  });
 });
 
 describe('skipped speech in a window', () => {
