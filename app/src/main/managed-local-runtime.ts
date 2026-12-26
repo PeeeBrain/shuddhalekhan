@@ -180,7 +180,7 @@ export function createManagedLocalTranscriber({
   /** Queues one decode behind the worker's others. `window` is sent with it; `pick` turns the worker's reply into the result. */
   const send = <T>(request: TranscriptionRequest, window: { keep: WordWindow; prefix?: string } | undefined,
     pick: (reply: WorkerReply) => T): Promise<T> => {
-  const { dictionary, removeFillerWords, language } = structuredClone(request.recognition);
+    const { dictionary, removeFillerWords, language } = structuredClone(request.recognition);
     const { audio, signal } = request;
     const enqueuedAt = shutdowns;
     // Native decodes cannot be interrupted, so the worker gets one at a time. An aborted caller returns at
