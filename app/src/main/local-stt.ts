@@ -39,8 +39,15 @@ async function handleMessage(message: unknown): Promise<void> {
   }
   try {
     const wave = decodePcm16Wave(message.audio);
-    const raw = await decodeManagedLocal(recognizer, wave, message.dictionary, message.language);
-    const text = message.removeFillerWords ? cleanFillerWords(raw) : raw;
+    const decoded = await decodeManagedLocal(recognizer, wave, message.dictionary, message.language, message.keep);
+    // A window returns its raw words. The final decode joins the windows before it and formats the recording once.
+    if (message.keep && message.prefix === undefined) {
+      port.postMessage({ kind: 'result', requestId: message.requestId, text: decoded });
+      return;
+    }
+    const joined = message.prefix === undefined ? decoded
+      : [message.prefix, decoded].map(text => text.trim()).filter(Boolean).join(' ');
+    const text = message.removeFillerWords ? cleanFillerWords(joined) : joined;
     port.postMessage({ kind: 'result', requestId: message.requestId,
       text: recognizer.format?.(text, message.dictionary) ?? text });
   } catch (error) {
@@ -66,8 +73,11 @@ function isLoadMessage(message: unknown): message is {
   );
 }
 
+const keepSchema = z.object({ from: z.number(), to: z.number() });
+
 function isTranscribeMessage(message: unknown): message is {
   kind: 'transcribe'; requestId: string; audio: ArrayBuffer; dictionary: string[]; removeFillerWords: boolean; language?: string;
+  keep?: z.infer<typeof keepSchema>; prefix?: string;
 } {
   return Boolean(
     message && typeof message === 'object'
@@ -76,7 +86,9 @@ function isTranscribeMessage(message: unknown): message is {
     && 'audio' in message && message.audio instanceof ArrayBuffer
     && 'dictionary' in message && localVocabularySchema.safeParse(message.dictionary).success
     && 'removeFillerWords' in message && typeof message.removeFillerWords === 'boolean'
-    && (!('language' in message) || typeof message.language === 'string'),
+    && (!('language' in message) || typeof message.language === 'string')
+    && (!('keep' in message) || keepSchema.safeParse(message.keep).success)
+    && (!('prefix' in message) || typeof message.prefix === 'string'),
   );
 }
 

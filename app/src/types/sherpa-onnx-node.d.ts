@@ -24,6 +24,9 @@ declare module 'sherpa-onnx-node' {
 
   export interface OfflineRecognizerResult {
     text: string;
+    /** Each token and, in seconds, when it starts. Word windows group tokens into words by their spaces. */
+    tokens: string[];
+    timestamps: number[];
   }
 
   export class OfflineRecognizer {

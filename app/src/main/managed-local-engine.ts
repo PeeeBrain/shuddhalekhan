@@ -2,7 +2,8 @@ import { managedLocalDevice, managedLocalSupportsDictionary } from '../shared/ma
 import { localModelInfo } from '../shared/local-models';
 import type { LocalEngine } from './managed-local-catalog';
 import type { ManagedLocalModelSnapshot, ManagedLocalSelection, ManagedLocalTarget } from '../types/ipc';
-import { TranscriptionFailure, type Transcriber, type TranscriptionRequest } from './transcription';
+import { TranscriptionFailure, type PieceSession, type RecognitionSettings, type Transcriber, type TranscriptionRequest } from './transcription';
+import { createPieceSession } from './managed-local-pieces';
 import { createManagedLocalTranscriber, isGpuOutOfMemory } from './managed-local-runtime';
 import type { GpuFailureRecord } from './managed-local-gpu-failures';
 
@@ -18,6 +19,8 @@ export interface LocalRuntime {
 }
 
 type Worker = ReturnType<typeof createManagedLocalTranscriber>;
+/** Pieces run only on the CPU Parakeet build they were measured on; a recording on anything else decodes once. */
+class PiecesUnsupported extends Error {}
 type RuntimeStatus = ManagedLocalModelSnapshot['runtime'];
 type EngineSettings = { selection: ManagedLocalSelection; numThreads: number; revision: number; contextual: boolean };
 type RuntimePlan = { settings: EngineSettings; candidates: LocalRuntime[] | null };
@@ -129,6 +132,27 @@ export function createManagedLocalEngine({
         : 'Local CPU inference failed. Retry Dictation to restart it.' }, selected.settings);
   };
 
+  /**
+   * One piece decode on the pinned worker, counted as transcribing. A failed piece restarts the worker like a
+   * failed recording does; the recording then decodes whole after stop.
+   */
+  const pinnedPiece = async (settings: EngineSettings, signal: AbortSignal, decode: (worker: Worker) => Promise<string>) => {
+    transcribing++;
+    const operationGeneration = generation;
+    const stopped = () => operationGeneration !== generation || signal.aborted;
+    try {
+      const selected = await acquire({ settings, candidates: null });
+      try {
+        if (stopped()) throw new TranscriptionFailure('model', 'Local speech recognition stopped.');
+        if (selected.runtime.backend !== 'cpu' || selected.runtime.engine !== 'sherpa') throw new PiecesUnsupported();
+        return await decode(selected.worker);
+      } catch (error) {
+        if (!stopped() && !(error instanceof PiecesUnsupported)) await failed(selected, error);
+        throw error;
+      } finally { selected.release(); }
+    } finally { transcribing--; }
+  };
+
   const transcribePinned = async (request: TranscriptionRequest, settings: EngineSettings) => {
     transcribing++;
     const operationGeneration = generation;
@@ -177,6 +201,15 @@ export function createManagedLocalEngine({
           const recognition = structuredClone(request.recognition);
           return transcribePinned({ ...request, recognition }, { ...settings,
             contextual: managedLocalSupportsDictionary(settings.selection.model) && recognition.dictionary.length > 0 });
+        },
+        /** Parakeet, English or auto, transcribe, without a dictionary: the configuration the windows were measured on. */
+        startPieces(recognition: RecognitionSettings, headOf: (pcm: Int16Array) => number): PieceSession | null {
+          if (settings.selection.model !== 'parakeet' || recognition.dictionary.length > 0 || recognition.task !== 'transcribe') return null;
+          const pinned = structuredClone(recognition);
+          return createPieceSession({
+            decode: (wav, request, signal) => pinnedPiece(settings, signal,
+              worker => worker.transcribe({ audio: wav, recognition: pinned, signal }, request)),
+          }, headOf);
         },
       };
     },

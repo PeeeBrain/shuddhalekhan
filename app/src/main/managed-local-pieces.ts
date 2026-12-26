@@ -1,0 +1,119 @@
+import { writeWavHeader } from './audio-spool';
+import type { WordWindow } from './managed-local-decode';
+import type { PieceSession } from './transcription';
+
+/**
+ * Decodes a Managed Local recording while it is captured, so stop waits for the last window, not the whole
+ * recording (one decode of 3 minutes takes 37 s, and grows faster than length). Window k owns [start, end),
+ * decoded with 8 s before and 3 s after, and keeps the words that start in its span; the worker re-decodes a
+ * window that skipped speech. Once more than 25 s follow `start`, `end` is the centre of the quietest 200 ms
+ * between 16 s and 22 s after it. The recording's pre-roll (its head) is judged once, at the first cut, and no
+ * window covers it. A failed window, a cancel or a length mismatch ends the session; the caller then decodes the
+ * whole recording once.
+ */
+
+const RATE = 16_000;
+const LEFT = 8 * RATE, RIGHT = 3 * RATE, OWN = 16 * RATE, SEARCH = 6 * RATE;
+const BLOCK = RATE / 5, STEP = RATE / 100; // the quiet block, searched every 10 ms
+const CUT_AFTER = OWN + SEARCH + RIGHT;
+
+export interface PieceDecoder {
+  /** Raw words of one window as a WAV; the last piece also takes the text of the pieces before it. */
+  decode(wav: Uint8Array<ArrayBuffer>, request: { keep: WordWindow; prefix?: string }, signal: AbortSignal): Promise<string>;
+}
+
+export function createPieceSession(decoder: PieceDecoder, headOf: (pcm: Int16Array) => number): PieceSession {
+  const abort = new AbortController();
+  // store holds samples from `base` on: the window being filled and its left context.
+  let store = new Int16Array(CUT_AFTER + RATE), base = 0, filled = 0;
+  let total = 0, start = 0, dead = false; // samples pushed; first sample of the window being filled
+  let head: number | null = null; // the pre-roll the recording starts with: no window covers it
+  let floor = 0; // first sample a window may take as context
+  let chain: Promise<void> = Promise.resolve();
+  const texts: string[] = [];
+
+  const amplitude = (at: number) => store[at - base] / 32_768;
+  // Ends the session and zeroes its audio; any window still queued or decoding is abandoned.
+  const fail = () => {
+    dead = true;
+    abort.abort();
+    store.fill(0);
+    store = new Int16Array(0);
+    texts.length = 0;
+  };
+  const wavOf = (samples: Int16Array): Uint8Array<ArrayBuffer> => {
+    const wav = new Uint8Array(44 + samples.byteLength);
+    writeWavHeader(new DataView(wav.buffer), samples.byteLength);
+    wav.set(new Uint8Array(samples.buffer), 44);
+    return wav;
+  };
+
+  const cut = () => {
+    let end = start + OWN;
+    let best = Infinity;
+    // The earliest quietest block wins a tie; energy is summed in sample order.
+    for (let at = start + OWN; at + BLOCK <= start + OWN + SEARCH; at += STEP) {
+      let energy = 0;
+      for (let i = at; i < at + BLOCK; i++) energy += amplitude(i) * amplitude(i);
+      if (energy < best) { best = energy; end = at + BLOCK / 2; }
+    }
+    const from = Math.max(floor, start - LEFT);
+    const keep = { from: (start - from) / RATE, to: (end - from) / RATE };
+    const wav = wavOf(store.slice(from - base, end + RIGHT - base));
+    const index = texts.push('') - 1;
+    chain = chain.then(async () => {
+      if (dead) return;
+      texts[index] = await decoder.decode(wav, { keep }, abort.signal);
+    }).catch(fail);
+    start = end;
+    const drop = Math.max(floor, start - LEFT) - base;
+    store.copyWithin(0, drop, filled);
+    filled -= drop;
+    base += drop;
+  };
+
+  return {
+    get head() {
+      return dead ? null : head;
+    },
+    push(pcm) {
+      if (dead) return;
+      const samples = new Int16Array(pcm.slice().buffer);
+      if (filled + samples.length > store.length) {
+        const grown = new Int16Array(Math.max(store.length * 2, filled + samples.length));
+        grown.set(store.subarray(0, filled));
+        store = grown;
+      }
+      store.set(samples, filled);
+      filled += samples.length;
+      total += samples.length;
+      if (head === null && total > CUT_AFTER) {
+        // Judged once, on the audio so far; the windows start after the pre-roll, and its samples are dropped.
+        head = headOf(store.subarray(0, filled));
+        store.fill(0, 0, head);
+        floor = start = head;
+      }
+      while (!dead && head !== null && total - start > CUT_AFTER) cut();
+    },
+    async finish(recordingBytes, signal) {
+      // No window was cut, or the audio is not what was pushed less the head: decode whole.
+      if (dead || head === null || texts.length === 0 || recordingBytes !== (total - head) * 2) { fail(); return null; }
+      // A recognition deadline or cancel also abandons the windows still queued behind the one decoding.
+      signal.addEventListener('abort', fail, { once: true });
+      await chain;
+      if (dead || signal.aborted) return null;
+      const from = Math.max(floor, start - LEFT);
+      const keep = { from: (start - from) / RATE, to: (total - from) / RATE };
+      try {
+        const text = await decoder.decode(wavOf(store.slice(from - base, filled)),
+          { keep, prefix: texts.filter(Boolean).join(' ') }, signal);
+        return text;
+      } catch {
+        return null;
+      } finally {
+        fail();
+      }
+    },
+    cancel: fail,
+  };
+}

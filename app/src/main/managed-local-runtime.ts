@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { join } from 'path';
-import { TranscriptionFailure, type Transcriber } from './transcription';
+import { TranscriptionFailure, type Transcriber, type TranscriptionRequest } from './transcription';
+import type { WordWindow } from './managed-local-decode';
 import { resolveManagedLocalThreads } from './managed-local-threads';
 import type { LocalRuntime } from './managed-local-engine';
 
@@ -173,12 +174,17 @@ export function createManagedLocalTranscriber({
     });
   };
 
-  const transcriber: Transcriber & { warmup(): Promise<void>; shutdown(): Promise<void> } = {
+  const transcriber: Omit<Transcriber, 'transcribe'> & {
+    /** `window` makes this a piece of a recording: raw words only, with `prefix` joined and formatted when it is the last. */
+    transcribe(request: TranscriptionRequest, window?: { keep: WordWindow; prefix?: string }): Promise<string>;
+    warmup(): Promise<void>;
+    shutdown(): Promise<void>;
+  } = {
     id: 'managed-local',
     capabilities: {
       maxDurationSeconds: null,
     },
-    transcribe({ audio, recognition, signal }) {
+    transcribe({ audio, recognition, signal }, window) {
       const { dictionary, removeFillerWords, language } = structuredClone(recognition);
       const enqueuedAt = shutdowns;
       // Native decodes cannot be interrupted, so the worker gets one at a time. An aborted caller returns at
@@ -191,7 +197,7 @@ export function createManagedLocalTranscriber({
         const requestId = randomUUID();
         const result = awaitResult(requestId);
         child.postMessage({ kind: 'transcribe', requestId, audio: audio.slice().buffer, dictionary, removeFillerWords,
-          ...language === 'auto' ? {} : { language } });
+          ...language === 'auto' ? {} : { language }, ...window });
         return (await result).trim();
       });
       queue = job.catch(() => undefined);

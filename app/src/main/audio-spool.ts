@@ -136,7 +136,7 @@ function isAlive(pid: number): boolean {
   }
 }
 
-function writeWavHeader(view: DataView, dataBytes: number): void {
+export function writeWavHeader(view: DataView, dataBytes: number): void {
   const ascii = (offset: number, text: string) => {
     for (let index = 0; index < text.length; index += 1) view.setUint8(offset + index, text.charCodeAt(index));
   };
