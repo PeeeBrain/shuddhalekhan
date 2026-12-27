@@ -1,13 +1,14 @@
 import { parseGoogleServiceAccount, type GoogleServiceAccount } from '../shared/google-service-account';
 export { parseGoogleServiceAccount } from '../shared/google-service-account';
 import { DESKTOP_LANGUAGE_LOCALES } from '@shuddhalekhan/shared/languages';
-import { createSign } from 'crypto';
+import { createHash, createSign } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import type { GoogleCloudSpeechProviderConfig } from '../types/ipc';
 import {
   applicationDefaultCredentialPaths,
   cleanFillerWords,
   failureForHttpStatus,
+  recordingUpload,
   type RecognitionSettings,
   type Transcriber,
   TranscriptionFailure,
@@ -35,7 +36,8 @@ export function createGoogleCloudSpeechTranscriber(
   return {
     id: 'google-cloud-speech-v2',
     capabilities: { maxDurationSeconds: 55 },
-    async transcribe({ audio, recognition, signal }) {
+    acceptsCompressedAudio: true,
+    async transcribe({ audio, compressedAudio, recognition, signal }) {
       if (recognition.task === 'translate') {
         throw new TranscriptionFailure('model', 'Google Cloud Speech-to-Text v2 synchronous recognition does not translate audio.');
       }
@@ -50,8 +52,24 @@ export function createGoogleCloudSpeechTranscriber(
           ? 'Google service-account credentials are not configured. Import them in Settings.'
           : 'Application Default Credentials could not be found. Configure ADC before recording.');
       }
-      const accessToken = await obtainAccessToken(credential, signal);
-      return recognize(audio, recognition, config, accessToken, signal);
+      const upload = recordingUpload({ audio, compressedAudio }).bytes;
+      const cachedToken = cachedAccessToken(credential);
+      const recognizeWith = async (accessToken: string) => {
+        try {
+          return await recognize(upload, recognition, config, accessToken, signal);
+        } catch (error) {
+          if (error instanceof TranscriptionFailure && error.status === 401) dropAccessToken(accessToken);
+          throw error;
+        }
+      };
+      if (cachedToken === null) return recognizeWith(await obtainAccessToken(credential, signal));
+      try {
+        return await recognizeWith(cachedToken);
+      } catch (error) {
+        // Google can revoke a token before its stated expiry. Replace a rejected cached token once; a rejected new token fails as before.
+        if (!(error instanceof TranscriptionFailure) || error.status !== 401) throw error;
+        return recognizeWith(await obtainAccessToken(credential, signal));
+      }
     },
   };
 }
@@ -69,10 +87,46 @@ function loadApplicationDefaultCredential(): GoogleServiceAccount | AuthorizedUs
   return null;
 }
 
+/**
+ * The most recent Google access token, memory only. Keyed by a hash of the credential that minted it, so a changed
+ * file or account never reuses it. Reused until ACCESS_TOKEN_MARGIN_MS before Google's stated expiry.
+ */
+let accessTokenCache: { key: string; token: string; issuedAt: TokenClock; lifetimeMs: number } | null = null;
+const ACCESS_TOKEN_MARGIN_MS = 60_000;
+
+/** The wall clock can be set back and `performance.now()` can stop while the computer sleeps, so a token's age is the larger of the two. */
+interface TokenClock { wall: number; running: number }
+const readClock = (): TokenClock => ({ wall: Date.now(), running: performance.now() });
+
+function credentialCacheKey(credential: GoogleServiceAccount | AuthorizedUser): string {
+  return createHash('sha256').update(JSON.stringify(credential)).digest('hex');
+}
+
+/** Null unless the cached token belongs to this credential and is inside its lifetime; a clock set back past its issue counts as expired. */
+function cachedAccessToken(credential: GoogleServiceAccount | AuthorizedUser): string | null {
+  const cached = accessTokenCache;
+  if (!cached) return null;
+  const now = readClock();
+  const wallAge = now.wall - cached.issuedAt.wall;
+  if (wallAge < 0 || Math.max(wallAge, now.running - cached.issuedAt.running) >= cached.lifetimeMs || cached.key !== credentialCacheKey(credential)) return null;
+  return cached.token;
+}
+
+function dropAccessToken(token: string): void {
+  if (accessTokenCache?.token === token) accessTokenCache = null;
+}
+
+/** A missing, non-numeric or too-short lifetime is not cached, so the next dictation fetches a token as before. */
+function rememberAccessToken(credential: GoogleServiceAccount | AuthorizedUser, token: string, expiresIn: unknown, issuedAt: TokenClock): void {
+  if (typeof expiresIn !== 'number' || !Number.isFinite(expiresIn) || expiresIn * 1000 <= ACCESS_TOKEN_MARGIN_MS) return;
+  accessTokenCache = { key: credentialCacheKey(credential), token, issuedAt, lifetimeMs: expiresIn * 1000 - ACCESS_TOKEN_MARGIN_MS };
+}
+
 async function obtainAccessToken(
   credential: GoogleServiceAccount | AuthorizedUser,
   signal?: AbortSignal,
 ): Promise<string> {
+  const requestedAt = readClock();
   const form = new URLSearchParams();
   let tokenUri: string;
   if (credential.type === 'service_account') {
@@ -112,6 +166,7 @@ async function obtainAccessToken(
   if (typeof token !== 'string' || !token) {
     throw new TranscriptionFailure('authentication', 'Google Cloud authentication returned an invalid response.');
   }
+  rememberAccessToken(credential, token, data && typeof data === 'object' ? (data as { expires_in?: unknown }).expires_in : undefined, requestedAt);
   return token;
 }
 
@@ -123,8 +178,8 @@ async function recognize(
   signal?: AbortSignal,
 ): Promise<string> {
   const requestConfig: Record<string, unknown> = {
-    // Shuddhalekhan sends a complete 16 kHz, mono, PCM16 WAV container. Google's
-    // preferred WAV path reads those decoding values from the file header.
+    // The container declares its own decoding: a 16 kHz mono PCM16 WAV, or WebM/Opus when
+    // the recording is uploaded compressed. autoDecodingConfig reads both from the header.
     autoDecodingConfig: {},
     languageCodes: [DESKTOP_LANGUAGE_LOCALES[recognition.language] ?? recognition.language],
     model: config.model.trim(),

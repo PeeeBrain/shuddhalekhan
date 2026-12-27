@@ -153,6 +153,8 @@ export type ElectronToSidecarMessage =
   | { type: 'browser:hand-back' }
   /** The answer was dismissed: its browser session ends. */
   | { type: 'browser:close' }
+  /** Sent while the transcript is recognized, so the model's first request can reuse a connection. */
+  | { type: 'agent:prewarm' }
   | ConfigUpdateMessage
   | AgentStartMessage
   | AgentCancelMessage
@@ -206,6 +208,7 @@ export function parseElectronMessage(line: string): ElectronToSidecarMessage | n
     case 'browser:take-over':
     case 'browser:hand-back':
     case 'browser:close':
+    case 'agent:prewarm':
       return { type: parsed.type };
     case 'agent:cancel':
     case 'approval:decision':

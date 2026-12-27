@@ -9,7 +9,8 @@ import { randomUUID } from 'crypto';
 import { logSidecar, parseElectronMessage, writeJsonLine } from './protocol';
 import { runAgent } from './runtime';
 import { testAgentProvider } from './provider-test';
-import { failedProviderTest } from '../shared/agent-provider';
+import { failedProviderTest, normalizeAgentProvider } from '../shared/agent-provider';
+import { prewarmConnection } from '@shuddhalekhan/shared/prewarm';
 import type { ModelMessage } from 'ai';
 import type { AppConfig } from '../types/ipc';
 import type { ApprovalDecisionMessage, ConfigUpdateMessage } from './protocol';
@@ -350,6 +351,9 @@ function handleLine(line: string): void {
       break;
     case 'agent:cancel':
       handleAgentCancel(message.agentRunId);
+      break;
+    case 'agent:prewarm':
+      if (config?.agent.enabled) void prewarmConnection(normalizeAgentProvider(config.agent.provider).baseUrl, globalThis.fetch);
       break;
     case 'browser:take-over':
       takeOverBrowser();

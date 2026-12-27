@@ -76,6 +76,7 @@ import {
   cancelManagedLocalModel,
 } from './managed-local';
 import { applyDictationFormatter } from './dictation-formatter';
+import { prewarmConnection } from '@shuddhalekhan/shared/prewarm';
 import { getDictationFormatterApiKey } from './dictation-formatter-credential';
 import { getAutomaticDeliveryError, isKdeWaylandSession, isWaylandSession } from './dictation-delivery-policy';
 import type { DesktopStatus } from '../shared/desktop-status';
@@ -254,6 +255,12 @@ const recordingSession = new RecordingSession({
     // Read before the new recording clears the card: an answer still on screen is being replied to.
     continueFromRunId = runtimeShell.getPresentedCompletedRunId();
     invalidateActiveAgentRun();
+  },
+  onTranscribing: (intent, dictation, signal) => {
+    // The request after recognition (Agent model, or the Dictation formatter when on) opens its connection now.
+    if (intent === 'agent') agentSidecar.prewarmModel();
+    const formatter = dictation?.config.mode === 'corrected' ? dictation.config.formatter : null;
+    if (formatter?.processingConsent) void prewarmConnection(formatter.baseUrl, fetch, signal);
   },
   getShortcutBinding: (intent) => getShortcuts()[intent].binding,
   getSelectedDeviceId: () => getConfig().selectedDeviceId,

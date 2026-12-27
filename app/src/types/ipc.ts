@@ -3,6 +3,7 @@ import type { ManagedLocalSelection } from '../shared/managed-local-selection';
 import type { AgentToolApprovalPolicy } from '@shuddhalekhan/shared/mcp';
 import type { AgentMemorySnapshot, AgentSkillDocument, AgentSkillImport, AgentSkillSummary } from '../shared/agent-context';
 import type { DesktopStatus } from '../shared/desktop-status';
+import type { OpusBatch } from '../shared/opus-upload';
 import type { ComputerUseConfig, ComputerUseStatus } from '../shared/computer-use';
 import type { BrowserUseConfig, BrowserUseStatus } from '../shared/browser-use';
 import type { AgentProviderKind, TranscriptionProviderId } from '@shuddhalekhan/shared/providers';
@@ -225,6 +226,7 @@ export interface RendererToMainSendChannels {
     commandSequence: number,
     chunkCount: number,
     sampleCount: number,
+    opus: OpusBatch | null,
   ) => void;
   'runtime:audio-failed': (
     generation: number,
@@ -292,6 +294,7 @@ export interface RendererToMainInvokeChannels {
     commandSequence: number,
     chunkSequence: number,
     pcm: ArrayBuffer,
+    opus: OpusBatch | null,
   ) => Promise<boolean>;
   'agent:approval-decision': (
     agentRunId: string,
@@ -397,6 +400,8 @@ export interface RuntimeAudioCommand {
   recordingSessionId: string;
   sequence: number;
   streaming: boolean;
+  /** Also encode the recording as Opus while it is captured; the provider takes compressed uploads. */
+  compressed: boolean;
   /**
    * Main's Date.now() at the accepted hotkey: the recording heads with the warm mic's pre-roll heard
    * before it. Null takes none: Agent Mode has no silence gate to keep pre-press audio from becoming a command.

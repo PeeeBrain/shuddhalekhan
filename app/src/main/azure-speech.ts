@@ -1,10 +1,12 @@
 import { DESKTOP_LANGUAGE_LOCALES } from '@shuddhalekhan/shared/languages';
 import type { AzureSpeechProviderConfig } from '../types/ipc';
 import {
+  type AudioUpload,
   type RecognitionSettings,
   type Transcriber,
   cleanFillerWords,
   failureForHttpStatus,
+  recordingUpload,
   TranscriptionFailure,
 } from './transcription';
 
@@ -33,20 +35,21 @@ export function createAzureSpeechTranscriber(
   return {
     id: 'azure-speech',
     capabilities: { maxDurationSeconds: null },
-    async transcribe({ audio, recognition, signal }) {
+    acceptsCompressedAudio: true,
+    async transcribe({ audio, compressedAudio, recognition, signal }) {
       if (!apiKey) {
         throw new TranscriptionFailure(
           'authentication',
           'Microsoft Azure Speech key is not configured. Save one in Settings.',
         );
       }
-      return transcribeAzureSpeech(audio, recognition, buildAzureSpeechEndpoint(config), apiKey, signal);
+      return transcribeAzureSpeech(recordingUpload({ audio, compressedAudio }), recognition, buildAzureSpeechEndpoint(config), apiKey, signal);
     },
   };
 }
 
 async function transcribeAzureSpeech(
-  audioData: Uint8Array<ArrayBuffer>,
+  upload: AudioUpload,
   recognition: RecognitionSettings,
   endpoint: string,
   apiKey: string,
@@ -70,7 +73,7 @@ async function transcribeAzureSpeech(
   }
 
   const form = new FormData();
-  form.append('audio', new Blob([audioData], { type: 'audio/wav' }), 'audio.wav');
+  form.append('audio', new Blob([upload.bytes], { type: upload.mediaType }), upload.fileName);
   form.append('definition', JSON.stringify(definition));
 
   let response: Response;
