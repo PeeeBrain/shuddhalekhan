@@ -98,6 +98,13 @@ export class AgentSidecarManager {
     };
   }
 
+  /** Opens the model host's connection while the transcript is recognized. Never starts a sidecar for it. */
+  prewarmModel(): void {
+    if (this.generation?.state.kind !== 'ready') return;
+    // Silent: a prewarm that cannot be delivered only means the model request opens its own connection.
+    try { this.write({ type: 'agent:prewarm' }); } catch { /* The sidecar is exiting. */ }
+  }
+
   /** Take over, hand back, or (answer dismissed) close the agent browser. */
   sendBrowser(type: 'browser:take-over' | 'browser:hand-back' | 'browser:close'): void {
     if (this.generation) this.sendOrQueue({ type });
