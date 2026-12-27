@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isNearSilent } from '../dictation-admission';
+import { isNearSilent, LoudRunDetector } from '../dictation-admission';
 
 const ms = (duration: number) => duration * 16;
 
@@ -41,5 +41,26 @@ describe('isNearSilent', () => {
     // The device worked a moment ago, so zeros after the press are not a device diagnostic.
     expect(isNearSilent(clip(media, new Array(ms(1000)).fill(0)), ms(450))).toBe(true);
     expect(isNearSilent(clip(new Array(ms(1450)).fill(0)), ms(450))).toBe(false);
+  });
+});
+
+describe('LoudRunDetector', () => {
+  it('admits a recording in progress only where the gate would admit the finished one', () => {
+    const skip = ms(300);
+    const clips = [
+      clip(tone(-25, ms(280)), noise(-72, ms(1500))), // only the start cue, which the gate skips
+      clip(noise(-72, ms(700)), noise(-20, ms(5), 3), noise(-72, ms(700))), // a key click
+      clip(noise(-72, ms(700)), tone(-48, ms(100)), noise(-72, ms(700))), // a short quiet word
+      clip(noise(-72, ms(700)), tone(-60, ms(300)), noise(-72, ms(700))), // speech only the whole clip can show
+    ];
+    const heard = clips.map((pcm) => {
+      const detector = new LoudRunDetector();
+      let loud = false;
+      // 20 ms batches, as the renderer sends them.
+      for (let at = 0; at < pcm.length; at += 320) loud = detector.push(pcm.subarray(at, at + 320), skip);
+      return loud;
+    });
+    expect(heard).toEqual([false, false, true, false]);
+    expect(clips.map(pcm => !isNearSilent(pcm, skip))).toEqual([false, false, true, true]);
   });
 });

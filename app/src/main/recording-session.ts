@@ -28,7 +28,7 @@ import { OPUS_FRAME_SAMPLES } from '../shared/opus-upload';
 import { createStreamingTranscriptLedger, type StreamingTranscriptLedger } from './streaming-transcript';
 import { RECOGNITION_TIMEOUT_MS } from './managed-local-runtime';
 import { markTiming } from './eval-timing';
-import { detachedPreRoll, isNearSilent, MIN_HOLD_MS } from './dictation-admission';
+import { detachedPreRoll, isNearSilent, LoudRunDetector, MIN_HOLD_MS } from './dictation-admission';
 
 /** Longest Dictation release tail (Hex's cap); the capture renderer usually keeps ~200 ms. */
 const MAX_RELEASE_TAIL_MS = 600;
@@ -137,6 +137,9 @@ interface RecordingRunContext {
 
 /** A live upload's state: its WebM writer, the open request, how many packets it has written, and whether it still takes them. */
 interface LiveRun {
+  loudRun: LoudRunDetector;
+  /** The silence gate can no longer discard this recording. A Dictation sends nothing before that. */
+  admitted: boolean;
   writer: LiveOpusWebm | null;
   upload: LiveAudioUpload | null;
   sent: number;
@@ -189,6 +192,7 @@ export class RecordingSession {
       onCrash: reason => this.handleAudioRendererCrash(reason),
       onAudioData: this.handleRuntimeAudioDataReady,
       onAudioFailed: this.handleRuntimeAudioFailed,
+      onAudioSpooled: this.handleRuntimeAudioSpooled,
       onOpusAppended: this.handleRuntimeOpusAppended,
     });
   }
@@ -227,7 +231,9 @@ export class RecordingSession {
     this.activeRun = run;
     const streaming = this.startStreamingIfEligible(run);
     // Live streaming and live preview are alternatives: a streaming provider keeps its own path.
-    if (run.compressed && !streaming && acceptsLiveUpload(transcriber)) run.live = { writer: null, upload: null, sent: 0, stopped: false };
+    if (run.compressed && !streaming && acceptsLiveUpload(transcriber)) {
+      run.live = { loudRun: new LoudRunDetector(), admitted: intent === 'agent', writer: null, upload: null, sent: 0, stopped: false };
+    }
 
     this.onBeginCallback?.(intent);
 
@@ -810,6 +816,14 @@ export class RecordingSession {
     this.scheduleDurationLimit(run.transcriber.capabilities.maxDurationSeconds, heldMs);
   };
 
+  private handleRuntimeAudioSpooled = (recordingSessionId: string, pcm: Uint8Array): void => {
+    const run = this.activeRun;
+    if (run?.id !== recordingSessionId || !run.live || run.live.admitted) return;
+    // Until capture is ready, how much of the head the gate skips is unknown.
+    const skip = run.state === 'starting' ? Infinity : run.gateSkipSamples;
+    run.live.admitted = run.live.loudRun.push(new Int16Array(pcm.buffer, pcm.byteOffset, pcm.byteLength >> 1), skip);
+  };
+
   private handleRuntimeAudioChunk = async (
     _event: unknown,
     generation: number,
@@ -866,7 +880,8 @@ export class RecordingSession {
 
   /**
    * Streams the WebM while recording. Packets go out in order, except the last LIVE_HOLD_PACKETS.
-   * The upload opens once LIVE_OPEN_SAMPLES of audio exist during recording, and only with no
+   * The upload opens once LIVE_OPEN_SAMPLES of audio exist during recording, a Dictation has held
+   * sound the silence gate accepts (so a silent one never leaves the device), and only with no
    * pre-roll: pre-roll is kept or dropped only after the whole recording is known, so it is never sent early.
    */
   private handleRuntimeOpusAppended = (
@@ -894,7 +909,7 @@ export class RecordingSession {
       }
     }
     if (!live.upload) {
-      if (run.state !== 'recording' || run.preRollSamples > 0 || packets.packetCount * OPUS_FRAME_SAMPLES < LIVE_OPEN_SAMPLES) return;
+      if (run.state !== 'recording' || !live.admitted || run.preRollSamples > 0 || packets.packetCount * OPUS_FRAME_SAMPLES < LIVE_OPEN_SAMPLES) return;
       live.upload = run.transcriber.startLiveUpload?.({ recognition: run.recognition, signal: run.abort.signal }) ?? null;
       if (!live.upload) {
         run.live = null;

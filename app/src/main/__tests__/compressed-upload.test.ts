@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { DEFAULT_MANAGED_LOCAL } from '../../shared/managed-local-selection';
-import type { AppConfig } from '../../types/ipc';
+import type { AppConfig, TranscriptionProviderId } from '../../types/ipc';
 import { installElectronMock, resetElectronMock } from '../../test/electron-mock';
 import { buildOpusWebm, OpusPacketCollector } from '../webm-opus';
 import type { RecognitionSettings } from '../transcription';
@@ -137,17 +137,19 @@ describe('compressed recording uploads', () => {
   it('retries a refused compressed upload once as WAV, then never sends that provider compressed audio again', async () => {
     const { getTranscriber } = await import('../providers');
     const { transcribeRecording } = await import('../transcription');
+    // The refusal is remembered for the whole process, so it goes to an id no other test file uses.
+    const transcriber = { ...getTranscriber(config('openai'), vault), id: 'refuses-webm' as TranscriptionProviderId };
     fetchMock
       .mockResolvedValueOnce({ ok: false, status: 415 } as Response)
       .mockResolvedValue(okResponse('wav fallback'));
 
-    expect(await transcribeRecording(getTranscriber(config('openai'), vault), {
+    expect(await transcribeRecording(transcriber, {
       audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION,
     })).toBe('wav fallback');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect((await uploadedFile(fetchMock.mock.calls[1]!)).type).toBe('audio/wav');
 
-    expect(await transcribeRecording(getTranscriber(config('openai'), vault), {
+    expect(await transcribeRecording(transcriber, {
       audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION,
     })).toBe('wav fallback');
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -167,8 +169,9 @@ describe('compressed recording uploads', () => {
   it('retries a non-silent clip once as WAV when WebM comes back empty, then sends that provider WAV', async () => {
     const { getTranscriber } = await import('../providers');
     const { transcribeRecording } = await import('../transcription');
+    const transcriber = { ...getTranscriber(config('sarvam'), sarvamKey), id: 'empty-webm' as TranscriptionProviderId };
     fetchMock.mockResolvedValueOnce(sarvamResponse('')).mockResolvedValue(sarvamResponse('spoken words'));
-    expect(await transcribeRecording(getTranscriber(config('sarvam'), sarvamKey), {
+    expect(await transcribeRecording(transcriber, {
       audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION, retryEmptyAsWav: true,
     })).toBe('spoken words');
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -176,7 +179,7 @@ describe('compressed recording uploads', () => {
 
     fetchMock.mockClear();
     fetchMock.mockResolvedValue(sarvamResponse('next'));
-    expect(await transcribeRecording(getTranscriber(config('sarvam'), sarvamKey), {
+    expect(await transcribeRecording(transcriber, {
       audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION, retryEmptyAsWav: true,
     })).toBe('next');
     expect(fetchMock).toHaveBeenCalledTimes(1);

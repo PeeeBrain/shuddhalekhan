@@ -93,6 +93,8 @@ export interface RecordingHandlers {
   /** `opus` is the recording's Opus packets when they all arrived; the consumer zeroes them. */
   onAudioData(event: unknown, generation: number, recordingSessionId: string, sequence: number, audio: ArrayBuffer, opus: OpusCapture | null): Promise<void>;
   onAudioFailed(event: unknown, generation: number, recordingSessionId: string, sequence: number): void;
+  /** Each batch as it is appended to the spool, before the next one: the bytes are zeroed once this returns. */
+  onAudioSpooled?(recordingSessionId: string, pcm: Uint8Array): void;
   /**
    * Fires after each batch of packets is collected, so a live upload can send them while recording.
    * `packets` is null once the collector has given up on the recording (the WAV is still complete).
@@ -833,6 +835,7 @@ export class RuntimeShell {
     try {
       this.spool ??= AudioSpool.open();
       this.spool.append(chunkSequence, data);
+      this.recordingHandlers?.onAudioSpooled?.(recordingSessionId, data);
       this.appendOpus(opus);
       return true;
     } catch (error) {

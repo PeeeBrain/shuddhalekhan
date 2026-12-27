@@ -179,8 +179,10 @@ describe('live compressed uploads', () => {
     ready({ sender }, 1, presentation.recordingSessionId, presentation.sequence, 0, 0);
   }
 
-  /** The runtime shell hands the session each batch of packets as it is collected, then the head-to-tail capture at stop. */
-  function collect(from: number, to: number): void {
+  /** The runtime shell hands the session each batch's sound and packets as they are collected, then the head-to-tail capture at stop. */
+  function collect(from: number, to: number, amplitude = 8000): void {
+    const pcm = Int16Array.from({ length: (to - from) * 320 }, (_, i) => Math.round(amplitude * Math.sin(i / 3)));
+    handlers.onAudioSpooled(presentation.recordingSessionId, new Uint8Array(pcm.buffer));
     collector.append({ head: from === 0 ? OPUS_HEAD.buffer.slice(0) as ArrayBuffer : null, frames: packets(from, to) });
     handlers.onOpusAppended?.(1, presentation.recordingSessionId, presentation.sequence, collector.peek());
   }
@@ -256,6 +258,17 @@ describe('live compressed uploads', () => {
     expect(seen).toHaveLength(1);
   });
 
+  it('a Dictation sends nothing until it holds sound the silence gate accepts', async () => {
+    const seen = fakeFetch(() => textResponse('unused'));
+    startDictation(getTranscriber(OPENAI, OPENAI_VAULT));
+    // Ten seconds of a quiet room, which would be discarded at stop.
+    collect(0, 500, 20);
+    expect(seen).toHaveLength(0);
+    collect(500, 520);
+    expect(seen).toHaveLength(1);
+    await session.cancel();
+  });
+
   it('a cancelled recording aborts its live request, and the provider never receives a finished body', async () => {
     const seen = fakeFetch(() => textResponse('must not be used'));
     startDictation(getTranscriber(OPENAI, OPENAI_VAULT));
@@ -296,6 +309,26 @@ describe('live compressed uploads', () => {
       const result = transcribeRecording({
         id: 'azure-speech', capabilities: { maxDurationSeconds: null },
         transcribe: async () => { asked.resolve(); return ''; },
+      }, { audio: speechWav(), recognition: RECOGNITION, liveUpload: { write: () => true, finish: () => live.promise, abort: () => live.reject(new Error('aborted')) } });
+      vi.advanceTimersByTime(LIVE_ANSWER_GRACE_MS);
+      await asked.promise;
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+      live.resolve('live text');
+      expect(await result).toBe('live text');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a backup upload the provider refuses does not throw away the live text that arrives after it', async () => {
+    const { transcribeRecording, failureForHttpStatus: refusal, LIVE_ANSWER_GRACE_MS } = await import('../transcription');
+    const live = deferred<string>();
+    const asked = deferred<void>();
+    vi.useFakeTimers();
+    try {
+      const result = transcribeRecording({
+        id: 'azure-speech', capabilities: { maxDurationSeconds: null },
+        transcribe: async () => { asked.resolve(); throw refusal(429); },
       }, { audio: speechWav(), recognition: RECOGNITION, liveUpload: { write: () => true, finish: () => live.promise, abort: () => live.reject(new Error('aborted')) } });
       vi.advanceTimersByTime(LIVE_ANSWER_GRACE_MS);
       await asked.promise;

@@ -340,7 +340,7 @@ export const LIVE_ANSWER_GRACE_MS = 10_000;
 /**
  * One provider attempt. A live upload that was open during the recording is finished first. If it fails, or
  * stays unanswered for LIVE_ANSWER_GRACE_MS, the complete upload runs with the usual rules and the first text
- * wins; an empty complete answer gives a live upload that is still open as long again. A provider that needed the complete upload, other than for a lost connection, is not offered live uploads again.
+ * wins; an empty or refused complete upload gives a live upload that is still open as long again. A provider that needed the complete upload, other than for a lost connection, is not offered live uploads again.
  */
 export async function transcribeRecording(transcriber: Transcriber, request: TranscriptionRequest): Promise<string> {
   const { liveUpload: live, ...complete } = request;
@@ -371,8 +371,14 @@ export async function transcribeRecording(transcriber: Transcriber, request: Tra
       const result = { value, live: false };
       if (value.trim()) return result;
       return await Promise.race([liveResult, grace()]).catch(() => null) ?? result;
+    }, async (error: unknown) => {
+      // No answer at all is final, so an offline user hears about it now and not when the dead connection times out.
+      // A refusal (rate limited, busy) came from a provider that may still be working on the live upload.
+      const refused = error instanceof TranscriptionFailure && error.status !== undefined && !request.signal?.aborted;
+      const late = refused ? await Promise.race([liveResult, grace()]).catch(() => null) : null;
+      if (late) return late;
+      throw error;
     });
-    // The complete upload's error is final, so an offline user hears about it now and not when the dead connection times out.
     const first = await Promise.race([liveResult.catch(() => completeResult), completeResult]);
     if (!first.live && first.value.trim() && !connectionLost) {
       liveRefusedProviders.add(transcriber.id);
