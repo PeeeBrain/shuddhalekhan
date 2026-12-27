@@ -2,7 +2,8 @@ import { EventEmitter } from 'node:events';
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { DEFAULT_SHORTCUTS } from '../../shared/shortcut-bindings';
 import type { RecordingActivationMode, RecordingIntent } from '../../types/ipc';
-import type { StreamingTranscriptionRequest, Transcriber } from '../transcription';
+import type { RecognitionSettings, StreamingTranscriptionRequest, Transcriber } from '../transcription';
+import { createPieceSession } from '../managed-local-pieces';
 import { installElectronMock, resetElectronMock, electronMock } from '../../test/electron-mock';
 import type { RecordingSession, RecordingSessionOptions } from '../recording-session';
 
@@ -912,6 +913,31 @@ describe('RecordingSession', () => {
     expect(batchTranscribe).toHaveBeenCalledTimes(1);
   });
 
+  it('decodes a long offline Managed Local recording in windows while it is captured and delivers their text, not a whole decode', async () => {
+    const batchTranscribe = vi.fn(async () => 'whole recording transcript');
+    const pieces = { head: null, push: vi.fn(), finish: vi.fn(async () => 'windowed transcript'), cancel: vi.fn() };
+    const transcriber = { ...createTranscriber(batchTranscribe), id: 'managed-local' as const, startPieces: () => pieces };
+    session = createSession({
+      runtimeShell: audioStream,
+      transcriber,
+      keyboardHook: { start: keyboardStart, stop: keyboardStop },
+      captureTarget,
+      isAgentModeEnabled,
+    });
+
+    session.begin('dictation', 'pieced-session');
+    const handlers = audioStream.setRecordingHandlers.mock.calls.at(-1)?.[0] as { onAudioSpooled(id: string, pcm: Uint8Array): void };
+    const batch = new Uint8Array(128).fill(4);
+    handlers.onAudioSpooled('pieced-session', batch);
+    const ending = session.end();
+    await session.complete(new Uint8Array(128).fill(4));
+
+    await expect(ending).resolves.toMatchObject({ text: 'windowed transcript' });
+    expect(pieces.push).toHaveBeenCalledWith(batch);
+    expect(pieces.finish).toHaveBeenCalledWith(128 - 44, expect.any(AbortSignal));
+    expect(batchTranscribe).not.toHaveBeenCalled();
+  });
+
   it('does not fall back or deliver a transcript when cancelled during stream finalization', async () => {
     let rejectFinalization!: (error: Error) => void;
     let markFinalizationStarted!: () => void;
@@ -1072,6 +1098,44 @@ describe('RecordingSession', () => {
     await session.complete(wav);
     await ending;
     expect(transcribe).toHaveBeenCalledTimes(recognized ? 1 : 0);
+  });
+
+  it('keeps windowed recognition when a warm microphone leaves a quiet pre-roll: the head is dropped once and the rest decodes in windows', async () => {
+    const batchTranscribe = vi.fn(async () => 'whole recording transcript');
+    const windows: (string | undefined)[] = [];
+    const transcriber = {
+      ...createTranscriber(batchTranscribe),
+      id: 'managed-local' as const,
+      startPieces: (_recognition: RecognitionSettings, headOf: (pcm: Int16Array) => number) => createPieceSession({
+        window: async () => {
+          windows.push(undefined);
+          return { text: 'window', end: 0 };
+        },
+        last: async (_wav, _keep, prefix) => {
+          windows.push(prefix);
+          return `${prefix} tail`;
+        },
+      }, headOf),
+    };
+    session = createSession({ runtimeShell: audioStream, transcriber, keyboardHook: { start: keyboardStart, stop: keyboardStop }, captureTarget, isAgentModeEnabled });
+    const markReady = captureReadyEmitter();
+    // 0.45 s of faint room noise as the warm pre-roll, then 30 s of speech with no pause after it.
+    const pcm = new Int16Array(16_000 * 30).map((_, i) => (i >= 7_200 ? Math.round(8_000 * Math.sin(i * 0.25)) : ((i * 7919) % 5) - 2));
+    const wav = new Uint8Array(44 + pcm.byteLength);
+    wav.set(new Uint8Array(pcm.buffer), 44);
+    const handlers = audioStream.setRecordingHandlers.mock.calls.at(-1)?.[0] as { onAudioSpooled(id: string, pcm: Uint8Array): void };
+
+    session.begin('dictation', 'warm-pre-roll');
+    markReady(7_200, 0);
+    for (let offset = 0; offset < pcm.byteLength; offset += 640) {
+      handlers.onAudioSpooled('warm-pre-roll', new Uint8Array(pcm.buffer.slice(offset, Math.min(pcm.byteLength, offset + 640))));
+    }
+    const ending = session.end();
+    await session.complete(wav);
+
+    await expect(ending).resolves.toMatchObject({ text: expect.stringMatching(/ tail$/) });
+    expect(windows.length).toBeGreaterThan(1);
+    expect(batchTranscribe).not.toHaveBeenCalled();
   });
 
   it.each([

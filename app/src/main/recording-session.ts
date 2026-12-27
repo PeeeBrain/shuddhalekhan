@@ -18,6 +18,7 @@ import {
   type RecognitionSettings,
   type StreamingTranscriptionSession,
   type Transcriber,
+  type PieceSession,
 } from './transcription';
 import { createStreamingTranscriptLedger, type StreamingTranscriptLedger } from './streaming-transcript';
 import { RECOGNITION_TIMEOUT_MS } from './managed-local-runtime';
@@ -102,6 +103,8 @@ interface RecordingRunContext {
     resolve: (result: RecordingResult | null) => void;
     reject: (error: unknown) => void;
   } | null;
+  /** Decodes the recording's windows while it is captured; null when the transcriber has none. */
+  pieces: PieceSession | null;
   streaming: {
     session: StreamingTranscriptionSession;
     /** Latest preview, kept as Recognized So Far if finalization and fallback fail. */
@@ -156,6 +159,7 @@ export class RecordingSession {
       onCrash: reason => this.handleAudioRendererCrash(reason),
       onAudioData: this.handleRuntimeAudioDataReady,
       onAudioFailed: this.handleRuntimeAudioFailed,
+      onAudioSpooled: this.handleRuntimeAudioSpooled,
     });
   }
 
@@ -186,10 +190,12 @@ export class RecordingSession {
       abort: new AbortController(),
       dictation: intent === 'dictation' ? structuredClone(this.getDictationContext()) : null,
       pendingEnd: null,
+      pieces: null,
       streaming: null,
     };
     this.activeRun = run;
     const streaming = this.startStreamingIfEligible(run);
+    if (!streaming) run.pieces = run.transcriber.startPieces?.(run.recognition, pcm => detachedPreRoll(pcm, run.preRollSamples)) ?? null;
 
     this.onBeginCallback?.(intent);
 
@@ -323,7 +329,8 @@ export class RecordingSession {
     const spooled = empty ? new Int16Array(0) : new Int16Array(audioData.buffer, audioData.byteOffset + 44, (audioData.byteLength - 44) >> 1);
     // Pre-roll that a pause separates from the speech after it is not this utterance's start. A
     // stalled cap timer can let capture run long; the provider's limit holds on the samples themselves.
-    const lead = detachedPreRoll(spooled, run.preRollSamples);
+    // Pieces judged the pre-roll at their first cut; a recording that never cut, or whose pieces died, is judged here.
+    const lead = run.pieces?.head ?? detachedPreRoll(spooled, run.preRollSamples);
     const maxSamples = (run.transcriber.capabilities.maxDurationSeconds ?? 0) * 16_000;
     // The gate judges only what the provider will hear, but sees the whole pre-roll: a dropped
     // head that held sound still shows the device works, so a flat remainder is discarded.
@@ -523,7 +530,10 @@ export class RecordingSession {
     }
   }
 
+  /** Ends the recording's recognition work: its streaming session and any windows still queued. */
   private cancelStreaming(run: RecordingRunContext): void {
+    run.pieces?.cancel();
+    run.pieces = null;
     if (!run.streaming || run.streaming.cancelled) return;
     run.streaming.cancelled = true;
     try {
@@ -598,6 +608,14 @@ export class RecordingSession {
     }
 
     if (stale()) return null;
+    const pieces = run.pieces;
+    run.pieces = null;
+    if (pieces) {
+      // Only the audio after the last window is decoded here; null leaves the whole recording to the decode below.
+      const pieced = await pieces.finish(audioData.byteLength - 44, signal);
+      if (stale()) return null;
+      if (pieced !== null) return pieced;
+    }
     const text = await transcriber.transcribe({ audio: audioData, recognition: run.recognition, signal });
     if (stale()) return null;
     return text;
@@ -697,6 +715,11 @@ export class RecordingSession {
     // The cue sounds after the audio already held, so the gate skips up to its end.
     run.gateSkipSamples = this.runtimeShell.playCue('start') ? preRoll + late + START_CUE_HEAD_SAMPLES : preRoll;
     this.scheduleDurationLimit(run.transcriber.capabilities.maxDurationSeconds, heldMs);
+  };
+
+  private handleRuntimeAudioSpooled = (recordingSessionId: string, pcm: Uint8Array): void => {
+    const run = this.activeRun;
+    if (run?.id === recordingSessionId) run.pieces?.push(pcm);
   };
 
   private handleRuntimeAudioChunk = async (
