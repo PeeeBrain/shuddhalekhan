@@ -7,6 +7,7 @@ declare module 'bun:test' {
   export const expect: any;
   export const it: any;
   export const mock: any;
+  export const vi: any;
   export const spyOn: any;
 }
 
