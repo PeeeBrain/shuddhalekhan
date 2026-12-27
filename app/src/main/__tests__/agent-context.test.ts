@@ -17,6 +17,7 @@ describe('Agent context IPC and run lifecycle', () => {
   let activeRun: string | null;
   let manager: ReturnType<typeof registerAgentContextIpcHandlers>;
   let replies: AgentMemoryCommitResult[];
+  let savedMemory: unknown;
   const invoke = (channel: string, ...args: unknown[]) => {
     const handler = handlers.get(channel);
     if (!handler) throw new Error(`Missing ${channel}`);
@@ -32,7 +33,7 @@ describe('Agent context IPC and run lifecycle', () => {
     activeRun = 'run-1';
     agent = { enabled: true, memoryEnabled: true, provider: { baseUrl: '', model: '', apiKeyEnvVar: '' }, mcpServers: [] };
     manager = registerAgentContextIpcHandlers(directory, { getConfig: () => ({ agent }), setAgent: next => { agent = next; }, getActiveAgentRunId: () => activeRun,
-      reply: (_run, _request, result) => replies.push(result), publish: () => undefined });
+      reply: (_run, _request, result, memory) => { replies.push(result); savedMemory = memory; }, publish: () => undefined });
   });
   afterEach(() => { rmSync(directory, { recursive: true, force: true }); });
 
@@ -44,9 +45,13 @@ describe('Agent context IPC and run lifecycle', () => {
     expect(replies[0]).toEqual({ saved: true });
     const runSnapshot = manager.createRunContext().memory;
     if (!runSnapshot) throw new Error('Expected enabled memory.');
+    // The next learning starts from what this save left behind.
+    expect(savedMemory).toEqual(runSnapshot);
     invoke('memory:clear', getMemory().revision);
     manager.handleMemoryEvent({ ...proposal, revision: runSnapshot.revision });
     expect(replies[1].saved).toBe(false);
+    // A refused save still tells the sidecar what memory is now, so the next learning does not reuse the old revision.
+    expect(savedMemory).toEqual({ revision: getMemory().revision, markdown: '' });
     expect(getMemory().facts).toEqual([]);
     const beforeShutdown = getMemory();
     manager.invalidateMemory();

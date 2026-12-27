@@ -16,7 +16,7 @@ export function registerAgentContextIpcHandlers(directory: string, deps: {
   getConfig: () => Pick<AppConfig, 'agent'>;
   setAgent: (agent: AppConfig['agent']) => void;
   getActiveAgentRunId: () => string | null;
-  reply: (agentRunId: string, requestId: string, result: AgentMemoryCommitResult) => void;
+  reply: (agentRunId: string, requestId: string, result: AgentMemoryCommitResult, memory?: NonNullable<AgentRunContext['memory']>) => void;
   publish: (snapshot: AgentMemorySnapshot) => void;
 }) {
   const skills = new AgentSkillStore(join(directory, 'skills'));
@@ -108,7 +108,9 @@ export function registerAgentContextIpcHandlers(directory: string, deps: {
         : event.agentRunId !== deps.getActiveAgentRunId() || !deps.getConfig().agent.enabled || !deps.getConfig().agent.memoryEnabled
           ? { saved: false, message: 'Memory learning is disabled or this run is no longer active.' }
           : memory.commit(parsed.data.revision, parsed.data.updates);
-      deps.reply(event.agentRunId, event.requestId, result);
+      // Always what memory is now, so a refused save (edited or cleared meanwhile) does not leave the next learning on a stale revision.
+      const current = memory.snapshot();
+      deps.reply(event.agentRunId, event.requestId, result, current.error ? undefined : { revision: current.revision, markdown: current.markdown });
       if (event.agentRunId === deps.getActiveAgentRunId() && deps.getConfig().agent.memoryEnabled) publish();
     },
   };

@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useContext, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -85,6 +85,68 @@ function splitNewlines(node: MdNode): void {
 
 const remarkPlugins = [remarkGfm, remarkSoftBreaks];
 
+const BLANK_LINE = /^[ \t]*\r?$/;
+/** A line that may continue the block above it without a blank line, so it can't start a new block. */
+const MAY_CONTINUE = /^[\s>|<*+-]|^\d+[.)]/;
+/** Text that resolves across blank lines (reference definitions, footnotes) or holds HTML blocks renders as one block. */
+const SPANS_BLOCKS = /\]:|\[\^|^[ \t]*</m;
+/** Backticks later on the line make it inline code, not a fence. */
+const FENCE_OPEN = /^(`{3,}(?=[^`]*$)|~{3,})/;
+/** Usually a fence inside a list item, where only the full parser knows what closes it. */
+const INDENTED_FENCE = /^[ \t]+(`{3,}|~{3,})/;
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/;
+
+/** The fence run that is open after `line`, or '' when no fence is open. */
+function fenceAfter(open: string, line: string): string {
+  if (!open) return FENCE_OPEN.exec(line)?.[1] ?? '';
+  const close = FENCE_CLOSE.exec(line)?.[1];
+  return close && close[0] === open[0] && close.length >= open.length ? '' : open;
+}
+
+/**
+ * Splits Markdown at blank lines that end a top-level block, so a streaming answer re-parses only its last
+ * block. Joining the blocks' renders with newlines gives the same HTML as rendering the whole text.
+ */
+function splitMarkdownBlocks(markdown: string): string[] {
+  if (SPANS_BLOCKS.test(markdown)) return [markdown];
+  const blocks: string[] = [];
+  let block: string[] = [];
+  let blanks: string[] = [];
+  let fence = '';
+  let canSplit = true;
+  for (const line of markdown.split('\n')) {
+    if (!fence && BLANK_LINE.test(line)) {
+      blanks.push(line);
+      continue;
+    }
+    if (canSplit && !fence && blanks.length > 0 && block.length > 0 && !MAY_CONTINUE.test(line)) {
+      blocks.push(block.join('\n'));
+      block = [];
+    }
+    // Blank lines before a block's first line belong to no block.
+    if (block.length === 0) blanks = [];
+    block.push(...blanks, line);
+    blanks = [];
+    // From an indented fence on, the rest renders as one block.
+    if (!fence && INDENTED_FENCE.test(line)) canSplit = false;
+    fence = fenceAfter(fence, line);
+  }
+  // Blank lines after the last block still count: an indented code block keeps them.
+  if (block.length > 0) blocks.push([...block, ...blanks].join('\n'));
+  return blocks;
+}
+
+/** Keyed by its text, so an unchanged block keeps its DOM and skips the Markdown parse on every publish. */
+const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
+  return <Markdown remarkPlugins={remarkPlugins} components={components}>{text}</Markdown>;
+});
+
 export function renderMarkdown(markdown: string): ReactNode {
-  return <Markdown remarkPlugins={remarkPlugins} components={components}>{markdown}</Markdown>;
+  // Blocks stay siblings of one parent (the `first:`/`last:` margins depend on it), separated by the newline react-markdown emits.
+  return splitMarkdownBlocks(markdown).map((text, index) => (
+    <Fragment key={index}>
+      {index > 0 ? '\n' : null}
+      <MarkdownBlock text={text} />
+    </Fragment>
+  ));
 }
