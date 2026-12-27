@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- On Windows, Linux and iOS, Google Cloud Speech-to-Text dictations after the first one arrive sooner. Google's sign-in is reused for up to about an hour instead of being repeated before every recording, most noticeably on slow connections.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 
