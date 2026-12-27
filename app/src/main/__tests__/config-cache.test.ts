@@ -105,7 +105,7 @@ describe('getConfig settings cache', () => {
     expect(config.getConfig().selectedDeviceId).toBe('edited-by-hand-with-a-longer-name');
   });
 
-  it('shows a same-size edit even when the file reports identical timestamps and inode', () => {
+  it('shows a same-size edit of a just-written file even when it reports identical timestamps and inode', () => {
     config.setConfig('selectedDeviceId', 'mic-one');
     const identity = fsModule.statSync(settingsPath, { bigint: true });
     const realStatSync = fsModule.statSync;
@@ -166,7 +166,11 @@ describe('getConfig settings cache', () => {
 
   it('hands each caller its own copy, so a mutation cannot reach the next call', () => {
     config.setConfig('dictionary', ['Shuddhalekhan']);
-    config.getConfig().dictionary.push('mutated by a caller');
-    expect(config.getConfig().dictionary).toEqual(['Shuddhalekhan']);
+    afterSettledWindow(() => {
+      config.getConfig().dictionary.push('mutated by a caller');
+      // Without a file read, the second call can only come from the shared snapshot.
+      const reads = countSettingsReads(() => expect(config.getConfig().dictionary).toEqual(['Shuddhalekhan']));
+      expect(reads).toBe(0);
+    });
   });
 });
