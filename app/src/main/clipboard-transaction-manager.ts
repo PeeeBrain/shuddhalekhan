@@ -1,3 +1,4 @@
+import type { NativeImage } from 'electron';
 import type { DictationTargetSnapshot, PasteStrategy, InjectResult } from '../types/ipc';
 import { buildPasteStrategyEvents, type PasteDispatchResult } from './paste-strategy';
 import { markTiming } from './eval-timing';
@@ -7,7 +8,8 @@ export interface ClipboardSnapshot {
   text?: string;
   html?: string;
   rtf?: string;
-  imagePng?: Buffer;
+  /** The clipboard image as read, handed back to clipboard.write on restore; it is never re-encoded. */
+  image?: NativeImage;
   bookmark?: {
     title: string;
     url: string;

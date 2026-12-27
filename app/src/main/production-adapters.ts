@@ -1,4 +1,4 @@
-import { clipboard, nativeImage } from 'electron';
+import { clipboard } from 'electron';
 import { resolvePasteStrategy } from './paste-strategy';
 import { getConfig } from './config';
 import { getClipboardSequenceNumber, writeTransientClipboardText } from './native/clipboard';
@@ -100,7 +100,6 @@ export class ElectronClipboardAdapter implements ClipboardIO {
           && (snapshot.text === undefined || snapshot.text === bookmark.url)) {
           snapshot.wasEmpty = false;
           snapshot.bookmark = bookmark;
-          usedSize += size;
         } else {
           skippedFormats.add(BOOKMARK_SKIP_LABEL);
         }
@@ -110,13 +109,10 @@ export class ElectronClipboardAdapter implements ClipboardIO {
     if (formats.includes(PNG_FORMAT)) {
       const image = clipboard.readImage();
       if (image && !image.isEmpty()) {
-        const pngBuffer = image.toPNG();
-        if (usedSize + pngBuffer.length <= this.maxSize) {
-          snapshot.wasEmpty = false;
-          snapshot.imagePng = pngBuffer;
-        } else {
-          skippedFormats.add(PNG_FORMAT);
-        }
+        // Kept as read and handed back on restore: encoding a photo-like 4K image as PNG stalls main for over a second
+        // before the paste. readImage has already loaded the pixels, so the size cap has nothing left to save here.
+        snapshot.wasEmpty = false;
+        snapshot.image = image;
       }
     }
 
@@ -134,7 +130,7 @@ export class ElectronClipboardAdapter implements ClipboardIO {
         text: snapshot.text ?? snapshot.bookmark?.url,
         html: snapshot.html,
         rtf: snapshot.rtf,
-        image: snapshot.imagePng === undefined ? undefined : nativeImage.createFromBuffer(snapshot.imagePng),
+        image: snapshot.image,
         bookmark: snapshot.bookmark?.title,
       });
     }
