@@ -351,18 +351,21 @@ describe('agent MCP connections', () => {
   });
 
   test('one failing server fails the command with its own message and aborts the servers after it', async () => {
-    // The first server rejects the token; the second never answers and must be released by the abort.
+    // The first server rejects the token once the second has its request; the second never answers and must be released by the abort.
+    const heldArrived = gate();
     const heldAborted = gate();
     let heldRequests = 0;
     const held = async (request: Request): Promise<Response> => {
       heldRequests++;
-      await new Promise<void>(resolve => request.signal.addEventListener('abort', () => resolve(), { once: true }));
+      const aborted = new Promise<void>(resolve => request.signal.addEventListener('abort', () => resolve(), { once: true }));
+      heldArrived.open();
+      await aborted;
       heldAborted.open();
       return new Response(null, { status: 499 });
     };
     await withServers([
       async () => chatReply('Done.'),
-      agentMCPHandler(newMCPFixtureState('rejecting')),
+      holdMethod('initialize', heldArrived.opened, () => {}, agentMCPHandler(newMCPFixtureState('rejecting'))),
       held,
     ], async ([providerUrl, rejectingUrl, heldUrl]) => {
       const settings = multiServerSettings(providerUrl!, [
