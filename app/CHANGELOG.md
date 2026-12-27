@@ -7,6 +7,7 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- On iOS, Agent Mode connects to your MCP servers at the same time, so a command with several servers reaches the model sooner. Servers behind the same address still connect one after another. A server that fails still stops the command with its name in the error.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 
