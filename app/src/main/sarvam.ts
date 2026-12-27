@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { TranscriptionConfig } from '../types/ipc';
 import { getSarvamSettingsErrors, sarvamLanguageCode, sarvamRequestMode } from '@shuddhalekhan/shared/sarvam';
-import { cleanFillerWords, failureForHttpStatus, TranscriptionFailure, type Transcriber } from './transcription';
+import { cleanFillerWords, failureForHttpStatus, recordingUpload, TranscriptionFailure, type Transcriber } from './transcription';
 
 const responseSchema = z.object({ transcript: z.string() });
 
@@ -14,14 +14,16 @@ export function createSarvamTranscriber(
     capabilities: {
       maxDurationSeconds: 30,
     },
-    async transcribe({ audio, recognition, signal }) {
+    acceptsCompressedAudio: true,
+    async transcribe({ audio, compressedAudio, recognition, signal }) {
       if (!apiKey) throw new TranscriptionFailure('authentication', 'Sarvam API key is not configured. Save one in Settings.');
       const errors = getSarvamSettingsErrors(config, recognition.language, recognition.dictionary);
       if (errors.length) throw new TranscriptionFailure('model', errors.join(' '));
 
       const mode = sarvamRequestMode({ mode: config.mode, task: recognition.task, script: recognition.script });
       const form = new FormData();
-      form.append('file', new Blob([audio], { type: 'audio/wav' }), 'audio.wav');
+      const upload = recordingUpload({ audio, compressedAudio });
+      form.append('file', new Blob([upload.bytes], { type: upload.mediaType }), upload.fileName);
       form.append('model', config.model);
       form.append('mode', mode);
       const language = sarvamLanguageCode(recognition.language);

@@ -8,10 +8,14 @@ import { hasChosenMicrophone } from '../shared/microphone-selection';
 // holds a worklet credit until main confirms the write, so a stalled renderer
 // or main fails the capture instead of queueing audio without bound. Stop waits
 // for the worklet's ack and every write confirmation, then returns the end
-// boundary main verifies. With the warm microphone opted in, a cleanly stopped
+// boundary main verifies. For a provider that takes compressed uploads, the same
+// batches are also encoded to Opus as they arrive (opus-stream.ts), so stop only
+// flushes the encoder. With the warm microphone opted in, a cleanly stopped
 // recording parks its mic instead of closing it; the idle worklet keeps only a
 // PRE_ROLL_MS ring, which the next recording adopts as its head.
 import { PRE_ROLL_MS, type AudioDevice } from '../types/ipc';
+import type { OpusBatch } from '../shared/opus-upload';
+import { createOpusStream, type OpusStream } from './opus-stream';
 
 const AUDIO_LEVEL_TELEMETRY_INTERVAL_MS = 50;
 const STREAM_SAMPLE_RATE = 16_000;
@@ -57,8 +61,11 @@ export interface RecordingOptions {
   /**
    * Every converted batch, in order from 0; main spools these as the canonical
    * recording. Resolves once main has written the batch, rejects if it did not.
+   * `opus` carries the Opus packets encoded since the last batch, when `compressed` is set.
    */
-  onSpoolChunk: (chunkSequence: number, pcm: Uint8Array<ArrayBuffer>) => Promise<void>;
+  onSpoolChunk: (chunkSequence: number, pcm: Uint8Array<ArrayBuffer>, opus: OpusBatch | null) => Promise<void>;
+  /** Encode the recording as Opus alongside the spool, for a provider that takes compressed uploads. */
+  compressed?: boolean;
   streaming?: StreamingRecordingOptions;
   onFailure?: (error: Error) => void;
   /** Main's Date.now() at the hotkey: head the recording with the warm mic's pre-roll heard before it (Dictation only). */
@@ -69,6 +76,8 @@ export interface RecordingOptions {
 export interface CaptureBoundary {
   chunkCount: number;
   sampleCount: number;
+  /** The final Opus packets, after the flush pad; null when the recording has none. */
+  opus: OpusBatch | null;
 }
 
 /** Decimating resampler + PCM16 encoder from the context rate to 16 kHz. */
@@ -158,6 +167,8 @@ interface Capture {
   readonly mic: Mic;
   ready: Promise<void>;
   readonly convert: (input: Float32Array) => Uint8Array<ArrayBuffer>;
+  /** Encodes the same batches as the spool; null unless the recording uploads compressed audio. */
+  readonly opus: OpusStream | null;
   readonly realtime: ReturnType<typeof createRealtimeChunker> | null;
   readonly options: RecordingOptions;
   chunkCount: number;
@@ -368,6 +379,7 @@ function release(capture: Capture, park = false): void {
     stopLevelTelemetry();
   }
   capture.onStopped?.();
+  capture.opus?.close();
   const { mic } = capture;
   mic.owner = null;
   if (park && warmWanted && !warm && !mic.stale && !mic.closed) warm = mic;
@@ -388,7 +400,7 @@ function fail(capture: Capture, error: Error): void {
 function spool(capture: Capture, pcm: Uint8Array<ArrayBuffer>): void {
   let write: Promise<void>;
   try {
-    write = capture.options.onSpoolChunk(capture.chunkCount++, pcm);
+    write = capture.options.onSpoolChunk(capture.chunkCount++, pcm, capture.opus?.drain() ?? null);
   } catch (error) {
     write = Promise.reject(error);
   }
@@ -416,6 +428,7 @@ function handleWorkletMessage(capture: Capture, message: WorkletMessage): void {
   const { samples } = message;
   const pcm = capture.convert(samples);
   if (pcm.byteLength > 0) {
+    capture.opus?.push(pcm);
     capture.realtime?.push(pcm);
     capture.sampleCount += pcm.byteLength / 2;
     spool(capture, pcm);
@@ -560,6 +573,7 @@ export async function startRecording(options: RecordingOptions): Promise<Capture
     mic,
     ready: Promise.resolve(),
     convert: createPcm16Converter(mic.context.sampleRate),
+    opus: options.compressed ? createOpusStream() : null,
     realtime: options.streaming ? createRealtimeChunker(options.streaming) : null,
     options,
     chunkCount: 0,
@@ -715,7 +729,7 @@ function keepReleaseTail(capture: Capture, maxMs: number): Promise<void> {
  */
 export async function stopRecording(tailEndsAt = 0): Promise<CaptureBoundary | null> {
   const capture = active;
-  if (!capture) return { chunkCount: 0, sampleCount: 0 };
+  if (!capture) return { chunkCount: 0, sampleCount: 0, opus: null };
   active = null;
   stopLevelTelemetry();
   let clean = false;
@@ -739,9 +753,11 @@ export async function stopRecording(tailEndsAt = 0): Promise<CaptureBoundary | n
     if (capture.failure) throw capture.failure;
     if (capture.released) return null;
     capture.realtime?.finish();
+    // The flush pad is encoded after the last spooled sample, so the packets end where the spool does.
+    await capture.opus?.finish();
     // The worklet acknowledged stop, so it is idle again with an empty ring: the mic may park.
     clean = true;
-    return { chunkCount: capture.chunkCount, sampleCount: capture.sampleCount };
+    return { chunkCount: capture.chunkCount, sampleCount: capture.sampleCount, opus: capture.opus?.drain() ?? null };
   } catch (error) {
     // A stop that timed out is an audio failure: its mic is not reopened at once.
     capture.failure ??= error instanceof Error ? error : new Error(String(error));

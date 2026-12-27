@@ -8,6 +8,7 @@ import {
   applicationDefaultCredentialPaths,
   cleanFillerWords,
   failureForHttpStatus,
+  recordingUpload,
   type RecognitionSettings,
   type Transcriber,
   TranscriptionFailure,
@@ -35,7 +36,8 @@ export function createGoogleCloudSpeechTranscriber(
   return {
     id: 'google-cloud-speech-v2',
     capabilities: { maxDurationSeconds: 55 },
-    async transcribe({ audio, recognition, signal }) {
+    acceptsCompressedAudio: true,
+    async transcribe({ audio, compressedAudio, recognition, signal }) {
       if (recognition.task === 'translate') {
         throw new TranscriptionFailure('model', 'Google Cloud Speech-to-Text v2 synchronous recognition does not translate audio.');
       }
@@ -50,10 +52,11 @@ export function createGoogleCloudSpeechTranscriber(
           ? 'Google service-account credentials are not configured. Import them in Settings.'
           : 'Application Default Credentials could not be found. Configure ADC before recording.');
       }
+      const upload = recordingUpload({ audio, compressedAudio }).bytes;
       const cachedToken = cachedAccessToken(credential);
       const recognizeWith = async (accessToken: string) => {
         try {
-          return await recognize(audio, recognition, config, accessToken, signal);
+          return await recognize(upload, recognition, config, accessToken, signal);
         } catch (error) {
           if (error instanceof TranscriptionFailure && error.status === 401) dropAccessToken(accessToken);
           throw error;
@@ -175,8 +178,8 @@ async function recognize(
   signal?: AbortSignal,
 ): Promise<string> {
   const requestConfig: Record<string, unknown> = {
-    // Shuddhalekhan sends a complete 16 kHz, mono, PCM16 WAV container. Google's
-    // preferred WAV path reads those decoding values from the file header.
+    // The container declares its own decoding: a 16 kHz mono PCM16 WAV, or WebM/Opus when
+    // the recording is uploaded compressed. autoDecodingConfig reads both from the header.
     autoDecodingConfig: {},
     languageCodes: [DESKTOP_LANGUAGE_LOCALES[recognition.language] ?? recognition.language],
     model: config.model.trim(),

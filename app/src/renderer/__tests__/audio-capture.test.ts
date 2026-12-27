@@ -227,7 +227,7 @@ describe('canonical PCM spool', () => {
     audio.emit(new Float32Array([-1.5, -1, 0]));
     audio.emit(new Float32Array([0.25, 1, 2]));
 
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 2, sampleCount: 6 });
+    expect(await mod.stopRecording()).toEqual({ chunkCount: 2, sampleCount: 6, opus: null });
     expect(rec.samples()).toEqual([-32768, -32768, 0, 8191, 32767, 32767]);
   });
 
@@ -239,7 +239,7 @@ describe('canonical PCM spool', () => {
     audio.emit(new Float32Array(960).fill(0.5));
     audio.emit(new Float32Array(2).fill(0.5)); // too short to yield a 16 kHz sample yet
 
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 320 });
+    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 320, opus: null });
     expect(rec.samples()).toEqual(Array(320).fill(16383));
   });
 });
@@ -280,7 +280,7 @@ describe('release tail', () => {
     expect(await feed(pause)).toBe(false);
     expect(await feed(rest)).toBe(true); // 160 ms of quiet
 
-    expect(await ending).toEqual({ chunkCount: 5, sampleCount: 320 + 410 * 16 });
+    expect(await ending).toEqual({ chunkCount: 5, sampleCount: 320 + 410 * 16, opus: null });
     expect(rec.samples()).toEqual(pcm16(speech(), word, softer, pause, rest));
   });
 
@@ -295,7 +295,7 @@ describe('release tail', () => {
     await mod.startRecording(next.options);
     staleHandler?.({ data: { type: 'audio', samples: speech() } });
     audio.emit(quiet());
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 320 });
+    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 320, opus: null });
     expect(next.samples()).toEqual(pcm16(quiet()));
     expect(rec.chunks).toHaveLength(1);
   });
@@ -321,7 +321,7 @@ describe('bounded spool transport', () => {
 
     await mod.startRecording(recorder({ onFailure: failed }).options);
     audio.emit(new Float32Array([0.4]));
-    await expect(mod.stopRecording()).resolves.toEqual({ chunkCount: 1, sampleCount: 1 });
+    await expect(mod.stopRecording()).resolves.toEqual({ chunkCount: 1, sampleCount: 1, opus: null });
     audio.disconnectMic();
     expect(failed).toHaveBeenCalledTimes(1);
   });
@@ -355,7 +355,7 @@ describe('bounded spool transport', () => {
     await settle();
     expect(audio.close).not.toHaveBeenCalled();
     confirm();
-    expect(await ending).toEqual({ chunkCount: 1, sampleCount: 1 });
+    expect(await ending).toEqual({ chunkCount: 1, sampleCount: 1, opus: null });
     expect(audio.credits()).toBe(1);
   });
 
@@ -382,7 +382,7 @@ describe('bounded spool transport', () => {
     const rec = recorder();
     await mod.startRecording(rec.options);
     audio.emit(new Float32Array([0.5]));
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1 });
+    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1, opus: null });
   });
 });
 
@@ -394,7 +394,7 @@ describe('recording lifecycle', () => {
     await mod.startRecording(recorder().options);
     expect(audio.resume).toHaveBeenCalledTimes(1);
     audio.emit(new Float32Array([0.25]));
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1 });
+    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1, opus: null });
     expect(audio.closePort).toHaveBeenCalledTimes(1);
   });
 
@@ -460,7 +460,7 @@ describe('recording lifecycle', () => {
       audio: expect.objectContaining({ advanced: [{ deviceId: { exact: 'mic-123' } }] }) as MediaTrackConstraints,
     });
     expect(chunks).toEqual([[0, 640], [1, 640], [2, 200]]);
-    expect(boundary).toEqual({ chunkCount: 2, sampleCount: 740 });
+    expect(boundary).toEqual({ chunkCount: 2, sampleCount: 740, opus: null });
     expect(rec.samples()).toEqual(pcm16(head, tail));
     expect(audio.stopTrack).toHaveBeenCalledTimes(1);
     expect(audio.disconnect).toHaveBeenCalledTimes(2);
@@ -493,7 +493,7 @@ describe('recording lifecycle', () => {
     await mod.startRecording(recorder().options);
     expect(audio.nodes).toHaveLength(1);
     audio.emit(new Float32Array([0.25]));
-    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1 });
+    expect(await mod.stopRecording()).toEqual({ chunkCount: 1, sampleCount: 1, opus: null });
   });
 });
 
@@ -525,14 +525,14 @@ describe('warm audio stream', () => {
       const speech = new Float32Array(320).fill(0.2);
       audio.emit(speech);
 
-      expect(await mod.stopRecording()).toEqual({ chunkCount: 2, sampleCount: PRE_ROLL + 320 });
+      expect(await mod.stopRecording()).toEqual({ chunkCount: 2, sampleCount: PRE_ROLL + 320, opus: null });
       expect(rec.samples()).toEqual(pcm16(heard.slice(-PRE_ROLL), speech));
       // Parked again, not reopened.
       expect(audio.stopTrack).not.toHaveBeenCalled();
       // Agent Mode takes the warm mic but none of its pre-roll.
       audio.hearWhileIdle(idle());
       expect((await mod.startRecording(recorder().options)).preRollSamples).toBe(0);
-      expect(await mod.stopRecording()).toEqual({ chunkCount: 0, sampleCount: 0 });
+      expect(await mod.stopRecording()).toEqual({ chunkCount: 0, sampleCount: 0, opus: null });
       expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
 
       mod.setWarmMicrophone(false);
@@ -553,7 +553,7 @@ describe('warm audio stream', () => {
       await settle();
       expect(done).toBe(false);
       audio.emit(new Float32Array(250 * 16).fill(0.001));
-      expect(await ending).toEqual({ chunkCount: 4, sampleCount: PRE_ROLL + 320 + 500 * 16 });
+      expect(await ending).toEqual({ chunkCount: 4, sampleCount: PRE_ROLL + 320 + 500 * 16, opus: null });
       mod.setWarmMicrophone(false);
     });
 
