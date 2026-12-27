@@ -344,7 +344,7 @@ test('a provider that refuses a compressed recording makes the next recording WA
     fetch: Object.assign(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = init?.body;
       const file = body instanceof FormData ? body.get('file') : null;
-      uploadNames.push(file instanceof File ? file.name : '');
+      if (file instanceof File) uploadNames.push(file.name);
       return new Response('unsupported container', { status: 415 });
     }, { preconnect: fetch.preconnect }),
     loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'endpoint', transcriptionProvider: 'sarvam', transcriptionKey: 'key', language: 'en' }),
@@ -368,7 +368,7 @@ test('a phone that cannot record M4A uploads its WAV fallback as WAV', async () 
     recorder: { ...native.port, start: async (_signal, format) => { requested.push(format); return 'wav'; } },
     fetch: Object.assign(async (_url: string | URL | Request, init?: RequestInit) => {
       const file = init?.body instanceof FormData ? init.body.get('file') : null;
-      uploadNames.push(file instanceof File ? file.name : '');
+      if (file instanceof File) uploadNames.push(file.name);
       return Response.json({ text: 'heard' });
     }, { preconnect: fetch.preconnect }),
     loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'endpoint', transcriptionProvider: 'openai',
