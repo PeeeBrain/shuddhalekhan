@@ -108,9 +108,9 @@ export function registerAgentContextIpcHandlers(directory: string, deps: {
         : event.agentRunId !== deps.getActiveAgentRunId() || !deps.getConfig().agent.enabled || !deps.getConfig().agent.memoryEnabled
           ? { saved: false, message: 'Memory learning is disabled or this run is no longer active.' }
           : memory.commit(parsed.data.revision, parsed.data.updates);
-      // Always what memory is now, so a refused save (edited or cleared meanwhile) does not leave the next learning on a stale revision.
-      const current = memory.snapshot();
-      deps.reply(event.agentRunId, event.requestId, result, current.error ? undefined : { revision: current.revision, markdown: current.markdown });
+      // Only a save moves queued learning on. After an edit or Clear they keep the old revision, so none can bring a cleared fact back.
+      const current = result.saved ? memory.snapshot() : null;
+      deps.reply(event.agentRunId, event.requestId, result, current && !current.error ? { revision: current.revision, markdown: current.markdown } : undefined);
       if (event.agentRunId === deps.getActiveAgentRunId() && deps.getConfig().agent.memoryEnabled) publish();
     },
   };

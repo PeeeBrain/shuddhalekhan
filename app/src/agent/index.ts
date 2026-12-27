@@ -400,7 +400,7 @@ async function handleAgentStart(agentRunId: string, transcript: string, context?
 
   // Another command ends the answer's learning, as it ends the answer; a reply keeps it, since it continues that answer.
   memoryLearner.stop(agentRunId);
-  if (context?.memory) memoryLearner.memory = context.memory;
+  if (context?.memory) memoryLearner.use(context.memory);
   const run: AgentExecution = {
     agentRunId, controller: new AbortController(), phase: 'running',
     audit: auditStore.forExecution(agentRunId, previousConversation?.usedComputerUse),
