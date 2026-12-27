@@ -12,6 +12,7 @@ import { getSettingsWindow, openSettingsWindow, setSettingsWindowClosedHandler }
 import { createTray, getAudioDevices, updateAudioDevices, updateTrayMenu, updateShortcutPauseState, updateUpdaterStatus } from './tray';
 import {
   getConfig,
+  getShortcuts,
   disableComputerUse,
   disableBrowserUse,
   getChatGptHostId,
@@ -246,7 +247,7 @@ const recordingSession = new RecordingSession({
   runtimeShell,
   keyboardHook,
   isAgentModeEnabled: () => cachedAgentEnabled,
-  getRecordingActivationMode: (intent) => getConfig().shortcuts[intent].activationMode,
+  getRecordingActivationMode: (intent) => getShortcuts()[intent].activationMode,
   onBegin: (intent) => {
     retryPaste?.abort();
     if (intent !== 'agent') return;
@@ -254,7 +255,7 @@ const recordingSession = new RecordingSession({
     continueFromRunId = runtimeShell.getPresentedCompletedRunId();
     invalidateActiveAgentRun();
   },
-  getShortcutBinding: (intent) => getConfig().shortcuts[intent].binding,
+  getShortcutBinding: (intent) => getShortcuts()[intent].binding,
   getSelectedDeviceId: () => getConfig().selectedDeviceId,
   getDictationContext: () => {
     const config = getConfig();
