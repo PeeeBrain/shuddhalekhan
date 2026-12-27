@@ -6,7 +6,7 @@ import { defaultSettings, type MobileSettings } from '../settings';
 import { chatReply } from './model-stream';
 
 const recorder: Recorder = {
-  requestPermission: async () => true, start: async () => {},
+  requestPermission: async () => true, start: async (_signal, format) => format,
   stop: async () => new Blob(['audio']), discard: async () => {},
 };
 
