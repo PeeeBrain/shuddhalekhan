@@ -31,6 +31,11 @@ class MockStore {
     return storeData.get(key);
   }
 
+  /** A copy, as electron-store parses a fresh one from disk on every read. */
+  get store() {
+    return structuredClone(Object.fromEntries(storeData));
+  }
+
   set(key: string, value: unknown) {
     storeData.set(key, value);
   }
