@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createLocalRecognizer } from './managed-local-recognizer';
 import { decodePcm16Wave } from './managed-local-wave';
 import { isManagedLocalThreadCount } from './managed-local-threads';
-import { decodeManagedLocal, type LocalRecognizer } from './managed-local-decode';
+import { decodeManagedLocal, decodeWindow, type LocalRecognizer } from './managed-local-decode';
 import { localVocabularySchema } from './managed-local-vocabulary';
 import { cleanFillerWords } from './transcription';
 
@@ -39,8 +39,17 @@ async function handleMessage(message: unknown): Promise<void> {
   }
   try {
     const wave = decodePcm16Wave(message.audio);
-    const raw = await decodeManagedLocal(recognizer, wave, message.dictionary, message.language);
-    const text = message.removeFillerWords ? cleanFillerWords(raw) : raw;
+    // A window that is followed by another returns its raw words and where the next window starts.
+    if (message.keep && message.prefix === undefined) {
+      const { text, end } = await decodeWindow(recognizer, wave, message.dictionary, message.language, message.keep, true);
+      port.postMessage({ kind: 'result', requestId: message.requestId, text, end });
+      return;
+    }
+    // The last window joins the windows before it and formats the recording once.
+    const decoded = await decodeManagedLocal(recognizer, wave, message.dictionary, message.language, message.keep);
+    const joined = message.prefix === undefined ? decoded
+      : [message.prefix, decoded].map(text => text.trim()).filter(Boolean).join(' ');
+    const text = message.removeFillerWords ? cleanFillerWords(joined) : joined;
     port.postMessage({ kind: 'result', requestId: message.requestId,
       text: recognizer.format?.(text, message.dictionary) ?? text });
   } catch (error) {
@@ -66,8 +75,11 @@ function isLoadMessage(message: unknown): message is {
   );
 }
 
+const keepSchema = z.object({ from: z.number(), to: z.number() });
+
 function isTranscribeMessage(message: unknown): message is {
   kind: 'transcribe'; requestId: string; audio: ArrayBuffer; dictionary: string[]; removeFillerWords: boolean; language?: string;
+  keep?: z.infer<typeof keepSchema>; prefix?: string;
 } {
   return Boolean(
     message && typeof message === 'object'
@@ -76,7 +88,9 @@ function isTranscribeMessage(message: unknown): message is {
     && 'audio' in message && message.audio instanceof ArrayBuffer
     && 'dictionary' in message && localVocabularySchema.safeParse(message.dictionary).success
     && 'removeFillerWords' in message && typeof message.removeFillerWords === 'boolean'
-    && (!('language' in message) || typeof message.language === 'string'),
+    && (!('language' in message) || typeof message.language === 'string')
+    && (!('keep' in message) || keepSchema.safeParse(message.keep).success)
+    && (!('prefix' in message) || typeof message.prefix === 'string'),
   );
 }
 

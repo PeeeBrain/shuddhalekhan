@@ -60,12 +60,26 @@ export interface StreamingTranscriptionRequest {
   onSnapshot: (snapshot: StreamingTranscriptSnapshot) => void;
 }
 
+/**
+ * Decodes a recording while it is still captured: `push` takes the capture's PCM16 in order, and `finish` resolves
+ * the whole recording's text, or null when the caller must decode the whole recording itself.
+ */
+export interface PieceSession {
+  /** Samples the recording's start the pieces do not cover (its pre-roll), judged at the first cut; null until then or once dead. */
+  readonly head: number | null;
+  push(pcm: Uint8Array): void;
+  finish(recordingBytes: number, signal: AbortSignal): Promise<string | null>;
+  cancel(): void;
+}
+
 export interface Transcriber {
   readonly id: TranscriptionProviderId;
   readonly capabilities: TranscriptionCapabilities;
   readonly transportCapabilities?: import('../types/ipc').TranscriptionTransportCapabilities;
   transcribe(request: TranscriptionRequest): Promise<string>;
   startStreaming?(request: StreamingTranscriptionRequest): StreamingTranscriptionSession;
+  /** Null leaves the recording to the single decode after stop. `headOf` judges the pre-roll of the recording so far. */
+  startPieces?(recognition: RecognitionSettings, headOf: (pcm: Int16Array) => number): PieceSession | null;
 }
 
 export type TranscriptionFailureCategory =
