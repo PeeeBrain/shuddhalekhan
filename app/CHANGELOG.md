@@ -8,6 +8,7 @@ tags and commit history, not from this file. Keep new entries under
 ## Unreleased
 
 - Agent History, Settings Home and the command palette open faster when recent Agent runs had large tool results: the run list no longer loads that text.
+- Agent answers stay smooth while they stream in: a long answer no longer slows down with each new word, and the card updates at most ten times a second.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 - Agent Mode no longer waits about five seconds before every command when an MCP server never finishes connecting. Only the first command waits for it; a server that connects later still shows up in the next command.
