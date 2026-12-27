@@ -39,7 +39,7 @@ describe('learning after the answer', () => {
       });
     }, () => {});
     const onNote = () => {};
-    learner.memory = { revision: 'start', markdown: '' };
+    learner.use({ revision: 'start', markdown: '' });
 
     // The reply arrives before the first learning has saved anything.
     learner.learn({ agentRunId: 'run-1', transcript: 'I live in Pune.', config, onNote });
@@ -64,7 +64,7 @@ describe('learning after the answer', () => {
       saved.push(event.agentRunId);
       learner.accept({ type: 'memory:commit-result', agentRunId: event.agentRunId, requestId: event.requestId, result: { saved: true } });
     }, () => {});
-    learner.memory = { revision: 'start', markdown: '' };
+    learner.use({ revision: 'start', markdown: '' });
     learner.learn({ agentRunId: 'run-1', transcript: 'My name is Asha.', config, onNote: () => {} });
     learner.learn({ agentRunId: 'run-2', transcript: 'Call me Asha.', config, onNote: () => {} });
     await asked;
@@ -74,5 +74,33 @@ describe('learning after the answer', () => {
     await learner.settled;
 
     expect(saved).toEqual(['run-2']);
+  });
+
+  it('nothing queued before memory was cleared can save again, while a command after it can', async () => {
+    provider(request => [{ previous: null, text: request.includes('tea now') ? 'The user likes tea.' : 'The user is called Asha.' }]);
+    let current = 'before';
+    const saved: string[] = [];
+    const learner = new AgentMemoryLearner(event => {
+      if (event.type !== 'memory:propose') return;
+      const accepted = event.revision === current;
+      if (accepted) { saved.push(event.updates[0]!.text); current = `after-${saved.length}`; }
+      learner.accept({
+        type: 'memory:commit-result', agentRunId: event.agentRunId, requestId: event.requestId,
+        result: accepted ? { saved: true } : { saved: false, message: 'Memory changed.' },
+        ...(accepted ? { memory: { revision: current, markdown: '' } } : {}),
+      });
+    }, () => {});
+    const learn = (transcript: string) => learner.learn({ agentRunId: 'run-1', transcript, config, onNote: () => {} });
+    learner.use({ revision: 'before', markdown: '' });
+    learn('My name is Asha.');
+    learn('Remember, I am Asha.');
+
+    // The user clears memory, then replies: the reply's command starts from the cleared memory.
+    current = 'cleared';
+    learner.use({ revision: 'cleared', markdown: '' });
+    learn('I like tea now.');
+    await learner.settled;
+
+    expect(saved).toEqual(['The user likes tea.']);
   });
 });
