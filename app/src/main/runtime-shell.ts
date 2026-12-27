@@ -3,7 +3,7 @@ import { ipcMain, screen } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import type { AgentApprovalPresentation } from './agent-presentation';
 import { AudioSpool, sweepOrphanedSpools } from './audio-spool';
-import { OpusPacketCollector, type OpusCapture } from './webm-opus';
+import { OpusPacketCollector, type OpusCapture, type OpusView } from './webm-opus';
 import type { OpusBatch } from '../shared/opus-upload';
 import { markTiming } from './eval-timing';
 import type {
@@ -93,6 +93,11 @@ export interface RecordingHandlers {
   /** `opus` is the recording's Opus packets when they all arrived; the consumer zeroes them. */
   onAudioData(event: unknown, generation: number, recordingSessionId: string, sequence: number, audio: ArrayBuffer, opus: OpusCapture | null): Promise<void>;
   onAudioFailed(event: unknown, generation: number, recordingSessionId: string, sequence: number): void;
+  /**
+   * Fires after each batch of packets is collected, so a live upload can send them while recording.
+   * `packets` is null once the collector has given up on the recording (the WAV is still complete).
+   */
+  onOpusAppended?(generation: number, recordingSessionId: string, sequence: number, packets: OpusView | null): void;
 }
 
 /** Startup-warmed renderer shared by Batch Dictation capture and presentation. */
@@ -876,6 +881,10 @@ export class RuntimeShell {
     const batch = opus as Partial<OpusBatch>;
     if (typeof batch !== 'object' || !(batch.frames instanceof ArrayBuffer)) return;
     this.opusPackets.append({ head: batch.head instanceof ArrayBuffer ? batch.head : null, frames: batch.frames });
+    const command = this.activeCommand;
+    if (command) {
+      this.recordingHandlers?.onOpusAppended?.(command.generation, command.recordingSessionId, command.sequence, this.opusPackets.peek());
+    }
   }
 
   /** Recoverable capture failure (e.g. disk full, lost chunk): drop audio, release the mic, report once. */

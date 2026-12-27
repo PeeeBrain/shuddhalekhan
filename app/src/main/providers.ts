@@ -6,6 +6,7 @@ import {
   getSafeTranscriptionFailureMessage,
   validateProviderReadiness,
   transcribeOpenAiLike,
+  startOpenAiLikeLiveUpload,
   isValidHttpFieldName,
   recordingUpload,
   wavUpload,
@@ -80,11 +81,13 @@ function createOpenAiTranscriber(
   const features = resolveTranscriptionFeatures(config);
   const openAiConfig = config.transcription.providers.openai;
   const apiKey = vault.read('openai-api-key');
+  const endpoint = (task: 'transcribe' | 'translate') => buildOpenAiEndpoint(openAiConfig.baseUrl, task);
+  const officialEndpoint = openAiConfig.baseUrl.trim().replace(/\/+$/, '') === 'https://api.openai.com/v1';
   return {
     id: 'openai',
     capabilities: { maxDurationSeconds: null },
     // Only OpenAI's own endpoint: a changed base URL may be a compatible server that accepts WAV only.
-    acceptsCompressedAudio: openAiConfig.baseUrl.trim().replace(/\/+$/, '') === 'https://api.openai.com/v1',
+    acceptsCompressedAudio: officialEndpoint,
     async transcribe({ audio, compressedAudio, recognition, signal }) {
       if (recognition.task === 'translate' && !features.translation) {
         throw new TranscriptionFailure('model', 'The selected OpenAI model does not support file translation.');
@@ -98,7 +101,21 @@ function createOpenAiTranscriber(
       return transcribeOpenAiLike(
         recordingUpload({ audio, compressedAudio }),
         { ...recognition, dictionary: features.dictionaryHints ? recognition.dictionary : [] },
-        buildOpenAiEndpoint(openAiConfig.baseUrl, recognition.task),
+        endpoint(recognition.task),
+        openAiConfig.model,
+        'bearer',
+        apiKey,
+        undefined,
+        'openai',
+        signal,
+      );
+    },
+    // The same request as transcribe(), opened while recording. No key or translation means no live request: transcribe() reports those.
+    startLiveUpload({ recognition, signal }) {
+      if (!officialEndpoint || !apiKey || (recognition.task === 'translate' && !features.translation)) return null;
+      return startOpenAiLikeLiveUpload(
+        { ...recognition, dictionary: features.dictionaryHints ? recognition.dictionary : [] },
+        endpoint(recognition.task),
         openAiConfig.model,
         'bearer',
         apiKey,
