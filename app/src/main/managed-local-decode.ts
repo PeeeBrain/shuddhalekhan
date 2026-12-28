@@ -144,7 +144,9 @@ function wordsOf(result: DecodeResult, shift: number): { at: number; text: strin
   const words: { at: number; text: string }[] = [];
   result.tokens.forEach((token, index) => {
     const text = token.replace(/▁/g, ' ');
-    const opensQuote = /^["']$/.test(text) && /[.,?!;:]$/.test(words.at(-1)?.text ?? '') && /^[^\s▁]/.test(result.tokens[index + 1] ?? '');
+    // Not a closing quote (`"Stop!")`) or a possessive (`U.S.'s`).
+    const opensQuote = /^["']$/.test(text) && /[.,?!;:]$/.test(words.at(-1)?.text ?? '')
+      && /^(?!s\b)[\p{L}\p{N}]/u.test(result.tokens.slice(index + 1, index + 3).join(''));
     if (!words.length || opensQuote || /^\s/.test(text)) words.push({ at: result.timestamps[index] - shift, text });
     else words[words.length - 1].text += text;
   });

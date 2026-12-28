@@ -45,6 +45,14 @@ describe('word windows', () => {
     expect(await decodeManagedLocal(recognizerReturning([result]), wave, [], undefined, { from: 2.2, to: 4 })).toBe('friend');
   });
 
+  it.each([
+    { name: 'a closing quote before punctuation', tokens: ['▁"', 'Stop', '!', '"', ')', '▁now'], text: '"Stop!") now' },
+    { name: 'a possessive after an abbreviation', tokens: ['▁U', '.', 'S', '.', "'", 's', '▁law'], text: "U.S.'s law" },
+  ])('a window keeps $name attached to its word', async ({ tokens, text }: { tokens: string[]; text: string }) => {
+    const result = { text, tokens, timestamps: tokens.map((_, i) => 1 + i * 0.2) };
+    expect(await decodeManagedLocal(recognizerReturning([result]), wave, [], undefined, { from: 0.9, to: 2.6 })).toBe(text);
+  });
+
   it('a retry that padded the audio reports its word times without the padding', async () => {
     const recognizer = recognizerReturning([
       { text: '', tokens: [], timestamps: [] },
