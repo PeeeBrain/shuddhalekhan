@@ -11,6 +11,7 @@ import {
 } from './transcription';
 
 export const AZURE_SPEECH_API_VERSION = '2025-10-15';
+const MICROSOFT_SPEECH_HOST = /\.(cognitiveservices\.azure\.com|services\.ai\.azure\.com|api\.cognitive\.microsoft\.com)$/;
 
 export function mapLanguageToAzureLocale(language: string): string | undefined {
   if (!language || language === 'auto') return undefined;
@@ -32,10 +33,12 @@ export function createAzureSpeechTranscriber(
   config: AzureSpeechProviderConfig,
   apiKey: string | null,
 ): Transcriber {
+  const endpoint = config.endpoint.trim();
   return {
     id: 'azure-speech',
     capabilities: { maxDurationSeconds: null },
-    acceptsCompressedAudio: true,
+    // Only Microsoft's own hosts: any other endpoint may be a compatible server that accepts WAV only.
+    acceptsCompressedAudio: !endpoint || MICROSOFT_SPEECH_HOST.test(URL.parse(endpoint)?.hostname ?? ''),
     async transcribe({ audio, compressedAudio, recognition, signal }) {
       if (!apiKey) {
         throw new TranscriptionFailure(

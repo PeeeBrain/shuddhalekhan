@@ -320,7 +320,7 @@ describe('live compressed uploads', () => {
     }
   });
 
-  it('a backup upload the provider refuses does not throw away the live text that arrives after it', async () => {
+  it('a backup upload rate limited by its own live request does not throw away the live text, however late it arrives', async () => {
     const { transcribeRecording, failureForHttpStatus: refusal, LIVE_ANSWER_GRACE_MS } = await import('../transcription');
     const live = deferred<string>();
     const asked = deferred<void>();
@@ -329,6 +329,28 @@ describe('live compressed uploads', () => {
       const result = transcribeRecording({
         id: 'azure-speech', capabilities: { maxDurationSeconds: null },
         transcribe: async () => { asked.resolve(); throw refusal(429); },
+      }, { audio: speechWav(), recognition: RECOGNITION, liveUpload: { write: () => true, finish: () => live.promise, abort: () => live.reject(new Error('aborted')) } });
+      vi.advanceTimersByTime(LIVE_ANSWER_GRACE_MS);
+      await asked.promise;
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+      vi.advanceTimersByTime(LIVE_ANSWER_GRACE_MS * 3);
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+      live.resolve('live text');
+      expect(await result).toBe('live text');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a backup upload that cannot connect does not throw away the live text that arrives after it', async () => {
+    const { transcribeRecording, TranscriptionFailure, LIVE_ANSWER_GRACE_MS } = await import('../transcription');
+    const live = deferred<string>();
+    const asked = deferred<void>();
+    vi.useFakeTimers();
+    try {
+      const result = transcribeRecording({
+        id: 'azure-speech', capabilities: { maxDurationSeconds: null },
+        transcribe: async () => { asked.resolve(); throw new TranscriptionFailure('network', 'unreachable'); },
       }, { audio: speechWav(), recognition: RECOGNITION, liveUpload: { write: () => true, finish: () => live.promise, abort: () => live.reject(new Error('aborted')) } });
       vi.advanceTimersByTime(LIVE_ANSWER_GRACE_MS);
       await asked.promise;

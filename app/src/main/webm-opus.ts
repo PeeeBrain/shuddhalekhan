@@ -191,10 +191,10 @@ function opusTrack(head: Uint8Array): OpusTrack {
  */
 function planOpusTrim(head: Uint8Array, packetCount: number, totalSamples: number, startSample: number, sampleCount: number): OpusTrimPlan {
   const { codecPrivate, preskip48 } = opusTrack(head);
-  // Chromium's flush can add one packet beyond the padded frame count when the input ends on a frame
-  // boundary, so the count is bounded rather than exact. Coverage is checked below; gaps are caught by the collector.
+  // Chromium's flush adds one packet beyond the padded frame count when the last frame has no room for
+  // its lookahead, so the count is bounded rather than exact. Coverage is checked below; gaps are caught by the collector.
   const padded = totalSamples + OPUS_FLUSH_PAD_SAMPLES;
-  if (packetCount < Math.ceil(padded / OPUS_FRAME_SAMPLES) || packetCount > Math.floor(padded / OPUS_FRAME_SAMPLES) + 1) {
+  if (packetCount < Math.ceil(padded / OPUS_FRAME_SAMPLES) || packetCount > Math.ceil(padded / OPUS_FRAME_SAMPLES) + 1) {
     throw new Error(`Opus stream has ${packetCount} packets for ${totalSamples} samples.`);
   }
   if (sampleCount <= 0 || startSample < 0 || startSample + sampleCount > totalSamples) {
