@@ -1103,13 +1103,15 @@ describe('RecordingSession', () => {
   it('keeps windowed recognition when a warm microphone leaves a quiet pre-roll: the head is dropped once and the rest decodes in windows', async () => {
     const batchTranscribe = vi.fn(async () => 'whole recording transcript');
     const windows: (string | undefined)[] = [];
+    const speechStarts: number[] = [];
     const transcriber = {
       ...createTranscriber(batchTranscribe),
       id: 'managed-local' as const,
       startPieces: (_recognition: RecognitionSettings, headOf: (pcm: Int16Array) => number) => createPieceSession({
-        window: async () => {
+        window: async (audio, keep) => {
           windows.push(undefined);
-          return { text: 'window', end: 0 };
+          speechStarts.push(new Int16Array(audio.buffer, audio.byteOffset + 44, 16_000).findIndex(sample => Math.abs(sample) > 1_000));
+          return { text: 'window', end: keep.to };
         },
         last: async (_wav, _keep, prefix) => {
           windows.push(prefix);
@@ -1135,6 +1137,9 @@ describe('RecordingSession', () => {
 
     await expect(ending).resolves.toMatchObject({ text: expect.stringMatching(/ tail$/) });
     expect(windows.length).toBeGreaterThan(1);
+    // The first window opens at most 30 ms before the speech, so it does not hold the 450 ms pre-roll.
+    expect(speechStarts[0]).toBeGreaterThanOrEqual(0);
+    expect(speechStarts[0]).toBeLessThanOrEqual(500);
     expect(batchTranscribe).not.toHaveBeenCalled();
   });
 

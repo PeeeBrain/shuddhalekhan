@@ -74,9 +74,16 @@ describe('windowed recognition of a recording while it is captured', () => {
   it('a long recording is decoded as it is spoken, and each word comes out once, in order', async () => {
     const lengths = speechOf(110);
     const pcm = wordsOf(lengths);
-    const decoder = workerLike();
+    let markStarted = (): void => {};
+    const firstStarted = new Promise<void>(resolve => { markStarted = resolve; });
+    const decoder = workerLike(() => markStarted());
     const session = createPieceSession(decoder, () => 0);
-    pushAll(session, bytesOf(pcm));
+    const bytes = bytesOf(pcm);
+    const firstPart = 30 * RATE * 2;
+    pushAll(session, bytes.subarray(0, firstPart));
+    // The first window decodes before the rest is even spoken.
+    await firstStarted;
+    pushAll(session, bytes.subarray(firstPart));
 
     const text = await session.finish(pcm.byteLength, new AbortController().signal);
 
@@ -143,5 +150,30 @@ describe('windowed recognition of a recording while it is captured', () => {
     release();
     expect(await finishing).toBeNull();
     expect(started).toBe(1);
+  });
+
+  it('cancelling during the last window stops its decode and returns no text', async () => {
+    const pcm = wordsOf(speechOf(110));
+    let release = (): void => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let markLast = (_signal: AbortSignal): void => {};
+    const lastStarted = new Promise<AbortSignal>(resolve => { markLast = resolve; });
+    const plain = workerLike();
+    const session = createPieceSession({
+      window: (wav, keep, signal) => plain.window(wav, keep, signal),
+      async last(wav, keep, prefix, signal) {
+        markLast(signal);
+        await gate;
+        return plain.last(wav, keep, prefix, signal);
+      },
+    }, () => 0);
+    pushAll(session, bytesOf(pcm));
+
+    const finishing = session.finish(pcm.byteLength, new AbortController().signal);
+    const signal = await lastStarted;
+    session.cancel();
+    expect(signal.aborted).toBe(true);
+    release();
+    expect(await finishing).toBeNull();
   });
 });
