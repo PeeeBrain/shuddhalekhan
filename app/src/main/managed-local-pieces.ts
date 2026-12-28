@@ -109,8 +109,10 @@ export function createPieceSession(decoder: PieceDecoder, headOf: (pcm: Int16Arr
       if (dead || signal.aborted) return null;
       const from = Math.max(floor, start - LEFT);
       try {
-        return await decoder.last(wavOf(store.slice(from - base, filled)), { from: (carried - from) / RATE, to: (total - from) / RATE },
-          texts.filter(Boolean).join(' '), signal);
+        // This signal follows both a cancel() and the caller's signal.
+        const text = await decoder.last(wavOf(store.slice(from - base, filled)), { from: (carried - from) / RATE, to: (total - from) / RATE },
+          texts.filter(Boolean).join(' '), abort.signal);
+        return abort.signal.aborted ? null : text;
       } catch {
         return null;
       } finally {
