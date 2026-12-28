@@ -12,8 +12,8 @@ tags and commit history, not from this file. Keep new entries under
 - iPhone dictation and agent commands send about a fifth of the data to OpenAI, Google Cloud Speech and Sarvam, so they finish sooner on slow connections.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
-- On Windows and Linux, keys you press in other apps are held up far less by Shuddhalekhan's hotkey check, even with many agent connections set up.
-- Desktop Dictation no longer stalls before pasting, by over a second for a large photo, when an image is on the clipboard. The image is still put back after the paste, and a very large one no longer blocks it.
+- On Windows, keys you press in other apps are held up far less by Shuddhalekhan's hotkey check, even with many agent connections set up.
+- On Windows and Linux X11, Dictation no longer stalls before pasting, by over a second for a large photo, when an image is on the clipboard. The image is still put back after the paste, and a very large one no longer blocks it.
 - On Windows, Linux and iOS, Google Cloud Speech-to-Text dictations after the first one arrive sooner. Google's sign-in is reused for up to about an hour instead of being repeated before every recording, most noticeably on slow connections.
 - Cloud Dictation and Agent Mode voice commands upload about a tenth as much audio to OpenAI, Azure Speech, Google Cloud Speech and Sarvam, encoded as Opus while you speak, so the text arrives sooner on slow connections. Local and self-hosted engines still receive the same WAV as before.
 - Cloud Dictation and Agent Mode with OpenAI or Sarvam send the audio while you speak instead of after you stop, so the text arrives sooner and long recordings no longer take longer to upload. Nothing is sent until you speak, but a recording you cancel after that may already have been partly sent. If sending fails midway, the whole recording is sent when you stop, as before.
