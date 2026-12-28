@@ -95,6 +95,19 @@ describe('a word next to the cut between two windows', () => {
     const two = await decodeWindow(scripted([decodedOf(words)]), wave, [], undefined, { from: one.end, to: 20 }, false);
     expect(`${one.text} ${two.text}`).toBe(words.map(([word]) => word).join(' '));
   });
+
+  // Two real decodes of one sentence: `amazement, and` and `amazement,'and`, the quote with no space before it.
+  it.each(['first', 'second'])('is kept exactly once when only the %s window opens a quote there without a space', async (quoted: string) => {
+    const wave = { samples: tone, sampleRate: 16_000 };
+    const decoded = (quote: boolean): Decoded => {
+      const before = decodedOf([...steady, ['amazement', 15.7]]), after = decodedOf([['such', 16.8], ...tail]);
+      return { text: 'heard', tokens: [...before.tokens, ',', ...quote ? ["'", 'and'] : ['▁and'], ...after.tokens],
+        timestamps: [...before.timestamps, 16.4, ...quote ? [16.5, 16.6] : [16.6], ...after.timestamps] };
+    };
+    const one = await decodeWindow(scripted([decoded(quoted === 'first')]), wave, [], undefined, { from: 0, to: 16.1 }, true);
+    const two = await decodeWindow(scripted([decoded(quoted === 'second')]), wave, [], undefined, { from: one.end, to: 20 }, false);
+    expect(`${one.text} ${two.text}`.replace("'", '')).toBe([...steady.map(([word]) => word), 'amazement, and such tenfold more last'].join(' '));
+  });
 });
 
 describe('skipped speech in a window', () => {

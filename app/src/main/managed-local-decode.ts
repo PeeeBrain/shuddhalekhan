@@ -136,12 +136,16 @@ function withSilence(samples: Float32Array, pad: number): Float32Array {
 
 type DecodeResult = OfflineRecognizerResult;
 
-/** A word starts at a token that begins with a space (or the SentencePiece space). */
+/**
+ * A word starts at a token that begins with a space (or the SentencePiece space), or at a quote that opens right
+ * after punctuation: Parakeet can leave out that space, and `amazement,'and` is two words.
+ */
 function wordsOf(result: DecodeResult, shift: number): { at: number; text: string }[] {
   const words: { at: number; text: string }[] = [];
   result.tokens.forEach((token, index) => {
     const text = token.replace(/▁/g, ' ');
-    if (!words.length || /^\s/.test(text)) words.push({ at: result.timestamps[index] - shift, text });
+    const opensQuote = /^["']$/.test(text) && /[.,?!;:]$/.test(words.at(-1)?.text ?? '') && /^[^\s▁]/.test(result.tokens[index + 1] ?? '');
+    if (!words.length || opensQuote || /^\s/.test(text)) words.push({ at: result.timestamps[index] - shift, text });
     else words[words.length - 1].text += text;
   });
   return words;
