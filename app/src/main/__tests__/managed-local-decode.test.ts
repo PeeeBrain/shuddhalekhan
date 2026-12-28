@@ -45,6 +45,14 @@ describe('word windows', () => {
     expect(await decodeManagedLocal(recognizerReturning([result]), wave, [], undefined, { from: 2.2, to: 4 })).toBe('friend');
   });
 
+  it.each([
+    { name: 'a closing quote before punctuation', tokens: ['▁"', 'Stop', '!', '"', ')', '▁now'], text: '"Stop!") now' },
+    { name: 'a possessive after an abbreviation', tokens: ['▁U', '.', 'S', '.', "'", 's', '▁law'], text: "U.S.'s law" },
+  ])('a window keeps $name attached to its word', async ({ tokens, text }: { tokens: string[]; text: string }) => {
+    const result = { text, tokens, timestamps: tokens.map((_, i) => 1 + i * 0.2) };
+    expect(await decodeManagedLocal(recognizerReturning([result]), wave, [], undefined, { from: 0.9, to: 2.6 })).toBe(text);
+  });
+
   it('a retry that padded the audio reports its word times without the padding', async () => {
     const recognizer = recognizerReturning([
       { text: '', tokens: [], timestamps: [] },
@@ -94,6 +102,19 @@ describe('a word next to the cut between two windows', () => {
     const one = await decodeWindow(scripted([decodedOf(words)]), wave, [], undefined, { from: 0, to: 16.1 }, true);
     const two = await decodeWindow(scripted([decodedOf(words)]), wave, [], undefined, { from: one.end, to: 20 }, false);
     expect(`${one.text} ${two.text}`).toBe(words.map(([word]) => word).join(' '));
+  });
+
+  // Two real decodes of one sentence: `amazement, and` and `amazement,'and`, the quote with no space before it.
+  it.each(['first', 'second'])('is kept exactly once when only the %s window opens a quote there without a space', async (quoted: string) => {
+    const wave = { samples: tone, sampleRate: 16_000 };
+    const decoded = (quote: boolean): Decoded => {
+      const before = decodedOf([...steady, ['amazement', 15.7]]), after = decodedOf([['such', 16.8], ...tail]);
+      return { text: 'heard', tokens: [...before.tokens, ',', ...quote ? ["'", 'and'] : ['▁and'], ...after.tokens],
+        timestamps: [...before.timestamps, 16.4, ...quote ? [16.5, 16.6] : [16.6], ...after.timestamps] };
+    };
+    const one = await decodeWindow(scripted([decoded(quoted === 'first')]), wave, [], undefined, { from: 0, to: 16.1 }, true);
+    const two = await decodeWindow(scripted([decoded(quoted === 'second')]), wave, [], undefined, { from: one.end, to: 20 }, false);
+    expect(`${one.text} ${two.text}`.replace("'", '')).toBe([...steady.map(([word]) => word), 'amazement, and such tenfold more last'].join(' '));
   });
 });
 
