@@ -141,7 +141,7 @@ interface RecordingRunContext {
 /** A live upload's state: its WebM writer, the open request, how many packets it has written, and whether it still takes them. */
 interface LiveRun {
   loudRun: LoudRunDetector;
-  /** The silence gate can no longer discard this recording. A Dictation sends nothing before that. */
+  /** The recording holds sound the silence gate accepts. Nothing is sent live before that, in either mode. */
   admitted: boolean;
   writer: LiveOpusWebm | null;
   upload: LiveAudioUpload | null;
@@ -237,7 +237,7 @@ export class RecordingSession {
     if (!streaming) run.pieces = run.transcriber.startPieces?.(run.recognition, pcm => detachedPreRoll(pcm, run.preRollSamples)) ?? null;
     // Live streaming and live preview are alternatives: a streaming provider keeps its own path.
     if (run.compressed && !streaming && acceptsLiveUpload(transcriber)) {
-      run.live = { loudRun: new LoudRunDetector(), admitted: intent === 'agent', writer: null, upload: null, sent: 0, stopped: false };
+      run.live = { loudRun: new LoudRunDetector(), admitted: false, writer: null, upload: null, sent: 0, stopped: false };
     }
 
     this.onBeginCallback?.(intent);
@@ -899,8 +899,8 @@ export class RecordingSession {
 
   /**
    * Streams the WebM while recording. Packets go out in order, except the last LIVE_HOLD_PACKETS.
-   * The upload opens once LIVE_OPEN_SAMPLES of audio exist during recording, a Dictation has held
-   * sound the silence gate accepts (so a silent one never leaves the device), and only with no
+   * The upload opens once LIVE_OPEN_SAMPLES of audio exist during recording, it has held sound the
+   * silence gate accepts (so quiet room noise is not sent live), and only with no
    * pre-roll: pre-roll is kept or dropped only after the whole recording is known, so it is never sent early.
    */
   private handleRuntimeOpusAppended = (

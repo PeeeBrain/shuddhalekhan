@@ -354,7 +354,7 @@ export const LIVE_ANSWER_GRACE_MS = 10_000;
 /**
  * One provider attempt. A live upload that was open during the recording is finished first. If it fails, or
  * stays unanswered for LIVE_ANSWER_GRACE_MS, the complete upload runs with the usual rules and the first text
- * wins; an empty or refused complete upload gives a live upload that is still open as long again. A provider that needed the complete upload, other than for a lost connection, is not offered live uploads again.
+ * wins; an empty or failed complete upload gives a live upload that is still open as long again, or until the caller's signal aborts after a rate limit. A provider that needed the complete upload, other than for a lost connection, is not offered live uploads again.
  */
 export async function transcribeRecording(transcriber: Transcriber, request: TranscriptionRequest): Promise<string> {
   const { liveUpload: live, ...complete } = request;
@@ -386,10 +386,11 @@ export async function transcribeRecording(transcriber: Transcriber, request: Tra
       if (value.trim()) return result;
       return await Promise.race([liveResult, grace()]).catch(() => null) ?? result;
     }, async (error: unknown) => {
-      // No answer at all is final, so an offline user hears about it now and not when the dead connection times out.
-      // A refusal (rate limited, busy) came from a provider that may still be working on the live upload.
-      const refused = error instanceof TranscriptionFailure && error.status !== undefined && !request.signal?.aborted;
-      const late = refused ? await Promise.race([liveResult, grace()]).catch(() => null) : null;
+      // The provider may still be working on the live upload. One that already failed ends this wait at once.
+      // A rate limit can come from the live request itself, so that one has until the recording's own deadline.
+      const rateLimited = error instanceof TranscriptionFailure && error.status === 429;
+      const late = request.signal?.aborted ? null
+        : await (rateLimited ? liveResult : Promise.race([liveResult, grace()])).catch(() => null);
       if (late) return late;
       throw error;
     });
@@ -416,12 +417,14 @@ async function transcribeCompleteUpload(transcriber: Transcriber, request: Trans
   try {
     text = await transcriber.transcribe(request);
   } catch (error) {
-    if (!(error instanceof TranscriptionFailure) || !COMPRESSED_REJECTED_STATUSES.has(error.status ?? 0) || request.signal?.aborted) {
-      throw error;
-    }
+    // An answer without a transcript field is how Google reports that it recognized nothing.
+    const unread = error instanceof TranscriptionFailure
+      && (COMPRESSED_REJECTED_STATUSES.has(error.status ?? 0) || error.category === 'malformed-response');
+    if (!unread || request.signal?.aborted) throw error;
     const wavText = await transcriber.transcribe(wavRequest);
-    // Only a WAV that then succeeds shows the format was the problem, not the model or language.
-    remember({ status: error.status });
+    // Only a WAV that then succeeds shows the format was the problem, not the model or language. After an
+    // answer without a transcript, success means text: a clip with no speech is unreadable in both formats.
+    if (error.status !== undefined || wavText.trim()) remember({ status: error.status });
     return wavText;
   }
   if (text.trim() || !request.retryEmptyAsWav || request.signal?.aborted) return text;

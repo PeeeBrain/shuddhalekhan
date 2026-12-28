@@ -187,6 +187,50 @@ describe('compressed recording uploads', () => {
   });
 });
 
+describe('compressed upload fallbacks', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    resetElectronMock();
+    fetchMock = vi.fn() as ReturnType<typeof vi.fn>;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  it('a WebM answered without a transcript field, as Google answers when it recognized nothing, is retried as WAV', async () => {
+    const { getTranscriber } = await import('../providers');
+    const { transcribeRecording } = await import('../transcription');
+    const transcriber = { ...getTranscriber(config('openai'), vault), id: 'no-transcript-field' as TranscriptionProviderId };
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ metadata: {} }) } as Response).mockResolvedValue(okResponse('spoken words'));
+
+    expect(await transcribeRecording(transcriber, { audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION })).toBe('spoken words');
+    expect((await uploadedFile(fetchMock.mock.calls[1]!)).type).toBe('audio/wav');
+  });
+
+  it('an unreadable answer to a clip that is empty as WAV too does not switch the provider off compressed uploads', async () => {
+    const { getTranscriber } = await import('../providers');
+    const { transcribeRecording, acceptsCompressedUpload } = await import('../transcription');
+    const transcriber = { ...getTranscriber(config('openai'), vault), id: 'nothing-spoken' as TranscriptionProviderId };
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ metadata: {} }) } as Response).mockResolvedValue(okResponse(''));
+
+    expect(await transcribeRecording(transcriber, { audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION })).toBe('');
+    expect(acceptsCompressedUpload(transcriber)).toBe(true);
+  });
+
+  it('an Azure endpoint that is not Microsoft\'s gets the WAV it always got', async () => {
+    const { getTranscriber } = await import('../providers');
+    const { acceptsCompressedUpload } = await import('../transcription');
+    const azure = (endpoint: string, region: string) => {
+      const settings = config('azure-speech');
+      settings.transcription.providers.azureSpeech = { endpoint, region };
+      return acceptsCompressedUpload(getTranscriber(settings, vault));
+    };
+    expect(azure('https://speech.my-company.net', '')).toBe(false);
+    expect(azure('https://cognitiveservices.azure.com.my-company.net', '')).toBe(false);
+    expect(azure('https://my-resource.cognitiveservices.azure.com', '')).toBe(true);
+    expect(azure('', 'eastus')).toBe(true);
+  });
+});
+
 describe('Opus packet collection', () => {
   it('hands over the packets in order once they all arrive', () => {
     const collector = new OpusPacketCollector();
@@ -242,6 +286,19 @@ function elements(bytes: Uint8Array, ids: number[]): Uint8Array[] {
 }
 
 describe('trimmed compressed recordings', () => {
+  it('are built when the recording ends late in a 20 ms frame, where Chromium flushes one packet more', () => {
+    const head = new Uint8Array(19);
+    head.set(new TextEncoder().encode('OpusHead'));
+    head.set([1, 1, 104], 8);
+    // Chromium's encoder produced 374 packets for this length: 371 whole frames, 240 samples and the flush pad.
+    const samples = 371 * 320 + 240;
+    const webm = buildOpusWebm({ head, packetCount: 374, packet: (index) => Uint8Array.of(index % 256), zero() {} }, samples, 0, samples);
+    // Packets 0 to 372 reach the last sample once the 312-sample preskip is dropped; the extra one is left out.
+    expect(elements(webm, [0xa3, 0xa1])).toHaveLength(373);
+    const [discard] = elements(webm, [0x75a2]);
+    expect(Number(new DataView(discard!.buffer, discard!.byteOffset).getBigInt64(0))).toBe(Math.round((373 * 960 - 312 - samples * 3) * 1e9 / 48_000));
+  });
+
   it('carry exactly the kept speech, starting at most 20 ms early and ending on its last sample', () => {
     const head = new Uint8Array(19);
     head.set(new TextEncoder().encode('OpusHead'));
