@@ -28,7 +28,7 @@ const OPENAI = {
 const OPENAI_VAULT = { read: (id: string) => (id === 'openai-api-key' ? 'sk-test-key-12345' : null) };
 
 /** Two seconds of 16 kHz speech-like PCM with a WAV header: the Dictation gate must not discard it. */
-function speechWav(): Uint8Array<ArrayBuffer> {
+function speechWav(amplitude = 8000): Uint8Array<ArrayBuffer> {
   const wav = new Uint8Array(44 + SAMPLES * 2);
   const view = new DataView(wav.buffer);
   wav.set(new TextEncoder().encode('RIFF'), 0); wav.set(new TextEncoder().encode('WAVEfmt '), 8);
@@ -36,7 +36,7 @@ function speechWav(): Uint8Array<ArrayBuffer> {
   view.setUint16(22, 1, true); view.setUint32(24, 16_000, true); view.setUint32(28, 32_000, true);
   view.setUint16(32, 2, true); view.setUint16(34, 16, true); wav.set(new TextEncoder().encode('data'), 36);
   view.setUint32(40, SAMPLES * 2, true);
-  for (let i = 0; i < SAMPLES; i += 1) view.setInt16(44 + i * 2, Math.round(8000 * Math.sin(i / 3)), true);
+  for (let i = 0; i < SAMPLES; i += 1) view.setInt16(44 + i * 2, Math.round(amplitude * Math.sin(i / 3)), true);
   return wav;
 }
 
@@ -155,8 +155,8 @@ describe('live compressed uploads', () => {
     globalThis.fetch = originalFetch;
   });
 
-  /** Starts a Dictation whose capture is ready, as the renderer reports through the IPC channel the app uses. */
-  function startDictation(transcriber: Transcriber): void {
+  /** Starts a recording whose capture is ready, as the renderer reports through the IPC channel the app uses. */
+  function startRecording(transcriber: Transcriber, intent: 'dictation' | 'agent' = 'dictation'): void {
     session = new RecordingSessionCtor({
       isAgentModeEnabled: () => false,
       getRecordingActivationMode: () => 'push-to-talk',
@@ -173,7 +173,7 @@ describe('live compressed uploads', () => {
       keyboardHook: { start: mock(), stop: mock(), recordingEndedExternally: mock() } as never,
     });
     session.start();
-    session.begin('dictation');
+    session.begin(intent);
     const ready = electronMock.ipcMain.on.mock.calls.find((call: unknown[]) => call[0] === 'runtime:audio-ready')?.[1] as
       (event: unknown, generation: number, id: string, sequence: number, preRoll: number, late: number) => void;
     ready({ sender }, 1, presentation.recordingSessionId, presentation.sequence, 0, 0);
@@ -193,7 +193,7 @@ describe('live compressed uploads', () => {
 
   it('the request opened while recording gives the text, and the recording is not uploaded again', async () => {
     const seen = fakeFetch(() => textResponse('spoken text'));
-    startDictation(getTranscriber(OPENAI, OPENAI_VAULT));
+    startRecording(getTranscriber(OPENAI, OPENAI_VAULT));
     collect(0, 20);
     expect(seen).toHaveLength(1);
     const ending = session.end(null);
@@ -233,7 +233,7 @@ describe('live compressed uploads', () => {
     };
     // The provider answers 503 before the body ends, as a provider that refuses streamed bodies does.
     const seen = fakeFetch(() => textResponse('unused'), (request) => (request.streamed ? { ok: false, status: 503 } as Response : null));
-    startDictation(transcriber);
+    startRecording(transcriber);
     collect(0, 20);
     // The refusal arrives while the user is still talking.
     await seen[0]!.stopped;
@@ -252,16 +252,16 @@ describe('live compressed uploads', () => {
     expect(liveOpened).toBe(1);
 
     // The provider took the complete upload after refusing the live body: no live request for the next recording.
-    startDictation(transcriber);
+    startRecording(transcriber);
     collect(0, 20);
     expect(liveOpened).toBe(1);
     expect(seen).toHaveLength(1);
   });
 
-  it('a Dictation sends nothing until it holds sound the silence gate accepts', async () => {
+  it.each(['dictation', 'agent'] as const)('a recording (%s) sends nothing while it runs until it holds sound the silence gate accepts', async (intent: 'dictation' | 'agent') => {
     const seen = fakeFetch(() => textResponse('unused'));
-    startDictation(getTranscriber(OPENAI, OPENAI_VAULT));
-    // Ten seconds of a quiet room, which would be discarded at stop.
+    startRecording(getTranscriber(OPENAI, OPENAI_VAULT), intent);
+    // Ten seconds of a quiet room.
     collect(0, 500, 20);
     expect(seen).toHaveLength(0);
     collect(500, 520);
@@ -269,9 +269,20 @@ describe('live compressed uploads', () => {
     await session.cancel();
   });
 
+  it('an Agent Mode command too quiet to open a live upload is still recognized after stop', async () => {
+    const seen = fakeFetch(() => textResponse('quiet command'));
+    startRecording(getTranscriber(OPENAI, OPENAI_VAULT), 'agent');
+    collect(0, 20, 20);
+    const ending = session.end(null);
+    collect(20, PACKET_COUNT, 20);
+    await stop(speechWav(20));
+    expect(await ending).toEqual(expect.objectContaining({ text: 'quiet command' }));
+    expect(seen.map(request => request.streamed)).toEqual([false]);
+  });
+
   it('a cancelled recording aborts its live request, and the provider never receives a finished body', async () => {
     const seen = fakeFetch(() => textResponse('must not be used'));
-    startDictation(getTranscriber(OPENAI, OPENAI_VAULT));
+    startRecording(getTranscriber(OPENAI, OPENAI_VAULT));
     collect(0, 20);
     expect(seen).toHaveLength(1);
     await session.cancel();
@@ -376,7 +387,7 @@ describe('live compressed uploads', () => {
 
   it('an accidental tap, shorter than the hold minimum, opens no request', async () => {
     const seen = fakeFetch(() => textResponse('unused'));
-    startDictation(getTranscriber(OPENAI, OPENAI_VAULT));
+    startRecording(getTranscriber(OPENAI, OPENAI_VAULT));
     collect(0, 10);
     expect(await session.end({ heldMs: 120 })).toBeNull();
     expect(seen).toHaveLength(0);
