@@ -92,17 +92,22 @@ describe('getConfig settings cache', () => {
   });
 
   it('shows a setConfig write to the next getConfig call', () => {
-    config.getConfig();
-    config.setConfig('selectedDeviceId', 'written-by-this-process');
-    expect(config.getConfig().selectedDeviceId).toBe('written-by-this-process');
+    // Only a settled file is cached, so without this window the read below would never meet the snapshot.
+    afterSettledWindow(() => {
+      config.getConfig();
+      config.setConfig('selectedDeviceId', 'written-by-this-process');
+      expect(config.getConfig().selectedDeviceId).toBe('written-by-this-process');
+    });
   });
 
   it('shows an edit of the settings file by another process to the next getConfig call', () => {
-    config.getConfig();
-    const stored = JSON.parse(readFileSync(settingsPath, 'utf8'));
-    stored.selectedDeviceId = 'edited-by-hand-with-a-longer-name';
-    writeFileSync(settingsPath, JSON.stringify(stored, null, '\t'));
-    expect(config.getConfig().selectedDeviceId).toBe('edited-by-hand-with-a-longer-name');
+    afterSettledWindow(() => {
+      config.getConfig();
+      const stored = JSON.parse(readFileSync(settingsPath, 'utf8'));
+      stored.selectedDeviceId = 'edited-by-hand-with-a-longer-name';
+      writeFileSync(settingsPath, JSON.stringify(stored, null, '\t'));
+      expect(config.getConfig().selectedDeviceId).toBe('edited-by-hand-with-a-longer-name');
+    });
   });
 
   it('shows a same-size edit of a just-written file even when it reports identical timestamps and inode', () => {
