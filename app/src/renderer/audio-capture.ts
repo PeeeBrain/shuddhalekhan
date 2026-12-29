@@ -262,7 +262,12 @@ export async function enumerateDevices(): Promise<AudioDevice[]> {
   return audioDevices;
 }
 
-function buildConstraints(): MediaStreamConstraints {
+/**
+ * Opens the selected mic, or the system default when that mic is gone. Device IDs
+ * are per-origin hashes that go stale (dev server vs file://, unplugged mics), and
+ * only a top-level `exact` works: Chromium opens the default for `ideal` or `advanced`.
+ */
+async function openSelectedMic(): Promise<MediaStream> {
   const audio: MediaTrackConstraints = {
     sampleRate: 16000,
     channelCount: 1,
@@ -271,11 +276,15 @@ function buildConstraints(): MediaStreamConstraints {
     autoGainControl: false,
   };
   const deviceId = getDeviceId();
-  // Device IDs are per-origin hashes that go stale (dev server vs file://, unplugged or
-  // renamed mics). An advanced `exact` set always picks the device when present and is
-  // dropped when it is not, so a stale ID records from another mic instead of failing.
-  if (deviceId) audio.advanced = [{ deviceId: { exact: deviceId } }];
-  return { audio };
+  if (deviceId) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: { ...audio, deviceId: { exact: deviceId } } });
+    } catch (error) {
+      if ((error as Error).name !== 'OverconstrainedError') throw error;
+      console.warn('The selected microphone is not available; using the system default.');
+    }
+  }
+  return navigator.mediaDevices.getUserMedia({ audio });
 }
 
 export async function prepareStream(): Promise<void> {
@@ -283,7 +292,7 @@ export async function prepareStream(): Promise<void> {
 
   let permissionStream: MediaStream | null = null;
   try {
-    permissionStream = await navigator.mediaDevices.getUserMedia(buildConstraints());
+    permissionStream = await openSelectedMic();
     hasAudioPermission = true;
   } catch (err) {
     console.error('Failed to prepare microphone:', err);
@@ -470,7 +479,7 @@ function openMic(): Mic {
   // worklet then loads while the mic permission/open is pending.
   const context = new AudioContext({ sampleRate: STREAM_SAMPLE_RATE });
   const mic: Mic = {
-    stream: navigator.mediaDevices.getUserMedia(buildConstraints()),
+    stream: openSelectedMic(),
     ready: Promise.resolve(),
     context,
     source: null,
