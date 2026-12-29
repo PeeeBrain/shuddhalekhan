@@ -451,6 +451,7 @@ describe('recording lifecycle', () => {
     audio.emit(speech);
     await mod.stopRecording();
 
+    expect(audio.getUserMedia).toHaveBeenLastCalledWith({ audio: expect.not.objectContaining({ deviceId: expect.anything() }) as MediaTrackConstraints });
     expect(rec.samples()).toEqual(pcm16(speech));
   });
 
