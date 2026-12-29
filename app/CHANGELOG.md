@@ -8,6 +8,7 @@ tags and commit history, not from this file. Keep new entries under
 ## Unreleased
 
 - On Windows and Linux, a recording is no longer lost when another program, such as a virus scanner, briefly blocks deleting its temporary audio file. The app deletes the leftover file the next time it starts.
+- On Windows and Linux, Dictation and Agent Mode record from the microphone you picked in Settings. They could record from the system default instead, even with your microphone plugged in. If the one you picked is unplugged, the system default is still used.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 
