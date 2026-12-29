@@ -437,6 +437,23 @@ describe('recording lifecycle', () => {
     expect(audio.stopTrack).toHaveBeenCalledTimes(1);
   });
 
+  it('records from the default mic when the chosen one is gone', async () => {
+    const audio = installAudio();
+    const mod = await importFresh();
+    // What Chromium throws for an exact device ID it does not know.
+    audio.getUserMedia.mockImplementationOnce(async () => {
+      throw Object.assign(new Error(''), { name: 'OverconstrainedError', constraint: 'deviceId' });
+    });
+    mod.setSelectedDeviceId('unplugged-mic');
+    const rec = recorder();
+    await mod.startRecording(rec.options);
+    const speech = new Float32Array(320).fill(0.2);
+    audio.emit(speech);
+    await mod.stopRecording();
+
+    expect(rec.samples()).toEqual(pcm16(speech));
+  });
+
   it('drains audio queued in the worklet before stop into the spool and final realtime frame exactly once', async () => {
     const audio = installAudio();
     const mod = await importFresh();
@@ -457,7 +474,7 @@ describe('recording lifecycle', () => {
     const boundary = await mod.stopRecording();
 
     expect(audio.getUserMedia).toHaveBeenCalledWith({
-      audio: expect.objectContaining({ advanced: [{ deviceId: { exact: 'mic-123' } }] }) as MediaTrackConstraints,
+      audio: expect.objectContaining({ deviceId: { exact: 'mic-123' } }) as MediaTrackConstraints,
     });
     expect(chunks).toEqual([[0, 640], [1, 640], [2, 200]]);
     expect(boundary).toEqual({ chunkCount: 2, sampleCount: 740 });
@@ -590,7 +607,7 @@ describe('warm audio stream', () => {
       await settle();
       expect(audio.tracks[0]?.readyState).toBe('ended');
       expect(audio.getUserMedia).toHaveBeenLastCalledWith({
-        audio: expect.objectContaining({ advanced: [{ deviceId: { exact: 'mic-2' } }] }) as MediaTrackConstraints,
+        audio: expect.objectContaining({ deviceId: { exact: 'mic-2' } }) as MediaTrackConstraints,
       });
       expect(audio.tracks.at(-1)?.readyState).toBe('live');
       mod.setWarmMicrophone(false);
