@@ -11,6 +11,10 @@ const tempDir = () => {
   dirs.push(dir);
   return dir;
 };
+/** Windows refuses to delete a file another program, such as a virus scanner, has open. */
+const blockNextDelete = () => spyOn(fs, 'rmSync').mockImplementationOnce(() => {
+  throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+});
 const pcm = (...samples: number[]) => new Uint8Array(Int16Array.from(samples).buffer);
 
 afterEach(() => {
@@ -31,6 +35,17 @@ describe('AudioSpool', () => {
     expect(view.getUint32(40, true)).toBe(6);
     expect(Array.from(new Int16Array(wav.buffer.slice(44)))).toEqual([1, -2, 32767]);
     expect(existsSync(spool.path)).toBe(false);
+  });
+
+  it('returns the recording even when its file cannot be deleted', () => {
+    const spool = AudioSpool.open(tempDir());
+    spool.append(0, pcm(1, -2));
+    const remove = blockNextDelete();
+    try {
+      expect(Array.from(new Int16Array(spool.finish(1, 2).buffer.slice(44)))).toEqual([1, -2]);
+    } finally {
+      remove.mockRestore();
+    }
   });
 
   it('rejects an out-of-order chunk instead of spooling past a gap', () => {
@@ -91,5 +106,18 @@ describe('AudioSpool', () => {
 
     expect(readdirSync(dir)).toEqual([own.path.slice(dir.length + 1)]);
     own.discard();
+  });
+
+  it('sweeps the remaining orphans when one cannot be deleted', () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'capture-2147483646-a.pcm'), 'x');
+    writeFileSync(join(dir, 'capture-2147483646-b.pcm'), 'x');
+    const remove = blockNextDelete();
+    try {
+      sweepOrphanedSpools(dir);
+    } finally {
+      remove.mockRestore();
+    }
+    expect(readdirSync(dir)).toHaveLength(1);
   });
 });

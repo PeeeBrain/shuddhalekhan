@@ -9,6 +9,7 @@ tags and commit history, not from this file. Keep new entries under
 
 - On iOS, Agent Mode connects to your MCP servers at the same time, so a command with several servers reaches the model sooner. Servers behind the same address still connect one after another. A server that fails still stops the command with its name in the error.
 - iPhone dictation and agent commands send about a fifth of the data to OpenAI, Google Cloud Speech and Sarvam, so they finish sooner on slow connections.
+- On Windows and Linux, a recording is no longer lost when another program, such as a virus scanner, briefly blocks deleting its temporary audio file. The app deletes the leftover file the next time it starts.
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 
