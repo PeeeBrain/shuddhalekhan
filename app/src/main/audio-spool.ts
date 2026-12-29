@@ -101,17 +101,26 @@ export class AudioSpool {
     }
   }
 
-  /** Idempotent: closes and deletes the file. */
+  /** Idempotent and never throws: closes and deletes the file. */
   discard(): void {
     if (this.fd !== null) {
       try { closeSync(this.fd); } catch { /* already closed */ }
       this.fd = null;
     }
-    rmSync(this.path, { force: true });
+    removeSpoolFile(this.path);
   }
 }
 
-/** Removes spool files left by crashed app processes. Live processes keep theirs. */
+/** Windows refuses to delete a file another program has open; the sweep at the next app start removes it. */
+function removeSpoolFile(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch (error) {
+    console.warn('Could not delete an audio spool file:', error);
+  }
+}
+
+/** Removes spool files left by earlier app processes. Live processes keep theirs. */
 export function sweepOrphanedSpools(dir = defaultSpoolDir()): void {
   let names: string[];
   try {
@@ -123,7 +132,7 @@ export function sweepOrphanedSpools(dir = defaultSpoolDir()): void {
   for (const name of names) {
     const pid = Number(/^capture-(\d+)-/.exec(name)?.[1]);
     if (!pid || pid === process.pid || isAlive(pid)) continue;
-    rmSync(join(dir, name), { force: true });
+    removeSpoolFile(join(dir, name));
   }
 }
 
