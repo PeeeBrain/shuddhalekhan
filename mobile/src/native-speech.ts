@@ -10,6 +10,8 @@ type NativeSpeech = {
   updateDictationPreferences?(patch: string): Promise<unknown>;
   getDictationReadiness?(): Promise<unknown>;
   getTapLearning?(): Promise<string | null>;
+  getSpellings?(): Promise<string | null>;
+  setKeyboardTypingSettingsVisible?(visible: boolean): Promise<void>;
   requestDictationMicrophone?(): Promise<boolean>;
   setDictationModelLanguage?(language: string): Promise<void>;
   formatDictation?(text: string, snapshot: string, language: string): Promise<string>;

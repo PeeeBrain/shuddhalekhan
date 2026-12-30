@@ -88,6 +88,63 @@ and chosen on validation; test is only scored.
 - **Next words.** How often the next word is among the three the model would suggest before any
   touch, for each model.
 
+## Personal spellings
+
+`bun personal.ts [dev|test] [spelled|posts] [arm...]` measures `PersonalSpellings`, which counts how
+one person spells and feeds the counts to autocorrect: Learn My Spellings, on by default. The numbers
+are simulated people, not yours; Typing Intelligence shows how often you go back to fix a word. Run
+`bench.ts` once first; it builds the Linux shims.
+
+It types real Marathi and Hindi social posts as 36 simulated people (12 Marathi, 12 Hindi, 12 both, 400
+messages each), with synthetic taps. `spelled` gives each person consistent spellings of their own; `posts`
+leaves the posts as written. People repair 80% of the wrong words they get (`PERSONAL_NOTICED` changes it).
+Settings were chosen on 12 dev people; the other 24, on other posts, were scored once with them:
+
+| Held-out people | Taps | Wrong words, off | Wrong words, on | Saved per 100 (95%) |
+| --- | --- | ---: | ---: | --- |
+| `spelled` | typical | 2.66% | 2.20% | 0.46 (0.41 to 0.51) |
+| `spelled` | sloppy | 16.54% | 13.70% | 2.84 (2.66 to 3.02) |
+| `posts` | typical | 2.75% | 2.35% | 0.39 (0.34 to 0.45) |
+| `posts` | sloppy | 16.73% | 14.42% | 2.31 (2.16 to 2.46) |
+
+"Off" already includes the keyboard's keep-a-word-twice learning. Learning only from explicit corrections
+(`kept=0`) saves 0.11 and 1.47 on `spelled`.
+
+### Against Apple's keyboard
+
+`apple/run.sh` types held-out posts on Apple's own keyboard (iOS 26.5, Xcode 26.6's iPhone 17 simulator),
+and `swift/apple/Replay.swift` gives ours the same taps. Nobody repairs mistakes, each keyboard starts fresh,
+and a word is right when it is spelled as the post's author did. Wrong words of about 2,350 a row:
+
+| Posts | Taps | No autocorrect | Apple | Ours today | Ours, personal | Apple minus ours today (95%) |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Hindi | typical | 5.33% | 13.93% | 2.22% | 2.09% | 11.72 (10.10 to 13.45) |
+| Hindi | sloppy | 38.77% | 19.73% | 16.40% | 15.13% | 3.32 (1.74 to 4.94) |
+| Marathi | typical | 5.99% | 44.35% | 2.45% | 2.32% | 41.90 (39.72 to 44.11) |
+| Marathi | sloppy | 43.76% | 51.69% | 16.54% | 14.64% | 35.15 (32.78 to 37.52) |
+| Mixed | typical | 7.27% | 25.11% | 3.17% | 2.48% | 21.94 (19.01 to 25.39) |
+| Mixed | sloppy | 41.70% | 31.01% | 18.39% | 17.07% | 12.62 (9.61 to 16.11) |
+
+- Apple had English and Hindi on for the Hindi posts, and Marathi too for the rest. With only English and
+  Marathi it did worse on the Marathi posts: 49.70% typical, 58.44% sloppy. The simulator had a word list for
+  Hindi in English letters and none was found for Marathi.
+- Apple loses by changing right words (13.64% of them on typical Hindi, ours 0.77%). It fixes more Hindi slips
+  than ours: 80.80% to 72.00% typical, 72.42% to 59.67% sloppy.
+- Control: with Apple's autocorrect off, 5.20% of 789 typical Hindi words were wrong, against 5.96% of the same
+  words for our "no autocorrect". The rates agree; which words were wrong often differs.
+- Limits: this is a simulator, not an iPhone. The taps are synthetic, with the noise our network was trained on,
+  which probably favours ours, and are kept on letter keys. Our English word list stands in for `UITextChecker`.
+
+`apple/run.sh` needs a Mac; the `bench/apple-keyboard-probe` branch's workflow runs it on GitHub's. To compare,
+put `apple/taps.ts`' `<kind>.<noise>.tsv` and each arm's `.flags` (Apple's come from the run; ours from
+`swift/apple/build.sh`'s `replay`, then `apple/score.ts`) in one folder and run `bun apple/compare.ts <folder>`.
+Runs return only which words were right, and the text encrypted to `apple/results.crt`. The key to the current
+certificate is lost: replace the certificate to read text.
+
+The posts are L3Cube's [MeLID](https://github.com/l3cube-pune/MarathiNLP) and
+[HingLID](https://github.com/l3cube-pune/code-mixed-nlp), CC BY-NC-SA 4.0: downloaded to the cache to
+score with, never committed or trained on.
+
 ## Sources
 
 | Source | Licence | Used for |

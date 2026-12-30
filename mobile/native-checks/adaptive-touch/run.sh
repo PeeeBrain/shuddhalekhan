@@ -26,8 +26,8 @@ fi
 swiftc -O -swift-version 6 -parse-as-library "${flags[@]}" \
   "$typing/KeyboardLayout.swift" "$typing/KeyboardLanguage.swift" "$typing/KeyboardFieldKind.swift" \
   "$typing/KeyboardPadRows.swift" "$typing/KeyboardLayout+CommaPeriod.swift" "$typing/KeyboardNumberPad.swift" \
-  "$typing/KeyboardFlicks.swift" "$typing/TypingDecoder.swift" "$typing/AdaptiveTouch.swift" \
-  "$typing/AdaptiveTouchLabels.swift" "$typing/AdaptiveTouchReport.swift" "$build/StripMetrics.swift" \
+  "$typing/KeyboardFlicks.swift" "$typing/TypingDecoder.swift" "$typing/PersonalSpellings.swift" "$typing/AdaptiveTouch.swift" \
+  "$typing/AdaptiveTouchLabels.swift" "$typing/AdaptiveTouchReport.swift" "$typing/KeyboardPrivateFile.swift" "$build/StripMetrics.swift" \
   "$speech/KeyboardSessionProtocol.swift" "$speech/DictationStyle.swift" "$here/Stubs.swift" "$here/AdaptiveTouchReplay.swift" \
   -o "$build/replay"
 "$build/replay" "$typing/Resources/en.typingmodel" "$@"

@@ -19,6 +19,7 @@ final class KeyboardViewController: UIInputViewController {
   /// skipped, so Dictate reaches the keyboard's own recording or the app. Known by the session's last state, or by a
   /// refused connection (no listener); a slow or full listener is retried. Opening the app tries it again.
   private static var deadToken: String?
+  private static var deadTypingToken: String?
   /// The last session's Parakeet language and style, for dictating without one.
   private static let languageKey = "localDictationLanguage"
   private static let styleKey = "localDictationStyle"
@@ -36,6 +37,7 @@ final class KeyboardViewController: UIInputViewController {
   private var insertedIds = Set<String>()
   private var channel: KeyboardSessionChannel?
   private var bridge: KeyboardSession.Bridge?
+  private var connectedForTyping = false
   private var receivedState = false
   /// Made on the first Dictate the keyboard records itself.
   private var local: KeyboardLocalDictation?
@@ -92,7 +94,7 @@ final class KeyboardViewController: UIInputViewController {
     model.hasFullAccess = hasFullAccess
     model.needsGlobeKey = needsInputModeSwitchKey
     keyboard?.prepareForField()
-    refresh()
+    refresh(allowTypingSync: true)
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -122,7 +124,10 @@ final class KeyboardViewController: UIInputViewController {
     keyboard?.engine.commitHangulComposition()
     keyboard?.hideUndo()
     // iOS may end the extension once it hides: keep what Learn Where I Tap learned, and tell Settings.
+    // Learn My Spellings' last word stood, too.
     AdaptiveTouch.current?.save()
+    SpellingLearning.current?.interrupt()
+    SpellingLearning.current?.save()
     disconnect(reportingTapLearning: true)
     if model.notice != Self.downloadNotice { clearNotice() }
     render()
@@ -176,10 +181,12 @@ final class KeyboardViewController: UIInputViewController {
     let previousBridge = bridge
     channel = nil
     bridge = nil
+    connectedForTyping = false
     session = nil
     // Closes once the report is sent; this keyboard stops listening to it now.
     if reportingTapLearning, receivedState, let previous, let previousBridge {
-      return previous.send(tapLearningRequest(previousBridge), closeAfter: true)
+      previous.send(tapLearningRequest(previousBridge))
+      return previous.send(spellingsRequest(previousBridge), closeAfter: true)
     }
     previous?.close()
   }
@@ -193,27 +200,40 @@ final class KeyboardViewController: UIInputViewController {
     return KeyboardSession.Request(token: bridge.token, command: nil, tapLearning: report)
   }
 
-  /// Finds the app's keyboard session and connects. Quiet when there is none: the strip stays the words', and a
-  /// voice key says what to do when tapped.
-  private func refresh() {
+  /// Settings › Keyboard › Typing Intelligence: what Learn My Spellings learned (`SpellingLearning.report`).
+  private func spellingsRequest(_ bridge: KeyboardSession.Bridge) -> KeyboardSession.Request {
+    let autocorrect = keyboard?.engine.autocorrect
+    let model = keyboard?.engine.spellings != nil && autocorrect?.isEnabled == true ? autocorrect?.decoder?.model : nil
+    return KeyboardSession.Request(token: bridge.token, command: nil, spellings: SpellingLearning.report(SpellingLearning.current, model: model))
+  }
+
+  private func sendTypingReports(_ link: KeyboardSessionChannel, _ bridge: KeyboardSession.Bridge) {
+    link.send(tapLearningRequest(bridge))
+    link.send(spellingsRequest(bridge))
+  }
+
+  /// Voice takes priority. Opening the keyboard in Settings can also find a typing-only listener.
+  private func refresh(allowTypingSync: Bool = false) {
     guard hasFullAccess else { return disconnect() }
-    if channel != nil { return }
-    guard let data = UIPasteboard(name: UIPasteboard.Name(KeyboardSession.discoveryPasteboard), create: false)?
-      .data(forPasteboardType: KeyboardSession.payloadType),
-      let bridge = KeyboardSession.decodeBridge(data, now: KeyboardSession.nowMs()), bridge.token != Self.deadToken,
+    if channel != nil, !connectedForTyping || allowTypingSync { return }
+    let voice = discover(KeyboardSession.discoveryPasteboard, ignoring: Self.deadToken)
+    let typingOnly = voice == nil && allowTypingSync
+    guard let bridge = voice ?? (typingOnly ? discover(KeyboardSession.typingDiscoveryPasteboard, ignoring: Self.deadTypingToken) : nil),
       let port = NWEndpoint.Port(rawValue: bridge.port) else {
       session = nil
       return
     }
+    disconnect()
     self.bridge = bridge
+    connectedForTyping = typingOnly
     receivedState = false
     let link = KeyboardSessionChannel(NWConnection(host: "127.0.0.1", port: port, using: .tcp),
-      maxBytes: KeyboardSession.maxTextBytes * 7)
+      maxBytes: typingOnly ? KeyboardSession.maxRequestBytes : KeyboardSession.maxTextBytes * 7)
     channel = link
     link.onOpen = { [weak self, weak link] in
       guard let self, let link, self.channel === link else { return }
       self.log.notice("SpeechPerf keyboard stage=connected")
-      link.send(self.tapLearningRequest(bridge))
+      self.sendTypingReports(link, bridge)
     }
     link.onMessage = { [weak self, weak link] data in
       guard let self, let link, self.channel === link else { return }
@@ -232,11 +252,15 @@ final class KeyboardViewController: UIInputViewController {
     link.onClose = { [weak self, weak link] in
       guard let self, let link, self.channel === link else { return }
       let endedNormally = self.receivedState && self.session == nil
-      if link.refused || endedNormally { Self.deadToken = bridge.token }
+      if link.refused || endedNormally {
+        if typingOnly { Self.deadTypingToken = bridge.token } else { Self.deadToken = bridge.token }
+      }
       self.channel = nil
       self.bridge = nil
+      self.connectedForTyping = false
       self.pendingId = nil
       self.session = nil
+      if typingOnly { return }
       if self.receivedState, !endedNormally {
         self.log.error("KeyboardBridge connection lost")
         self.show("Keyboard connection lost. Open Shuddhalekhan and start a new session.")
@@ -245,12 +269,19 @@ final class KeyboardViewController: UIInputViewController {
         self.show(Self.noSession)
       }
       self.render()
+      if allowTypingSync, link.refused || endedNormally { self.refresh(allowTypingSync: true) }
     }
     link.start()
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.ackTimeout) { [weak self, weak link] in
       guard let self, let link, self.channel === link, !self.receivedState else { return }
       link.close()
     }
+  }
+
+  private func discover(_ name: String, ignoring deadToken: String?) -> KeyboardSession.Bridge? {
+    guard let data = UIPasteboard(name: UIPasteboard.Name(name), create: false)?.data(forPasteboardType: KeyboardSession.payloadType),
+          let bridge = KeyboardSession.decodeBridge(data, now: KeyboardSession.nowMs()), bridge.token != deadToken else { return nil }
+    return bridge
   }
 
   private func receive(_ state: KeyboardSession.State) {
@@ -263,16 +294,16 @@ final class KeyboardViewController: UIInputViewController {
     }
     // Kept after the session ends, like the language and style above. Whether tap learning is in
     // use follows it, so the report goes again.
+    let settings = FullKeyboardSettings()
     var autocorrectChanged = false
-    if let autocorrect = state.autocorrect, autocorrect != previous?.autocorrect,
-       FullKeyboardSettings().autocorrect != autocorrect {
-      FullKeyboardSettings().autocorrect = autocorrect
-      keyboard?.syncSettings()
+    if let autocorrect = state.autocorrect, settings.autocorrect != autocorrect {
+      settings.autocorrect = autocorrect
       autocorrectChanged = true
     }
-    if let enabled = state.multilingualTyping, FullKeyboardSettings().multilingualTyping != enabled {
-      FullKeyboardSettings().multilingualTyping = enabled
-      keyboard?.syncSettings()
+    var multilingualChanged = false
+    if let enabled = state.multilingualTyping, settings.multilingualTyping != enabled {
+      settings.multilingualTyping = enabled
+      multilingualChanged = true
     }
     var tapLearningChanged = false
     if let enabled = state.adaptiveTouch, enabled != AdaptiveTouchSettings().isEnabled {
@@ -280,12 +311,27 @@ final class KeyboardViewController: UIInputViewController {
       tapLearningChanged = true
     }
     if let resetAt = state.adaptiveTouchResetAt, AdaptiveTouch.reset(at: resetAt) { tapLearningChanged = true }
-    if tapLearningChanged {
+    var spellingsChanged = false
+    if let enabled = state.personalSpellings, enabled != SpellingSettings().isEnabled {
+      SpellingSettings().isEnabled = enabled
+      spellingsChanged = true
+    }
+    if let resetAt = state.personalSpellingsResetAt, SpellingLearning.reset(at: resetAt) {
+      // The words you undid twice, which autocorrect keeps in its own list, are learned spellings too.
+      TypingJournal.delete()
+      spellingsChanged = true
+    }
+    let typingChanged = tapLearningChanged || spellingsChanged || autocorrectChanged || multilingualChanged
+    if typingChanged {
       keyboard?.syncSettings()
+    }
+    if tapLearningChanged {
       // The field's session began before this setting arrived; count it.
       AdaptiveTouch.current?.beginSession()
     }
-    if tapLearningChanged || autocorrectChanged, let channel, let bridge { channel.send(tapLearningRequest(bridge)) }
+    if typingChanged, let channel, let bridge {
+      sendTypingReports(channel, bridge)
+    }
     // Levels arrive up to 15 times a second while recording. They only repaint the dots, never the keyboard.
     if let previous, let session, session.phase == .recording, previous.phase == .recording,
        previous.requestId == session.requestId, previous.sessionEndsAt == session.sessionEndsAt,
@@ -334,9 +380,9 @@ final class KeyboardViewController: UIInputViewController {
 
   private func start(_ mode: KeyboardSession.Mode) {
     guard pendingId == nil, localPhase == nil else { return }
-    if channel == nil { refresh() }
+    if channel == nil || connectedForTyping { refresh() }
     guard let session, session.isLive(now: KeyboardSession.nowMs()) else {
-      if channel != nil && !receivedState { return show(Self.connecting) }
+      if channel != nil && !connectedForTyping && !receivedState { return show(Self.connecting) }
       // An expired session finishing its last utterance still holds the microphone.
       if self.session?.isBusy == true { return show("Finishing the last take. Try again shortly.") }
       guard hasFullAccess else { return show("Turn on Allow Full Access in \(FullAccessHintView.path).") }
@@ -460,11 +506,11 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func setStyle(_ style: DictationStyle) {
-    if channel == nil { refresh() }
+    if channel == nil || connectedForTyping { refresh() }
     guard let channel, let bridge, let session, session.isLive(now: KeyboardSession.nowMs()) else {
       // The download's notice holds its ✕, the only way to stop it.
       if model.notice == Self.downloadNotice { return }
-      return show(channel != nil && !receivedState ? Self.connecting : Self.noSession)
+      return show(channel != nil && !connectedForTyping && !receivedState ? Self.connecting : Self.noSession)
     }
     guard pendingId == nil, !session.isBusy else { return }
     channel.send(KeyboardSession.Request(token: bridge.token,

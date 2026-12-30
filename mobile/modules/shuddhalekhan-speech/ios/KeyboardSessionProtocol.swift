@@ -7,6 +7,7 @@ enum KeyboardSession {
   enum Mode: String, Codable, Sendable { case dictate, agent }
 
   static let discoveryPasteboard = "com.shuddhalekhan.mobile.session.connection.v2"
+  static let typingDiscoveryPasteboard = "com.shuddhalekhan.mobile.typing.connection.v1"
   static let payloadType = "com.shuddhalekhan.mobile.session.v2"
   static let maxTextBytes = 200_000
   static let maxErrorBytes = 500
@@ -23,13 +24,14 @@ enum KeyboardSession {
     let token: String
     let command: Command?
     var tapLearning: TapLearning? = nil
+    var spellings: Spellings? = nil
   }
 
-  /// Requests stay small; a tap learning report with every key slot fits.
-  static let maxRequestBytes = 4_000
+  /// Requests stay small; a tap learning report with every key slot, or a full spellings report, fits.
+  static let maxRequestBytes = 8_000
 
   /// What Learn Where I Tap has learned, for Settings › Keyboard › Typing Intelligence. The keyboard
-  /// sends it when it connects to a keyboard session, after a setting from the app changes it, and
+  /// sends it when it connects to the app, after a setting from the app changes it, and
   /// when it hides. Counts and per-key averages for the keyboard size last shown; never single taps,
   /// letters typed or times.
   struct TapLearning: Codable, Equatable, Sendable {
@@ -91,6 +93,67 @@ enum KeyboardSession {
     }
   }
 
+  /// What Learn My Spellings has learned and how it is going, for Typing Intelligence; sent when
+  /// `TapLearning` is. Single words and counts; never sentences, times or where they were typed.
+  struct Spellings: Codable, Equatable, Sendable {
+    struct Word: Codable, Equatable, Sendable {
+      var word: String
+      /// Times it taught, and how many of those the writer insisted on it (put it back, retyped or picked it).
+      var uses: Int
+      var insisted: Int
+    }
+    /// Words in a row, and how many the writer went back to change.
+    struct Block: Codable, Equatable, Sendable {
+      var words: Int
+      var fixed: Int
+    }
+    /// A word the learned spellings changed: what space would have left without them, and what it left.
+    struct Change: Codable, Equatable, Sendable {
+      var typed: String
+      var without: String
+      var with: String
+      /// False when the writer went back and changed it.
+      var stood: Bool
+    }
+
+    var enabled: Bool
+    /// Kept in the keyboard's container (Full Access); false keeps it in memory until the keyboard closes.
+    var saved: Bool
+    /// Whether autocorrect reads them where the keyboard last was: English with Hindi and Marathi Typing on.
+    var inUse: Bool
+    /// The Erase Learned Spellings this was learned after, 0 for none.
+    var resetAt: Double
+    /// Words typed, spellings learned, words the spellings changed, and changes the writer took back.
+    var words: Int
+    var learned: Int
+    var changed: Int
+    var takenBack: Int
+    /// Words in a full block. The first block ever, then the latest.
+    var blockWords: Int
+    var blocks: [Block]
+    /// The latest first.
+    var changes: [Change]
+    /// Words the shipped list doesn't have, the most used first, and those it has but now expects more.
+    var own: [Word] = []
+    var expected: [Word] = []
+
+    static let maxOwn = 40
+    static let maxExpected = 20
+    static let maxBlocks = 12
+    static let maxChanges = 12
+
+    var isValid: Bool {
+      func counts(_ values: [Int]) -> Bool { values.allSatisfy((0...10_000_000).contains) }
+      func short(_ text: String) -> Bool { !text.isEmpty && text.utf8.count <= 160 }
+      return resetAt.isFinite && resetAt >= 0 && counts([words, learned, changed, takenBack]) && (1...10_000).contains(blockWords)
+        && own.count <= Self.maxOwn && expected.count <= Self.maxExpected
+        && blocks.count <= Self.maxBlocks && changes.count <= Self.maxChanges
+        && (own + expected).allSatisfy({ short($0.word) && counts([$0.uses, $0.insisted]) })
+        && blocks.allSatisfy({ counts([$0.words, $0.fixed]) && $0.fixed <= $0.words })
+        && changes.allSatisfy({ short($0.typed) && short($0.without) && short($0.with) })
+    }
+  }
+
   static func decodeBridge(_ data: Data, now: Int64) -> Bridge? {
     guard data.count <= 1_000, let bridge = try? JSONDecoder().decode(Bridge.self, from: data),
           bridge.port > 0, bridge.token.utf8.count == 44, bridge.expiresAt > now else { return nil }
@@ -99,7 +162,8 @@ enum KeyboardSession {
 
   static func decodeRequest(_ data: Data, token: String, now: Int64) -> Request? {
     guard data.count <= maxRequestBytes, let request = try? JSONDecoder().decode(Request.self, from: data),
-          request.token == token, request.tapLearning?.isValid ?? true else { return nil }
+          request.token == token, request.tapLearning?.isValid ?? true,
+          request.spellings?.isValid ?? true else { return nil }
     if let command = request.command {
       guard let encoded = encode(command), decodeCommand(encoded, now: now) != nil else { return nil }
     }
@@ -139,6 +203,9 @@ enum KeyboardSession {
     /// like `autocorrect` (`AdaptiveTouchSettings`).
     var adaptiveTouch: Bool? = nil
     var adaptiveTouchResetAt: Double? = nil
+    /// Settings › Keyboard › Learn My Spellings and Erase Learned Spellings, likewise (`SpellingSettings`).
+    var personalSpellings: Bool? = nil
+    var personalSpellingsResetAt: Double? = nil
 
     static let ended = State(sessionEndsAt: 0, requestId: nil, mode: nil, agentReady: false,
       phase: .idle, text: nil, error: nil, level: nil)
@@ -150,7 +217,8 @@ enum KeyboardSession {
       State(sessionEndsAt: sessionEndsAt, requestId: requestId, mode: requestId == nil ? nil : mode ?? self.mode,
         agentReady: agentReady, phase: phase, text: text, error: error, level: phase == .recording ? level : nil, style: style,
         language: language, autocorrect: autocorrect, multilingualTyping: multilingualTyping, adaptiveTouch: adaptiveTouch,
-        adaptiveTouchResetAt: adaptiveTouchResetAt)
+        adaptiveTouchResetAt: adaptiveTouchResetAt, personalSpellings: personalSpellings,
+        personalSpellingsResetAt: personalSpellingsResetAt)
     }
   }
 
@@ -178,7 +246,8 @@ enum KeyboardSession {
           (state.text?.utf8.count ?? 0) <= maxTextBytes,
           (state.error?.utf8.count ?? 0) <= maxErrorBytes,
           (state.language?.utf8.count ?? 0) <= 16,
-          state.adaptiveTouchResetAt.map({ $0.isFinite && $0 > 0 }) ?? true else { return nil }
+          state.adaptiveTouchResetAt.map({ $0.isFinite && $0 > 0 }) ?? true,
+          state.personalSpellingsResetAt.map({ $0.isFinite && $0 > 0 }) ?? true else { return nil }
     return state
   }
 

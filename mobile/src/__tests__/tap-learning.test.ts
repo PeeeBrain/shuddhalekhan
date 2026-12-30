@@ -54,7 +54,7 @@ test('status follows what the keyboard reported, not what the app expects', () =
 test('Autocorrect turned off in the app counts only once the keyboard applied it', () => {
   const offInApp = preferences({ autocorrect: false });
   const check = (prefs: DictationPreferences, report: TapLearningReport) => keyboardAutocorrect(tapLearningState(prefs, report), prefs, report);
-  // The keyboard still corrects with what it learned until its next keyboard session.
+  // The keyboard still corrects with what it learned until it syncs with the app.
   expect(check(offInApp, stored({}))).toEqual({ off: false, pending: true });
   expect(check(offInApp, stored({ autocorrect: false, active: false }))).toEqual({ off: true, pending: false });
   expect(check(preferences({}), stored({ autocorrect: false, active: false }))).toEqual({ off: true, pending: true });

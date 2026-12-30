@@ -231,6 +231,15 @@ final class AutocorrectEngine {
     var decoder: TypingDecoder? {
         didSet { if oldValue?.model !== decoder?.model { userWordsBuilt = nil; useOwnWords(decoder?.model) } }
     }
+    /// How you spell (Learn My Spellings), which `decoder` and `reranker` weigh into the word list;
+    /// nil without a decoder, while off, or where the keyboard doesn't use it.
+    var personal: PersonalSpellings? {
+        get { decoder?.personal }
+        set {
+            decoder?.personal = newValue
+            decoderCache = nil
+        }
+    }
     /// Decides among `decoder`'s readings in place of its margins, while `decoder` reads the word
     /// list this was trained for, and says which words are Hindi or Marathi, `decoder` or not
     /// (`AutocorrectEngine+Reranking`).
@@ -947,6 +956,25 @@ final class AutocorrectEngine {
         lastFixLanguage = fixLanguage
         lastRevisionLanguage = revisionLanguage
         return result
+    }
+
+    /// `body` read without your spellings, or nil while none count: what the keyboard would do
+    /// without Learn My Spellings, for Typing Intelligence. Keeps the same state as `onStockKeys`.
+    func withoutPersonalSpellings<T>(_ body: () -> T) -> T? {
+        syncUserWords()
+        guard let mine = decoder, mine.personal?.known.isEmpty == false else { return nil }
+        let fixLanguage = lastFixLanguage, revisionLanguage = lastRevisionLanguage
+        let cache = decoderCache, partnerCache = partner?.decoderCache
+        decoder = mine.withoutPersonal()
+        decoderCache = nil
+        defer {
+            decoder = mine
+            decoderCache = cache
+            partner?.decoderCache = partnerCache
+            lastFixLanguage = fixLanguage
+            lastRevisionLanguage = revisionLanguage
+        }
+        return body()
     }
 
     /// `cautiousReplacement` read with the centres in `decoderKeys`.
