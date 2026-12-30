@@ -280,6 +280,28 @@ describe('live compressed uploads', () => {
     expect(seen.map(request => request.streamed)).toEqual([false]);
   });
 
+  it('a quiet Agent Mode command that comes back empty as WebM is sent again as WAV', async () => {
+    let answers = 0;
+    const seen = fakeFetch(() => textResponse(++answers === 1 ? '' : 'quiet command'));
+    startRecording(getTranscriber(OPENAI, OPENAI_VAULT), 'agent');
+    collect(0, 20, 20);
+    const ending = session.end(null);
+    collect(20, PACKET_COUNT, 20);
+    await stop(speechWav(20));
+    expect(await ending).toEqual(expect.objectContaining({ text: 'quiet command' }));
+    expect(seen).toHaveLength(2);
+  });
+
+  it('sound after the provider\'s duration limit, which is never transcribed, opens no live request', async () => {
+    const seen = fakeFetch(() => textResponse('unused'));
+    startRecording({ ...getTranscriber(OPENAI, OPENAI_VAULT), capabilities: { maxDurationSeconds: 1 } });
+    // One quiet second, then speech recorded because the stop came late.
+    collect(0, 50, 20);
+    collect(50, 120);
+    expect(seen).toHaveLength(0);
+    await session.cancel();
+  });
+
   it('a cancelled recording aborts its live request, and the provider never receives a finished body', async () => {
     const seen = fakeFetch(() => textResponse('must not be used'));
     startRecording(getTranscriber(OPENAI, OPENAI_VAULT));

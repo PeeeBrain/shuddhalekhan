@@ -156,23 +156,25 @@ describe('compressed recording uploads', () => {
     expect((await uploadedFile(fetchMock.mock.calls[2]!)).type).toBe('audio/wav');
   });
 
-  it('does not retry an empty answer for a clip the gate judged near-silent', async () => {
+  it('a near-silent clip recognized only as WAV does not switch the provider off compressed uploads', async () => {
     const { getTranscriber } = await import('../providers');
     const { transcribeRecording } = await import('../transcription');
-    fetchMock.mockResolvedValue(sarvamResponse(''));
-    expect(await transcribeRecording(getTranscriber(config('sarvam'), sarvamKey), {
-      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION, retryEmptyAsWav: false,
-    })).toBe('');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const transcribe = () => transcribeRecording(getTranscriber(config('sarvam'), sarvamKey), {
+      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION, nearSilent: true,
+    });
+    fetchMock.mockResolvedValueOnce(sarvamResponse('')).mockResolvedValue(sarvamResponse('quiet words'));
+    expect(await transcribe()).toBe('quiet words');
+    await transcribe();
+    expect((await uploadedFile(fetchMock.mock.calls[2]!)).type).toBe('audio/webm');
   });
 
-  it('retries a non-silent clip once as WAV when WebM comes back empty, then sends that provider WAV', async () => {
+  it('retries a clip once as WAV when WebM comes back empty, then sends that provider WAV', async () => {
     const { getTranscriber } = await import('../providers');
     const { transcribeRecording } = await import('../transcription');
     const transcriber = { ...getTranscriber(config('sarvam'), sarvamKey), id: 'empty-webm' as TranscriptionProviderId };
     fetchMock.mockResolvedValueOnce(sarvamResponse('')).mockResolvedValue(sarvamResponse('spoken words'));
     expect(await transcribeRecording(transcriber, {
-      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION, retryEmptyAsWav: true,
+      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION,
     })).toBe('spoken words');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect((await uploadedFile(fetchMock.mock.calls[1]!)).type).toBe('audio/wav');
@@ -180,7 +182,7 @@ describe('compressed recording uploads', () => {
     fetchMock.mockClear();
     fetchMock.mockResolvedValue(sarvamResponse('next'));
     expect(await transcribeRecording(transcriber, {
-      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION, retryEmptyAsWav: true,
+      audio: WAV, compressedAudio: WEBM, recognition: RECOGNITION,
     })).toBe('next');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((await uploadedFile(fetchMock.mock.calls[0]!)).type).toBe('audio/wav');
