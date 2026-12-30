@@ -205,6 +205,7 @@ mock.module('../tray', () => ({
 }));
 mock.module('../config', () => ({
   getConfig,
+  getShortcuts: () => getConfig().shortcuts,
   disableComputerUse,
   disableBrowserUse: vi.fn(),
   getChatGptHostId: () => 'urn:uuid:installation',

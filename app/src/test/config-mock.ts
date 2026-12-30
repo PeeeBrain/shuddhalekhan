@@ -10,6 +10,7 @@ const unstubbed = (name: string) => () => { throw new Error(`config.${name} is n
 export function mockConfigModule(overrides: Partial<Record<keyof typeof Config, unknown>>): void {
   const stubs = {
     getConfig: unstubbed('getConfig'),
+    getShortcuts: unstubbed('getShortcuts'),
     getChatGptHostId: () => undefined,
     setChatGptHostId: () => undefined,
     getChatGptClientId: () => undefined,
