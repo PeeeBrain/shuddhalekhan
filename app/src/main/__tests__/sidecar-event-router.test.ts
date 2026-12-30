@@ -17,6 +17,7 @@ const harness = {
     streaming: vi.fn(),
     approval: vi.fn(),
     completed: vi.fn(),
+    memoryNote: vi.fn(),
     failed: vi.fn(),
     cancelled: vi.fn(),
   },

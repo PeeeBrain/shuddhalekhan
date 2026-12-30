@@ -6,13 +6,12 @@ import type { AppConfig } from "../types/ipc";
 import { logSidecar } from "./protocol";
 import { createAgentProvider } from "./provider";
 import { providerDiagnostic, redactProviderText } from "./provider-diagnostic";
-import type { AgentMemoryCommitResult, AgentMemoryUpdate, AgentRunContext } from '../shared/agent-context';
+import type { AgentRunContext } from '../shared/agent-context';
 import { COMPUTER_USE_SOURCE_ID } from '../shared/computer-use';
 import { COMPUTER_USE_INSTRUCTIONS } from './computer-use';
 import { BROWSER_USE_SOURCE_ID } from '../shared/browser-use';
 import { BROWSER_USE_INSTRUCTIONS } from './browser-use';
 import { createSkillTools } from './skills';
-import { learnAgentMemory } from './memory';
 
 export type { ToolApprovalDecision };
 
@@ -28,9 +27,8 @@ export interface AgentRuntimeCallbacks {
     request: ToolApprovalRequest,
   ): Promise<ToolApprovalDecision>;
   onAudit?(eventType: string, payload?: Record<string, unknown>): void;
-  commitMemory?(revision: string, updates: AgentMemoryUpdate[]): Promise<AgentMemoryCommitResult>;
-  onMemoryStatus?(status: string): void;
-  shouldLearnMemory?(): boolean;
+  /** Called with the command once its answer is completed, if memory is on. Learning outlives the run, so the caller owns it. */
+  learnMemory?(command: string): void;
 }
 
 export interface ToolApprovalRequest {
@@ -152,16 +150,13 @@ export async function runAgent(
       callbacks,
     );
 
-    if (memory && callbacks.shouldLearnMemory?.() !== false) {
-      const memoryNotice = await learnAgentMemory({ agentRunId, transcript, config, memory, storedApiKey, signal, callbacks });
-      if (memoryNotice) toolSummary.push(memoryNotice);
-    }
     signal.throwIfAborted();
     callbacks.onAudit?.("run_completed", {
       response: finalResponse,
       toolSummary,
     });
     callbacks.onCompleted(finalResponse, toolSummary, loop.steps);
+    if (memory) callbacks.learnMemory?.(transcript);
     return loop.messages;
   } catch (err) {
     if (signal.aborted) {

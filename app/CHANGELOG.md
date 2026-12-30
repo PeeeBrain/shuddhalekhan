@@ -7,6 +7,9 @@ tags and commit history, not from this file. Keep new entries under
 
 ## Unreleased
 
+- Agent History, Settings Home and the command palette open faster when recent Agent runs had large tool results: the run list no longer loads that text.
+- Agent answers stay smooth while they stream in: a long answer no longer slows down with each new word, and the card updates at most ten times a second.
+- With memory on, Agent Mode answers without waiting for memory: the answer shows Done, with Dismiss and reply, as soon as it is written, and anything it learns is saved a moment later. A note on the answer says if the save failed.
 - On Windows and Linux, you can no longer break a local speech model's GPU setup by deleting its CPU files in Settings. Except for Parakeet, both run the same model file, so it can be deleted there only once the GPU files are gone.
 - On Windows and Linux, a recording is no longer lost when another program, such as a virus scanner, briefly blocks deleting its temporary audio file. The app deletes the leftover file the next time it starts.
 - On Windows and Linux, Dictation and Agent Mode record from the microphone you picked in Settings. They could record from the system default instead, even with your microphone plugged in. If the one you picked is unplugged, the system default is still used.
@@ -14,6 +17,8 @@ tags and commit history, not from this file. Keep new entries under
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 - On Windows, keys you press in other apps are held up far less by Shuddhalekhan's hotkey check, even with many agent connections set up.
 - On Windows and Linux X11, Dictation no longer stalls before pasting, by over a second for a large photo, when an image is on the clipboard. The image is still put back after the paste, and a very large one no longer blocks it.
+- Agent Mode no longer waits about five seconds before every command when an MCP server never finishes connecting. Only the first command waits for it; a server that connects later still shows up in the next command.
+- On Windows, Linux and iOS, a reply to a long Agent Mode command no longer searches again for the tools that command already found, so it answers sooner.
 
 - On Windows and Linux, Managed Local can now run any of 55 offline speech models, not just Parakeet and Granite. Settings › Transcription lists Whisper, Moonshine, Canary, Qwen3-ASR, SenseVoice and more with their languages, accuracy grade, speed and download size; search, filter by language, sort by size, accuracy or speed, or show only downloaded models. Download switches to the model once it is ready, a download in progress can be cancelled, and multilingual models transcribe the spoken language you choose.
 - On iOS, Home switches between Dictation and Agent with a native segmented control and opens Settings from a gear, under a large Draft or Agent title. Settings, onboarding and the keyboard pages say less: short footers, no repeated explanations.
