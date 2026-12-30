@@ -77,6 +77,26 @@ describe('mobile command lifecycle', () => {
     expect(uploads).toBe(0);
   });
 
+  test('connects to the speech service while recording, and to the Agent model once speech ends, without sending audio or a key early', async () => {
+    const requests: string[] = [];
+    const native = recorder();
+    const controller = new MobileController({
+      recorder: native.port,
+      fetch: Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        requests.push(`${init?.method} ${new URL(String(input)).hostname} body=${init?.body != null} key=${headers.has('api-subscription-key') || headers.has('authorization')}`);
+        return new Response('{}', { status: 404 });
+      }, { preconnect: fetch.preconnect }),
+      loadSettings: async () => ({ ...defaultSettings, transcriptionSource: 'endpoint', transcriptionProvider: 'sarvam', transcriptionKey: 'k', agentEnabled: true, agentKey: 'k' }),
+      saveSettings: async value => value,
+    });
+    await controller.initialize();
+    await controller.startRecording('agent');
+    expect(requests).toEqual(['GET api.sarvam.ai body=false key=false']);
+    await controller.stopRecording();
+    expect(requests.slice(1, 3)).toEqual(['GET api.openai.com body=false key=false', 'POST api.sarvam.ai body=true key=true']);
+  });
+
   test('a late Cancel after the take reaches the draft does not claim to discard it', async () => {
     const native = recorder();
     let release!: () => void;

@@ -75,7 +75,7 @@ export function AudioWindow() {
           command.generation, command.recordingSessionId, command.sequence);
       };
       void startRecording({
-        onSpoolChunk: async (chunkSequence, pcm) => {
+        onSpoolChunk: async (chunkSequence, pcm, opus) => {
           const written = await window.electronAPI.invoke(
             'runtime:audio-spool',
             command.generation,
@@ -83,9 +83,11 @@ export function AudioWindow() {
             command.sequence,
             chunkSequence,
             pcm.buffer,
+            opus,
           );
           if (!written) throw new Error(`Main did not spool audio chunk ${chunkSequence}.`);
         },
+        compressed: command.compressed,
         streaming: command.streaming ? {
           recordingSessionId: command.recordingSessionId,
           maxInFlightChunks: MAX_IN_FLIGHT_PCM_CHUNKS,
@@ -155,6 +157,7 @@ export function AudioWindow() {
           command.sequence,
           boundary.chunkCount,
           boundary.sampleCount,
+          boundary.opus,
         );
       } catch (err) {
         if (captureRef.current !== stopping) return;

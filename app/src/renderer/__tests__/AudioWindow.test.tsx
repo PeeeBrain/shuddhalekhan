@@ -39,7 +39,7 @@ function emit(channel: string, ...args: unknown[]) {
 }
 
 function command(sequence: number): RuntimeAudioCommand {
-  return { generation: 1, recordingSessionId: `session-${sequence}`, sequence, streaming: false, pressedAt: 1 };
+  return { generation: 1, recordingSessionId: `session-${sequence}`, sequence, streaming: false, compressed: false, pressedAt: 1 };
 }
 
 function sentOn(channel: string) {
@@ -87,7 +87,7 @@ describe('AudioWindow stop drain ownership', () => {
     await startThenDrain(first);
 
     await act(async () => emit('runtime:audio-start', command(2)));
-    await act(async () => finishStop!.resolve({ chunkCount: 3, sampleCount: 4800 }));
+    await act(async () => finishStop!.resolve({ chunkCount: 3, sampleCount: 4800, opus: null }));
 
     expect(sentOn('runtime:audio-end')).toEqual([]);
     expect(sentOn('runtime:audio-failed')).toEqual([]);

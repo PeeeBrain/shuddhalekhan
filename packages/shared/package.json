@@ -9,6 +9,7 @@
     "./agent-prompt": "./src/agent-prompt.ts",
     "./agent-provider": "./src/agent-provider.ts",
     "./agent-model": "./src/agent-model.ts",
+    "./prewarm": "./src/prewarm.ts",
     "./agent-loop": "./src/agent-loop.ts",
     "./mcp": "./src/mcp.ts",
     "./languages": "./src/languages.ts",

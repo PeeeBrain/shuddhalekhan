@@ -413,7 +413,7 @@ describe('RecordingSession', () => {
       const ending = phase === 'stopping' ? recording.end() : null;
       await recording.cancel();
       expect(send).toHaveBeenCalledWith('runtime:audio-cancel', {
-        generation: 1, recordingSessionId: 'cancelled-capture', sequence: 1, streaming: false, pressedAt: expect.any(Number),
+        generation: 1, recordingSessionId: 'cancelled-capture', sequence: 1, streaming: false, compressed: false, pressedAt: expect.any(Number),
       });
       expect(shell.acceptsAudioEvent(1, 'cancelled-capture', 1)).toBe(false);
       expect(recording.isBusy()).toBe(false);
@@ -806,7 +806,7 @@ describe('RecordingSession', () => {
     session.start();
     session.begin('dictation', 'live-session');
     // Live recognition cannot wait for the silence gate, so it takes no warm-mic pre-roll.
-    expect(runtimeShell.beginCapture).toHaveBeenCalledWith(expect.anything(), null);
+    expect(runtimeShell.beginCapture).toHaveBeenCalledWith(expect.anything(), null, false);
     publishSnapshot({ sequence: 0, committed: 'Hello ', tentative: 'Hello wor' });
     expect(runtimeShell.showStreamingPreview).toHaveBeenCalledWith(
       'live-session',
@@ -1257,6 +1257,49 @@ describe('RecordingSession', () => {
     expect(cancelStream).toHaveBeenCalled();
     expect(batchTranscribe).not.toHaveBeenCalled();
     expect(onResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('uploads a provider that takes compressed audio the kept range as WebM, alongside the WAV', async () => {
+    // 16 kHz PCM16 WAV of a tone, so the Dictation gate sees speech. Packets are stand-ins: the muxer does not decode them.
+    const samples = 16_000;
+    const wav = new Uint8Array(44 + samples * 2);
+    const view = new DataView(wav.buffer);
+    wav.set(new TextEncoder().encode('RIFF'), 0); wav.set(new TextEncoder().encode('WAVEfmt '), 8);
+    view.setUint32(4, 36 + samples * 2, true); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true); view.setUint32(24, 16_000, true); view.setUint32(28, 32_000, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true); wav.set(new TextEncoder().encode('data'), 36);
+    view.setUint32(40, samples * 2, true);
+    for (let i = 0; i < samples; i += 1) view.setInt16(44 + i * 2, Math.round(8000 * Math.sin(i / 3)), true);
+    const head = new Uint8Array(19);
+    head.set(new TextEncoder().encode('OpusHead'), 0); head[8] = 1; head[9] = 1; head[10] = 104;
+    const packets = Array.from({ length: Math.ceil((samples + 320) / 320) }, () => new Uint8Array(40).fill(7));
+    const opus = { head, packetCount: packets.length, packet: (index: number) => packets[index]!, zero() {} };
+    // The session zeroes its buffers once delivered, so the provider copies what it is sent.
+    const received: Array<{ audio: Uint8Array; compressedAudio?: Uint8Array }> = [];
+    const transcriber: Transcriber = {
+      // Not 'openai': another test file in this process marks that provider as refusing compressed uploads.
+      id: 'azure-speech',
+      capabilities: { maxDurationSeconds: null },
+      acceptsCompressedAudio: true,
+      async transcribe(request) {
+        received.push({ audio: request.audio.slice(), compressedAudio: request.compressedAudio?.slice() });
+        return 'done';
+      },
+    };
+    session = createSession({
+      runtimeShell: audioStream, transcriber,
+      keyboardHook: { start: keyboardStart, stop: keyboardStop }, isAgentModeEnabled,
+    });
+    session.begin();
+    const ending = session.end();
+    const expectedWav = wav.slice();
+    await session.complete(wav, opus);
+    await ending;
+
+    expect(received).toHaveLength(1);
+    expect(received[0]!.audio).toEqual(expectedWav);
+    // EBML header: the WebM container, not the WAV, goes up with the same recording.
+    expect([...received[0]!.compressedAudio!.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
   });
 
 });

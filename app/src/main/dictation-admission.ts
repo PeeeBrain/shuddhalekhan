@@ -25,15 +25,18 @@ const LEVEL_FLOOR_DBFS = -120;
 function windowLevels(pcm: Int16Array): number[] {
   const levels: number[] = [];
   for (let start = 0; start < pcm.length; start += WINDOW_SAMPLES) {
-    const end = Math.min(start + WINDOW_SAMPLES, pcm.length);
-    let sum = 0;
-    for (let i = start; i < end; i++) sum += pcm[i];
-    const mean = sum / (end - start);
-    let variance = 0;
-    for (let i = start; i < end; i++) variance += (pcm[i] - mean) ** 2;
-    levels.push(dbfs(variance / (end - start)));
+    levels.push(windowLevel(pcm.subarray(start, start + WINDOW_SAMPLES)));
   }
   return levels;
+}
+
+function windowLevel(window: Int16Array): number {
+  let sum = 0;
+  for (const sample of window) sum += sample;
+  const mean = sum / window.length;
+  let variance = 0;
+  for (const sample of window) variance += (sample - mean) ** 2;
+  return dbfs(variance / window.length);
 }
 
 /** dBFS of a window's sample variance, floored where digital silence sits. */
@@ -43,13 +46,17 @@ function dbfs(variance: number): number {
 
 /** Longest run of windows at or above `threshold`; a single quiet window inside a run is bridged, not counted. */
 function longestRun(levels: number[], threshold: number): number {
+  const next = runCounter(threshold);
+  return levels.reduce((longest, level) => Math.max(longest, next(level)), 0);
+}
+
+/** Feeds windows one at a time; returns the length of the run each one ends in. */
+function runCounter(threshold: number): (level: number) => number {
   let run = 0;
-  let longest = 0;
   let bridged = false;
-  for (const level of levels) {
+  return (level) => {
     if (level >= threshold) {
       run += 1;
-      longest = Math.max(longest, run);
       bridged = false;
     } else if (run > 0 && !bridged) {
       bridged = true;
@@ -57,8 +64,34 @@ function longestRun(levels: number[], threshold: number): number {
       run = 0;
       bridged = false;
     }
+    return run;
+  };
+}
+
+/**
+ * The gate's loud-run rule on a recording that is still going on. Once `push` returns true, isNearSilent cannot
+ * discard the finished recording. It stays false for speech only the relative rule admits, since that needs the whole clip.
+ */
+export class LoudRunDetector {
+  private readonly window = new Int16Array(WINDOW_SAMPLES);
+  private filled = 0;
+  private position = 0;
+  private readonly nextRun = runCounter(LOUD_DBFS);
+  private heard = false;
+
+  /** `skipSamples` is the gate's own skip, counted from the first sample pushed; Infinity while it is not known yet. */
+  push(pcm: Int16Array, skipSamples: number): boolean {
+    for (const sample of pcm) {
+      const offset = (this.position++ - skipSamples) % WINDOW_SAMPLES;
+      // Windows sit on the gate's grid; one whose start was not pushed is left out.
+      if (this.heard || !(offset >= 0)) continue;
+      if (offset === 0) this.filled = 0;
+      if (offset !== this.filled) continue;
+      this.window[this.filled++] = sample;
+      if (this.filled === WINDOW_SAMPLES) this.heard = this.nextRun(windowLevel(this.window)) >= SUSTAINED_WINDOWS;
+    }
+    return this.heard;
   }
-  return longest;
 }
 
 /**
