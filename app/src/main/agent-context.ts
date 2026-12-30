@@ -16,7 +16,7 @@ export function registerAgentContextIpcHandlers(directory: string, deps: {
   getConfig: () => Pick<AppConfig, 'agent'>;
   setAgent: (agent: AppConfig['agent']) => void;
   getActiveAgentRunId: () => string | null;
-  reply: (agentRunId: string, requestId: string, result: AgentMemoryCommitResult) => void;
+  reply: (agentRunId: string, requestId: string, result: AgentMemoryCommitResult, memory?: NonNullable<AgentRunContext['memory']>) => void;
   publish: (snapshot: AgentMemorySnapshot) => void;
 }) {
   const skills = new AgentSkillStore(join(directory, 'skills'));
@@ -108,7 +108,9 @@ export function registerAgentContextIpcHandlers(directory: string, deps: {
         : event.agentRunId !== deps.getActiveAgentRunId() || !deps.getConfig().agent.enabled || !deps.getConfig().agent.memoryEnabled
           ? { saved: false, message: 'Memory learning is disabled or this run is no longer active.' }
           : memory.commit(parsed.data.revision, parsed.data.updates);
-      deps.reply(event.agentRunId, event.requestId, result);
+      // Only a save moves queued learning on. After an edit or Clear they keep the old revision, so none can bring a cleared fact back.
+      const current = result.saved ? memory.snapshot() : null;
+      deps.reply(event.agentRunId, event.requestId, result, current && !current.error ? { revision: current.revision, markdown: current.markdown } : undefined);
       if (event.agentRunId === deps.getActiveAgentRunId() && deps.getConfig().agent.memoryEnabled) publish();
     },
   };

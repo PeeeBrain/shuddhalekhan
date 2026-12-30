@@ -463,6 +463,19 @@ describe('Agent Mode runtime shell presentation', () => {
     expect(shell.getPresentedCompletedRunId()).toBeNull();
   });
 
+  it('adds a late memory note only to the answer it belongs to, while that answer is on screen', async () => {
+    const { send, window } = createWindowMock();
+    electronMock.BrowserWindow.mockImplementation(() => window);
+    const shell = await createShell('late-memory-note');
+    shell.prepare();
+
+    shell.showAgentCompleted('run-1', 'Answer', [], []);
+    shell.addAgentNote('run-0', 'Memory was not saved: Memory changed.');
+    expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-completed', toolSummary: [] });
+    shell.addAgentNote('run-1', 'Memory was not saved: Memory changed.');
+    expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-completed', toolSummary: ['Memory was not saved: Memory changed.'] });
+  });
+
   it('shows a reply under the exchange it answers, and a new run on its own', async () => {
     const { send, window } = createWindowMock();
     electronMock.BrowserWindow.mockImplementation(() => window);
@@ -485,6 +498,53 @@ describe('Agent Mode runtime shell presentation', () => {
     shell.startAgentTurn('run-2', 'Joke?');
     shell.showAgentStatus('run-2', 'Thinking…');
     expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-status', thread: { turns: [], command: 'Joke?' } });
+  });
+
+  it('publishes a streamed answer at most once per interval, with the latest text trailing and terminal states at once', async () => {
+    const timers: Array<{ fn: () => void; delay: number }> = [];
+    const setTimeoutFn = vi.fn((fn: () => void, delay: number) => {
+      timers.push({ fn, delay });
+      return timers.length; // a truthy handle, as Node's Timeout is
+    }) as unknown as typeof setTimeout;
+    const { send, window } = createWindowMock();
+    electronMock.BrowserWindow.mockImplementation(() => window);
+    const shell = await createShell('agent-stream-throttle', { setTimeoutFn, clearTimeoutFn: vi.fn() as unknown as typeof clearTimeout });
+    shell.prepare();
+    const streamed = (text: string) => shell.showAgentStreaming('run-1', [{ text, tools: [] }]);
+    const streamedTexts = () => snapshotsOf(send)
+      .filter(snapshot => snapshot.kind === 'agent-streaming')
+      .map(snapshot => (snapshot.steps as Array<{ text: string }>)[0].text);
+    // The interval closes when its one timer fires; that timer is the only one this shell arms.
+    const fireInterval = () => {
+      expect(timers).toHaveLength(1);
+      (timers.shift()!.fn as () => void)();
+    };
+
+    shell.startAgentTurn('run-1', 'Weather?');
+    streamed('Hel');
+    expect(streamedTexts()).toEqual(['Hel']);
+
+    // Deltas inside the interval wait for one trailing publish carrying the latest text.
+    streamed('Hello');
+    streamed('Hello wo');
+    expect(streamedTexts()).toEqual(['Hel']);
+    fireInterval();
+    expect(streamedTexts()).toEqual(['Hel', 'Hello wo']);
+
+    // The trailing publish opened a new interval, so this delta waits too.
+    streamed('Hello world');
+    expect(streamedTexts()).toEqual(['Hel', 'Hello wo']);
+    fireInterval();
+    expect(streamedTexts()).toEqual(['Hel', 'Hello wo', 'Hello world']);
+    // Nothing arrived in the last interval, so its timer publishes nothing and ends the interval.
+    fireInterval();
+    expect(streamedTexts()).toEqual(['Hel', 'Hello wo', 'Hello world']);
+    expect(timers).toHaveLength(0);
+
+    // A waiting delta never delays the final answer.
+    streamed('Hello world, sunny');
+    shell.showAgentCompleted('run-1', 'Hello world, sunny.', [], []);
+    expect(snapshotsOf(send).at(-1)).toMatchObject({ kind: 'agent-completed', response: 'Hello world, sunny.' });
   });
 
   it('retires a pending approval once post-decision run activity arrives', async () => {

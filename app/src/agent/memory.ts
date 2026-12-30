@@ -1,11 +1,17 @@
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
-import { MEMORY_BYTE_LIMIT, memoryUpdatesSchema, type AgentRunContext } from '../shared/agent-context';
+import { MEMORY_BYTE_LIMIT, memoryUpdatesSchema, type AgentMemoryCommitResult, type AgentMemoryUpdate, type AgentRunContext } from '../shared/agent-context';
 import { createAgentProvider } from './provider';
 import { providerDiagnostic } from './provider-diagnostic';
 import type { AppConfig } from '../types/ipc';
-import type { AgentRuntimeCallbacks } from './runtime';
 
+export interface LearningCallbacks {
+  commitMemory(revision: string, updates: AgentMemoryUpdate[]): Promise<AgentMemoryCommitResult>;
+  onAudit(eventType: string, payload?: Record<string, unknown>): void;
+  onMemoryStatus(status: string): void;
+}
+
+/** Resolves with the note to show on the answer's card, if there is one. Errors are notes, never a failed answer. */
 export async function learnAgentMemory(args: {
   agentRunId: string;
   transcript: string;
@@ -13,10 +19,10 @@ export async function learnAgentMemory(args: {
   memory: NonNullable<AgentRunContext['memory']>;
   storedApiKey?: string;
   signal: AbortSignal;
-  callbacks: AgentRuntimeCallbacks;
+  callbacks: LearningCallbacks;
 }): Promise<string | undefined> {
   const { agentRunId, transcript, config, memory, storedApiKey, signal, callbacks } = args;
-  if (!callbacks.commitMemory || signal.aborted) return;
+  if (signal.aborted) return;
   // ponytail: SIWC requires streaming; keep automatic extraction off until it uses streaming.
   if (config.agent.provider.kind === 'chatgpt') return 'Automatic memory learning is unavailable with ChatGPT plan usage.';
   let apiKey = storedApiKey;
@@ -35,18 +41,18 @@ export async function learnAgentMemory(args: {
       abortSignal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
     });
     signal.throwIfAborted();
-    callbacks.onAudit?.('memory_usage', { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens });
+    callbacks.onAudit('memory_usage', { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens });
     const updates = result.output.updates;
     const outcome = await callbacks.commitMemory(memory.revision, updates);
-    callbacks.onAudit?.('memory_commit', { outcome, updates });
+    callbacks.onAudit('memory_commit', { outcome, updates });
     if (!outcome.saved) return `Memory was not saved: ${outcome.message}`;
     return outcome.message;
   } catch (error) {
     if (signal.aborted) return;
     const diagnostic = providerDiagnostic(error, apiKey);
     const message = `Automatic memory learning was skipped: ${diagnostic.message}`;
-    callbacks.onMemoryStatus?.(message);
-    callbacks.onAudit?.('memory_learning_skipped', { diagnostic });
+    callbacks.onMemoryStatus(message);
+    callbacks.onAudit('memory_learning_skipped', { diagnostic });
     return message;
   }
 }

@@ -62,6 +62,8 @@ type ConnectionAttempt = {
   state: 'connecting' | 'retired' | 'connected';
   promise: Promise<void>;
   oauthRedirectServer?: OAuthRedirectServer;
+  /** Set by the first settle that waits on this attempt (performance.now, so a clock change cannot extend it); later settles stop waiting for it at this time. A new attempt starts unset, so it gets a fresh budget. */
+  settleDeadline?: number;
 };
 
 export class McpRegistry {
@@ -123,11 +125,16 @@ export class McpRegistry {
     this.startConnectionAttempt(server);
   }
 
+  /**
+   * Holds a command for at most one budget per connection attempt. An attempt that is still connecting when its
+   * budget ends keeps running and joins the registry when it connects, so the next command sees it without waiting again.
+   */
   async settle(timeoutMs: number): Promise<{ connected: number; enabled: number }> {
-    const pending = [...this.pendingConnections.values()].map((attempt) => attempt.promise);
-    if (pending.length > 0) {
-      await waitForSettled(pending, timeoutMs);
-    }
+    const now = performance.now();
+    await Promise.all([...this.pendingConnections.values()].map((attempt) => {
+      attempt.settleDeadline ??= now + timeoutMs;
+      return waitForSettled([attempt.promise], Math.min(attempt.settleDeadline - now, timeoutMs));
+    }));
 
     let connected = 0;
     for (const serverId of this.desiredServers.keys()) {
