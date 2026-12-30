@@ -31,7 +31,7 @@ final class KeyboardSessionHost {
   private let speech: ParakeetEngine
   private var configuration: ParakeetConfiguration?
   var onChange: @MainActor (KeyboardSession.State) -> Void = { _ in }
-  /// The keyboard sent a tap learning report (`TapLearningReports`).
+  /// The keyboard sent a report of what it learned (`KeyboardReportFile`).
   var onTapLearning: @MainActor () -> Void = {}
   private static let tapFrames: AVAudioFrameCount = 4_096
   private let audio = AVAudioEngine()
@@ -39,7 +39,7 @@ final class KeyboardSessionHost {
   private let sink = KeyboardUtteranceSink()
   private let recordings = TemporaryAudioStore()
   private(set) var state = KeyboardSession.State.ended
-  var keyboardVerifiedForMs: Int { server.keyboardVerifiedForMs }
+  var keyboardVerifiedForMs: Int { max(server.keyboardVerifiedForMs, typingSync.keyboardVerifiedForMs) }
   private var utterancePreferences: DictationPreferences?
   private var lease: MicrophoneOwnership.Lease?
   private var startingCancelled = false
@@ -47,9 +47,11 @@ final class KeyboardSessionHost {
 
   func refreshPreferences() {
     let preferences = DictationSettings.preferences
+    typingSync.publishPreferences(preferences)
     if state.sessionEndsAt != 0 && (state.style != preferences.style || state.autocorrect != preferences.autocorrect ?? true
       || state.multilingualTyping != preferences.multilingualTyping ?? true
-      || state.adaptiveTouch != preferences.adaptiveTouch ?? false || state.adaptiveTouchResetAt != preferences.adaptiveTouchResetAt) {
+      || state.adaptiveTouch != preferences.adaptiveTouch ?? false || state.adaptiveTouchResetAt != preferences.adaptiveTouchResetAt
+      || state.personalSpellings != preferences.personalSpellings ?? true || state.personalSpellingsResetAt != preferences.personalSpellingsResetAt) {
       publish(state)
     }
   }
@@ -65,20 +67,33 @@ final class KeyboardSessionHost {
   private var transcription: (id: String, task: Task<Void, Never>)?
   private var observers: [NSObjectProtocol] = []
   private let server = KeyboardSessionServer()
+  private let typingSync = KeyboardTypingSync()
   private let log = Logger(subsystem: "com.shuddhalekhan.mobile", category: "KeyboardBridge")
 
   private init(speech: ParakeetEngine, cues: RecordingCuePlayer) {
     self.speech = speech
     self.cues = cues
     server.onCommand = { [weak self] command in self?.handleCommand(command) }
-    server.onTapLearning = { [weak self] report in
+    let storeReport: (KeyboardSession.TapLearning) -> Void = { [weak self] report in
       // A keyboard that hasn't applied the latest Reset Tap Learning yet: never store what it forgets next.
       guard report.resetAt >= DictationSettings.preferences.adaptiveTouchResetAt ?? 0 else { return }
-      TapLearningReports.save(report)
+      KeyboardReportFile.tapLearning.save(report)
       self?.onTapLearning()
     }
+    server.onTapLearning = storeReport
+    typingSync.onTapLearning = storeReport
+    let storeSpellings: (KeyboardSession.Spellings) -> Void = { [weak self] report in
+      // Likewise with Erase Learned Spellings.
+      guard report.resetAt >= DictationSettings.preferences.personalSpellingsResetAt ?? 0 else { return }
+      KeyboardReportFile.spellings.save(report)
+      self?.onTapLearning()
+    }
+    server.onSpellings = storeSpellings
+    typingSync.onSpellings = storeSpellings
     server.onFailure = { [weak self] in self?.end(reason: "The keyboard connection stopped. Start a new session.") }
   }
+
+  func setTypingSettingsVisible(_ visible: Bool) { typingSync.setVisible(visible) }
 
   func start(minutes: Int, configuration: ParakeetConfiguration, agentReady: Bool) async throws {
     guard (1...30).contains(minutes) else { throw KeyboardSessionError.invalidDuration }
@@ -425,10 +440,7 @@ final class KeyboardSessionHost {
     var next = update
     let preferences = DictationSettings.preferences
     next.style = preferences.style
-    next.autocorrect = preferences.autocorrect ?? true
-    next.multilingualTyping = preferences.multilingualTyping ?? true
-    next.adaptiveTouch = preferences.adaptiveTouch ?? false
-    next.adaptiveTouchResetAt = preferences.adaptiveTouchResetAt
+    next.applyTypingPreferences(preferences)
     next.language = configuration?.language
     state = next
     log.notice("KeyboardBridge phase \(next.phase.rawValue, privacy: .public)")
@@ -458,28 +470,134 @@ final class KeyboardSessionHost {
   }
 }
 
-/// The keyboard's last tap learning report (`KeyboardSession.TapLearning`), for Settings › Keyboard ›
-/// Typing Intelligence: per-key averages and counts only, in a file left out of backups like the
-/// keyboard's own. Reset Tap Learning drops it.
-enum TapLearningReports {
+private extension KeyboardSession.State {
+  mutating func applyTypingPreferences(_ preferences: DictationPreferences) {
+    autocorrect = preferences.autocorrect ?? true
+    multilingualTyping = preferences.multilingualTyping ?? true
+    adaptiveTouch = preferences.adaptiveTouch ?? false
+    adaptiveTouchResetAt = preferences.adaptiveTouchResetAt
+    personalSpellings = preferences.personalSpellings ?? true
+    personalSpellingsResetAt = preferences.personalSpellingsResetAt
+  }
+}
+
+/// The Settings practice fields can exchange preferences and tap reports while the app is in front.
+/// The keyboard keeps the applied preferences in its own container when the connection closes.
+@MainActor
+private final class KeyboardTypingSync {
+  private static let boardName = UIPasteboard.Name(KeyboardSession.typingDiscoveryPasteboard)
+  private let server = KeyboardSessionServer(acceptsVoiceCommands: false)
+  private var observers: [NSObjectProtocol] = []
+  private var startup: Task<Void, Never>?
+  private var publishedState: KeyboardSession.State?
+
+  var keyboardVerifiedForMs: Int { server.keyboardVerifiedForMs }
+  var onTapLearning: (KeyboardSession.TapLearning) -> Void {
+    get { server.onTapLearning }
+    set { server.onTapLearning = newValue }
+  }
+  var onSpellings: (KeyboardSession.Spellings) -> Void {
+    get { server.onSpellings }
+    set { server.onSpellings = newValue }
+  }
+
+  init() {
+    server.onFailure = { [weak self] in self?.stop() }
+  }
+
+  func setVisible(_ visible: Bool) {
+    let center = NotificationCenter.default
+    if visible, observers.isEmpty {
+      observers = [
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+          MainActor.assumeIsolated { self?.start() }
+        },
+        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+          MainActor.assumeIsolated { self?.stop() }
+        },
+      ]
+      start()
+    } else if !visible, !observers.isEmpty {
+      for observer in observers { center.removeObserver(observer) }
+      observers = []
+      stop()
+    }
+  }
+
+  func publishPreferences(_ preferences: DictationPreferences) {
+    guard publishedState != nil else { return }
+    var state = KeyboardSession.State.ended
+    state.applyTypingPreferences(preferences)
+    guard state != publishedState else { return }
+    publishedState = state
+    server.publish(state)
+  }
+
+  private func start() {
+    guard UIApplication.shared.applicationState == .active, startup == nil, publishedState == nil else { return }
+    startup = Task { @MainActor in
+      guard !Task.isCancelled else { return }
+      do {
+        let bridge = try await server.start(expiresAt: .max)
+        guard !Task.isCancelled else { return }
+        guard let board = UIPasteboard(name: Self.boardName, create: true),
+              let payload = KeyboardSession.encode(bridge) else { return stop() }
+        // Publish the initial state before a keyboard can discover the listener.
+        publishedState = .ended
+        publishPreferences(DictationSettings.preferences)
+        board.setData(payload, forPasteboardType: KeyboardSession.payloadType)
+        if board.data(forPasteboardType: KeyboardSession.payloadType) != payload { stop() }
+      } catch {
+        if !Task.isCancelled { stop() }
+      }
+      if !Task.isCancelled { startup = nil }
+    }
+  }
+
+  private func stop() {
+    startup?.cancel()
+    startup = nil
+    publishedState = nil
+    server.stop()
+    if UIApplication.shared.applicationState == .active {
+      UIPasteboard(name: Self.boardName, create: false)?.items = []
+    }
+  }
+}
+
+/// What the keyboard sends about its learning.
+protocol KeyboardReport: Codable {
+  /// The reset it was learned after.
+  var resetAt: Double { get }
+  var isValid: Bool { get }
+}
+extension KeyboardSession.TapLearning: KeyboardReport {}
+extension KeyboardSession.Spellings: KeyboardReport {}
+
+/// The keyboard's last report of one kind, for Settings › Keyboard › Typing Intelligence, in a file
+/// left out of backups like the keyboard's own. Resetting that kind of learning drops it.
+struct KeyboardReportFile<Report: KeyboardReport> {
   struct Stored: Codable {
-    let report: KeyboardSession.TapLearning
+    let report: Report
     /// Seconds since 1970.
     let receivedAt: Double
   }
 
-  private static var url: URL? {
+  fileprivate let folder: String
+
+  private var url: URL? {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-      .appendingPathComponent("TapLearning", isDirectory: true).appendingPathComponent("report.json")
+      .appendingPathComponent(folder, isDirectory: true).appendingPathComponent("report.json")
   }
 
-  static var json: String? {
+  /// JSON of `Stored`, or nil before the keyboard sent one.
+  var json: String? {
     guard let url, let data = try? Data(contentsOf: url), data.count <= KeyboardSession.maxRequestBytes * 2,
           let stored = try? JSONDecoder().decode(Stored.self, from: data), stored.report.isValid else { return nil }
     return String(data: data, encoding: .utf8)
   }
 
-  static func save(_ report: KeyboardSession.TapLearning, now: Date = Date()) {
+  func save(_ report: Report, now: Date = Date()) {
     guard let url, let data = try? JSONEncoder().encode(Stored(report: report, receivedAt: now.timeIntervalSince1970)) else { return }
     var folder = url.deletingLastPathComponent()
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -493,7 +611,14 @@ enum TapLearningReports {
     if (try? file.setResourceValues(excluded)) == nil { clear() }
   }
 
-  static func clear() {
+  func clear() {
     if let url { try? FileManager.default.removeItem(at: url) }
   }
+}
+
+extension KeyboardReportFile<KeyboardSession.TapLearning> {
+  static var tapLearning: Self { Self(folder: "TapLearning") }
+}
+extension KeyboardReportFile<KeyboardSession.Spellings> {
+  static var spellings: Self { Self(folder: "Spellings") }
 }

@@ -42,6 +42,12 @@ export function SettingsScreen({ app, initialPage, initialDraft, onClose }: { ap
   const [saving, setSaving] = useState(false);
   const [path, setPath] = useState<string[]>(initialPage ? [initialPage] : []);
   const dictation = useDictation();
+  const typingSettingsVisible = path.at(-1) === 'keyboard' || path.at(-1) === 'typing';
+  useEffect(() => {
+    if (!typingSettingsVisible) return;
+    void speech?.setKeyboardTypingSettingsVisible?.(true).catch(() => {});
+    return () => { void speech?.setKeyboardTypingSettingsVisible?.(false).catch(() => {}); };
+  }, [typingSettingsVisible]);
   const set: Set = (key, value) => setDraft(d => ({ ...d, [key]: value }));
   const setServer = (id: string, patch: Partial<MCPServerSettings>) =>
     setDraft(d => ({ ...d, mcpServers: d.mcpServers.map(s => (s.id === id ? { ...s, ...patch } : s)) }));

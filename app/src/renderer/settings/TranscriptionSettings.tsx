@@ -863,7 +863,9 @@ function ManagedLocalSection({ config, persistence, settingsIpc, local, transiti
             busy={busy}
             onInstall={() => void runAction({ model: selection.model, backend: 'cpu' }, 'install')}
             onCancel={() => void runAction({ model: selection.model, backend: 'cpu' }, 'cancel')}
-            onDelete={() => void runAction({ model: selection.model, backend: 'cpu' }, 'delete')}
+            // Every model except Parakeet runs one model file on CPU and GPU, so deleting it here would break the GPU setup.
+            onDelete={selection.model !== 'parakeet' && gpu?.state.kind === 'ready' ? undefined
+              : () => void runAction({ model: selection.model, backend: 'cpu' }, 'delete')}
           />
           {cpu.legacy ? (
             <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
@@ -982,7 +984,8 @@ function ArtifactRow({ title, modelName, artifact, optional = false, installLabe
   busy: boolean;
   onInstall: () => void;
   onCancel: () => void;
-  onDelete: () => void;
+  /** Omit when the files cannot be deleted on their own. */
+  onDelete?: () => void;
 }) {
   const { state } = artifact;
   return (
@@ -1008,7 +1011,7 @@ function ArtifactRow({ title, modelName, artifact, optional = false, installLabe
         {state.kind === 'installing' ? <p className="text-xs" role="status">Verifying and installing…</p> : null}
         {state.kind === 'error' ? <p className="text-xs text-destructive" role="alert">{state.message}</p> : null}
       </div>
-      {state.kind === 'ready' ? (
+      {state.kind === 'ready' ? onDelete && (
         <ConfirmButton disabled={busy}
           confirm={{
             title: `${deleteLabel} for ${modelName}?`,

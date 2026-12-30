@@ -7,7 +7,7 @@ typing="$here/../../targets/transcript-keyboard/Typing"
 out="${1:?out dir}"
 mkdir -p "$out"
 sources=(
-  "$typing/TypingDecoder.swift" "$typing/SwipeDecoder.swift" "$typing/KeyboardLayout.swift"
+  "$typing/TypingDecoder.swift" "$typing/PersonalSpellings.swift" "$typing/SwipeDecoder.swift" "$typing/KeyboardLayout.swift"
   "$typing/KeyboardLayout+CommaPeriod.swift" "$typing/KeyboardPadRows.swift" "$typing/KeyboardNumberPad.swift"
   "$typing/KeyboardLanguage.swift" "$typing/KeyboardFieldKind.swift" "$typing/KeyboardFlicks.swift"
 )

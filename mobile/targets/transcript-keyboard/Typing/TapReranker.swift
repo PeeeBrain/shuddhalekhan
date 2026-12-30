@@ -55,8 +55,14 @@ nonisolated final class TapReranker: Sendable {
     }
 
     /// How far each of `readings` scores above `typed` (both lowercase), in order. `context`: the
-    /// words just before, the nearest last (`AutocorrectEngine.previousWords`).
-    func margins(typed: String, literalCost: Double, isWord: Bool, readings: [TypingDecoder.Reading], context: [String]) -> [Float] {
+    /// words just before, the nearest last (`AutocorrectEngine.previousWords`). `personal`: the
+    /// spellings the costs were worked out with; a word only you use is read as one of the
+    /// language being typed.
+    func margins(
+        typed: String, literalCost: Double, isWord: Bool, readings: [TypingDecoder.Reading], context: [String], personal: PersonalSpellings? = nil
+    ) -> [Float] {
+        func own(_ word: String) -> Bool { personal?.knows(word) == true }
+        func personalized(_ cost: Double, _ word: String) -> Double { personal?.cost(of: word, shipped: cost) ?? cost }
         var hindi: Float = 0, marathi: Float = 0, known: Float = 0, previous: Int?
         for word in context.suffix(Self.contextWords) {
             previous = model.index(of: word)
@@ -71,10 +77,10 @@ nonisolated final class TapReranker: Sendable {
         let parameters = TypingDecoder.Parameters()
         let unknown = parameters.unknownCost, literalUnknown = isWord ? parameters.unknownValidCost : unknown
         let literal = model.index(of: typed), typedBytes = Array(typed.utf8)
-        let literalLM = languageCost(literal, after: previous, unknown: literalUnknown), literalSpelling = spell(typedBytes)
+        let literalLM = personalized(languageCost(literal, after: previous, unknown: literalUnknown), typed), literalSpelling = spell(typedBytes)
         let least = readings.reduce(literalCost) { min($0, $1.cost) }, count = Float(readings.count + 1)
         let shared: [Float] = [
-            hindi, marathi, known / 4, literal == nil ? 1 : 0, literalSpelling, Float(literalLM / 10),
+            hindi, marathi, known / 4, literal == nil && !own(typed) ? 1 : 0, literalSpelling, Float(literalLM / 10),
             !context.isEmpty && previous == nil ? 1 : 0, count / 4,
         ]
         func score(_ text: String, cost: Double, rank: Int) -> Float {
@@ -83,10 +89,13 @@ nonisolated final class TapReranker: Sendable {
             let word = isLiteral ? literal : model.index(of: halves[0])
             let second = halves.count > 1 ? model.index(of: halves[1]) : nil
             let none = isLiteral ? literalUnknown : unknown
+            // Splits are costed by the shipped model alone (`TypingDecoder.splitReadings`).
+            func mine(_ cost: Double) -> Double { halves.count > 1 ? cost : personalized(cost, text) }
             let lm = isLiteral ? literalLM
-                : languageCost(word, after: previous, unknown: none) + (halves.count > 1 ? languageCost(second, after: word, unknown: none) : 0)
-            let unigram = word.map { model.unigramCost($0) } ?? none
-            var language: (hindi: Float, marathi: Float) = word.map { share($0) } ?? (0, 0)
+                : mine(languageCost(word, after: previous, unknown: none)) + (halves.count > 1 ? languageCost(second, after: word, unknown: none) : 0)
+            let unigram = mine(word.map { model.unigramCost($0) } ?? none)
+            let isKnown = word != nil || own(text)
+            var language: (hindi: Float, marathi: Float) = word.map { share($0) } ?? (isKnown ? (hindi, marathi) : (0, 0))
             if let second {
                 let other = share(second)
                 language = ((language.hindi + other.hindi) / 2, (language.marathi + other.marathi) / 2)
@@ -94,8 +103,8 @@ nonisolated final class TapReranker: Sendable {
             let substitutions = isLiteral || bytes.count != typedBytes.count ? 0 : zip(bytes, typedBytes).count { $0 != $1 }
             let x: [Float] = [
                 Float((cost - least) / 10), isLiteral ? 1 : 0, isLiteral && isWord ? 1 : 0, Float(lm / 10), Float(unigram / 10),
-                Float(bytes.count) / 10, halves.count > 1 ? 1 : 0, Float(rank) / 4, word == nil ? 1 : 0,
-                word != nil && lm < unigram + 0.9 ? 1 : 0, Float((cost - Self.languageWeight * lm) / 10),
+                Float(bytes.count) / 10, halves.count > 1 ? 1 : 0, Float(rank) / 4, isKnown ? 0 : 1,
+                isKnown && lm < unigram + 0.9 ? 1 : 0, Float((cost - Self.languageWeight * lm) / 10),
                 language.hindi, language.marathi, language.hindi * hindi, language.marathi * marathi,
                 isLiteral ? literalSpelling : spell(bytes), Float(bytes.count - typedBytes.count) / 4,
                 bytes.first == typedBytes.first ? 1 : 0, Float(substitutions) / 4,

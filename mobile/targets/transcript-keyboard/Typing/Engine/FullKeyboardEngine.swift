@@ -124,6 +124,32 @@ final class FullKeyboardEngine {
     private func syncAdaptiveField() {
         adaptiveLearning = adaptiveTouch.flatMap { AdaptiveTouch.allows(field: field, target: target) ? $0 : nil }
     }
+    /// Learn My Spellings: what you type teaches it, and autocorrect reads it (`AutocorrectEngine.personal`).
+    /// Nil while off, or where autocorrect doesn't use it. Swiped words teach nothing.
+    var spellings: SpellingLearning? {
+        didSet {
+            guard spellings !== oldValue else { return }
+            oldValue?.onChange = nil
+            oldValue?.interrupt()
+            spellings?.onChange = { [weak self] in self?.applySpellings() }
+            applySpellings()
+        }
+    }
+
+    /// Call after `autocorrect.decoder` is replaced, which starts without them.
+    func applySpellings() { autocorrect.personal = spellings?.profile.spellings }
+
+    /// Learn My Spellings where this field lets it learn: the fields Learn Where I Tap may.
+    private var spellingLearning: SpellingLearning? {
+        guard let spellings, AdaptiveTouch.allows(field: field, target: target) else { return nil }
+        return spellings
+    }
+
+    /// Whether these keys typed every letter of `token`, the word before the cursor.
+    private func isTyped(_ token: String?) -> Bool { !tokenTaps.isEmpty && tokenTaps.count == token?.count }
+
+    /// `finishWord` left the word as typed only because of your spellings: for the `insert` that ends it.
+    private var keptChange: SpellingEvidence.Change?
     var width: CGFloat = 375 { didSet { if width != oldValue { rebuildLayout() } } }
     var orientation: KeyboardOrientation = .portrait { didSet { if orientation != oldValue { rebuildLayout() } } }
     var showsGlobe = false { didSet { if showsGlobe != oldValue { rebuildLayout() } } }
@@ -275,6 +301,8 @@ final class FullKeyboardEngine {
 
     /// Call when the keyboard appears or the field changes.
     func configureForField() {
+        // The last field's last word stood.
+        spellings?.interrupt()
         if case .keys(let kind, let initialLayer) = KeyboardFieldRouting.route(for: target.keyboardType) {
             field = kind
             layerState.reset(to: initialLayer)
@@ -441,6 +469,11 @@ final class FullKeyboardEngine {
                 overCorrection: suggestion.kind == .keepLiteral && suggestions.contains(where: \.willAutoReplace),
                 before: textBefore
             )
+            if autocorrect.textReplacement(before: before) != nil {
+                spellingLearning?.interrupt()
+            } else {
+                spellingLearning?.finish(token, before: before, isTyped: isTyped(token), picked: suggestion.replacement)
+            }
             for _ in 0..<token.count {
                 target.deleteBackward()
             }
@@ -710,6 +743,7 @@ final class FullKeyboardEngine {
         tokenTaps.removeAll()
         finishedWord = nil
         adaptiveTouch?.forget()
+        spellings?.forget()
         suggestionSpaceBefore = nil
         target.adjustTextPosition(byCharacterOffset: offset)
         refreshAutoCapitalization()
@@ -897,6 +931,7 @@ final class FullKeyboardEngine {
         if autocorrect.revertibleCorrection(before: before.map { String($0.dropLast()) }) == nil {
             adaptiveLearning?.willDelete(before: before)
         }
+        spellingLearning?.willDelete(before: before, isTyping: !tokenTaps.isEmpty)
         if let log = typingLog {
             let deleted = target.documentContextBeforeInput?.last.map { String($0) }
             log.edit("delete", [
@@ -929,6 +964,10 @@ final class FullKeyboardEngine {
         while index > before.startIndex, before[before.index(before: index)].isWhitespace {
             index = before.index(before: index)
             count += 1
+        }
+        if let spellings = spellingLearning {
+            if count > 0 { spellings.willDelete(before: before, isTyping: false) }
+            spellings.willDelete(before: String(before[..<index]), isTyping: !tokenTaps.isEmpty)
         }
         while index > before.startIndex, !before[before.index(before: index)].isWhitespace {
             index = before.index(before: index)
@@ -1012,6 +1051,7 @@ final class FullKeyboardEngine {
         guard !hasSelection, !hostIsBehind, field.takesWords, target.autocorrectionType != .no,
               let replaced = autocorrect.textReplacement(before: before) else { return false }
         adaptiveLearning?.finish(token: replaced.typed, corrected: replaced.replacement, before: before)
+        spellingLearning?.interrupt()
         rememberTypingContext(
             before: before.map { String($0.dropLast(replaced.typed.count)) },
             inserted: replaced.replacement + ending
@@ -1071,6 +1111,7 @@ final class FullKeyboardEngine {
            ) {
             // Two words machine-joined teach nothing.
             adaptiveTouch?.forget()
+            spellings?.forget()
             let original = finished.text + " " + token
             rememberTypingContext(before: String(before.dropLast(original.count)), inserted: merged + ending)
             for _ in 0..<original.count {
@@ -1110,8 +1151,15 @@ final class FullKeyboardEngine {
                 if stockRevises { revised = (finished.text, to) }
             }
         }
-        guard fix != nil || revised != nil else { return false }
+        let change = spellingChange(token: token, with: word, before: before)
+        guard fix != nil || revised != nil else {
+            keptChange = change
+            return false
+        }
         adaptiveLearning?.finish(token: token, corrected: fix?.replacement, previousRevised: revised != nil, before: before)
+        // The word before no longer reads as you typed it.
+        if revised != nil { spellings?.forget() }
+        spellingLearning?.finish(token, before: before, isTyped: isTyped(token), corrected: fix?.replacement, change: change)
         let original = (revised.map { $0.from + " " } ?? "") + (fix?.original ?? token)
         let inserted = (revised.map { $0.to + " " } ?? "") + word + ending
         rememberTypingContext(before: String(before.dropLast(original.count)), inserted: inserted)
@@ -1142,6 +1190,14 @@ final class FullKeyboardEngine {
         recordCorrection(original: original, corrected: String(inserted.dropLast(ending.count)), ending: ending, changes: changes)
         swipedWord = nil
         return true
+    }
+
+    /// What your spellings changed about ending `token`, which now reads `with`; nil for nothing.
+    private func spellingChange(token: String, with: String, before: String) -> SpellingEvidence.Change? {
+        guard spellingLearning != nil, isTyped(token), let without = autocorrect.withoutPersonalSpellings({
+            autocorrect.replacementOnSpace(beforeInput: before, field: field, autocorrectionType: target.autocorrectionType)?.replacement ?? token
+        }), without.caseInsensitiveCompare(with) != .orderedSame else { return nil }
+        return SpellingEvidence.Change(typed: token, without: without, with: with)
     }
 
     /// Keeps the autocorrection just typed (`corrected` then `ending`) for the strip's revert.
@@ -1176,6 +1232,7 @@ final class FullKeyboardEngine {
         finishedWord = nil
         adaptiveLearning?.undone(original: correction.original)
         target.insertText(smartened(correction.original))
+        spellingLearning?.reverted(to: correction.original, before: typingContext)
         let learns = TypingJournal.allows(field: field, target: target)
         for change in correction.changes {
             autocorrect.suppressAndKeep(change.from, learns: learns)
@@ -1294,13 +1351,17 @@ final class FullKeyboardEngine {
         if text.count == 1, text.first?.isLetter == true {
             // Spatial autocorrect reads taps as on the unsplit keyboard (`KeyboardLayout.unsplitX`).
             tokenTaps.append(point.map { CGPoint(x: layout.unsplitX($0.x), y: $0.y) })
+            spellings?.willType()
         } else {
-            tokenTaps.removeAll()
-            if let adaptive = adaptiveLearning {
-                let before = textBefore
-                adaptive.finish(token: AutocorrectEngine.currentToken(in: before), before: before)
+            let before = textBefore, token = AutocorrectEngine.currentToken(in: before)
+            // Not a suggestion's word, nor a mark inside a word or address (' - / @).
+            if text.count <= 1, text.allSatisfy({ $0.isWhitespace || Self.wordEnders.contains($0) }) {
+                spellingLearning?.finish(token, before: before, isTyped: isTyped(token), change: keptChange)
             }
+            tokenTaps.removeAll()
+            adaptiveLearning?.finish(token: token, before: before)
         }
+        keptChange = nil
         if let source {
             typingLog?.edit("insert", [
                 TypingLogField("inserted", .string(text)),
@@ -1401,6 +1462,7 @@ final class FullKeyboardEngine {
         if space { learning?.didFinish(word: AutocorrectEngine.currentToken(in: before), language: autocorrect.language.rawValue) }
         tokenTaps.removeAll()
         adaptiveTouch?.forget()
+        spellings?.interrupt()
         typingLog?.edit("insert", [
             TypingLogField("inserted", .string(inserted)),
             TypingLogField("src", .string("swipe")),
