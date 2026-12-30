@@ -1351,6 +1351,7 @@ final class FullKeyboardEngine {
         if text.count == 1, text.first?.isLetter == true {
             // Spatial autocorrect reads taps as on the unsplit keyboard (`KeyboardLayout.unsplitX`).
             tokenTaps.append(point.map { CGPoint(x: layout.unsplitX($0.x), y: $0.y) })
+            spellings?.willType()
         } else {
             let before = textBefore, token = AutocorrectEngine.currentToken(in: before)
             // Not a suggestion's word, nor a mark inside a word or address (' - / @).

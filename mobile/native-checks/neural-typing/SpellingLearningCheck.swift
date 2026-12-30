@@ -78,7 +78,6 @@ nonisolated enum KeyboardBridge { static let appGroup = "spelling-learning-check
         t.end("aahey", isTyped: false)
         t.type("ka")
         precondition(use("aahey", t)?.insisted == 1 && use("ahe", t) == nil, "undoing an autocorrection insists on your spelling")
-        precondition(t.learning.profile.spellings.hasInsisted(on: "aahey") && !t.learning.profile.spellings.hasInsisted(on: "mala"))
 
         // Undone, then sent or the keyboard closed before a space: it still stood, unless you deleted into it.
         t = typist()
@@ -86,6 +85,19 @@ nonisolated enum KeyboardBridge { static let appGroup = "spelling-learning-check
         t.revert("ahe", to: "aahey")
         t.learning.interrupt()
         precondition(use("aahey", t)?.insisted == 1 && t.learning.profile.takenBack == 1, "the spelling you put back teaches when sent")
+        precondition(!t.learning.profile.spellings.keeps("aahey"), "one undo may be a slip")
+        t.type("aahey", corrected: "ahe")
+        t.revert("ahe", to: "aahey")
+        t.end("aahey", isTyped: false)
+        t.type("ka")
+        precondition(t.learning.profile.spellings.keeps("aahey"), "two undos keep it, in whichever keyboard")
+        t = typist()
+        t.type("aahey", corrected: "ahe")
+        t.revert("ahe", to: "aahey")
+        t.learning.willType()
+        t.text += "s"
+        t.learning.interrupt()
+        precondition(use("aahey", t) == nil, "a spelling you went on to extend does not")
         t = typist()
         t.type("aahey", corrected: "ahe")
         t.revert("ahe", to: "aahey")

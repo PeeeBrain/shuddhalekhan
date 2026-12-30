@@ -24,6 +24,8 @@ nonisolated struct SpellingEvidence {
         var kind: Kind
         /// It took the place of a finished word you went back to.
         var fixed = false
+        /// Put back over an autocorrection.
+        var undone = false
         var change: Change?
     }
 
@@ -36,7 +38,7 @@ nonisolated struct SpellingEvidence {
     private var pending: Word?
     /// The finished word you deleted into, until you finish what replaces it, and the text before it:
     /// a word finished elsewhere (the cursor moved, the message was sent) replaces nothing.
-    /// `restored`: what the strip put back in its place, until you delete into that too.
+    /// `restored`: what the strip put back in its place, until you change that too.
     private var reopened: (word: Word, place: String, restored: String?)?
 
     /// `token`, the word `before` ends in, ended. `isTyped`: its every letter came from a key just now.
@@ -48,7 +50,8 @@ nonisolated struct SpellingEvidence {
             reopened = nil
             return Outcome()
         }
-        let was = reopened.flatMap { $0.place == Self.place(of: token, in: before) ? $0.word : nil }
+        let open = reopened.flatMap { $0.place == Self.place(of: token, in: before) ? $0 : nil }
+        let was = open?.word
         guard isTyped || was != nil || picked != nil else {
             // Its space or mark was only replaced; else a word these keys didn't type (swiped, moved to).
             return pending?.text == token ? Outcome() : interrupt()
@@ -65,6 +68,7 @@ nonisolated struct SpellingEvidence {
         if picked != nil || was != nil { word.kind = .chosen }
         // Only a capital added is still your spelling.
         if text != token, picked == nil { word.kind = .corrected }
+        word.undone = word.kind == .chosen && open?.restored == text
         var back = was?.change
         back?.stood = false
         let stood = pending
@@ -87,6 +91,9 @@ nonisolated struct SpellingEvidence {
         pending = nil
     }
 
+    /// A letter key typed: what the strip put back is only part of a word now.
+    mutating func willType() { reopened?.restored = nil }
+
     /// The strip put `original` back over the last autocorrection; `before` ends in it now.
     mutating func reverted(to original: String, before: String?) {
         // Only its last word is still open: a revert may put back the word before it too.
@@ -102,7 +109,7 @@ nonisolated struct SpellingEvidence {
         if let reopened, let restored = reopened.restored {
             var back = reopened.word.change
             back?.stood = false
-            return Outcome(stood: Word(text: restored, kind: .chosen, fixed: true), takenBack: back)
+            return Outcome(stood: Word(text: restored, kind: .chosen, fixed: true, undone: true), takenBack: back)
         }
         return Outcome(stood: pending)
     }
@@ -166,7 +173,7 @@ nonisolated struct SpellingProfile: Equatable, Sendable, Codable {
         if word.fixed { blocks[blocks.count - 1].fixed += 1 }
         if let change = word.change { record(change) }
         guard word.kind != .corrected else { return false }
-        spellings.learn(word.text, chosen: word.kind == .chosen)
+        spellings.learn(word.text, chosen: word.kind == .chosen, undone: word.undone)
         return true
     }
 

@@ -40,6 +40,8 @@ nonisolated struct PersonalSpellings: Equatable, Sendable {
         var at: Double
         var uses = 0
         var insisted = 0
+        /// Those that put it back over an autocorrection.
+        var undone = 0
     }
 
     var parameters = Parameters()
@@ -51,8 +53,9 @@ nonisolated struct PersonalSpellings: Equatable, Sendable {
 
     init(parameters: Parameters = Parameters()) { self.parameters = parameters }
 
-    /// `word` (lowercase) stood as you typed it; `chosen` when you insisted on it.
-    mutating func learn(_ word: String, chosen: Bool = false) {
+    /// `word` (lowercase) stood as you typed it; `chosen` when you insisted on it, `undone` by
+    /// putting it back over an autocorrection.
+    mutating func learn(_ word: String, chosen: Bool = false, undone: Bool = false) {
         guard (2...32).contains(word.count), word.allSatisfy({ $0.isASCII && $0.isLowercase }) else { return }
         let weight = chosen ? parameters.chosenWeight : parameters.keptWeight
         guard weight > 0 else { return }
@@ -60,7 +63,10 @@ nonisolated struct PersonalSpellings: Equatable, Sendable {
         total = total * decay(1) + weight
         let count = count(of: word) + weight
         let old = entries[word]
-        entries[word] = Entry(count: count, at: clock, uses: (old?.uses ?? 0) + 1, insisted: (old?.insisted ?? 0) + (chosen ? 1 : 0))
+        entries[word] = Entry(
+            count: count, at: clock, uses: (old?.uses ?? 0) + 1,
+            insisted: (old?.insisted ?? 0) + (chosen ? 1 : 0), undone: (old?.undone ?? 0) + (undone ? 1 : 0)
+        )
         if count > parameters.discount { known.insert(word) }
         if entries.count > parameters.limit { trim() }
     }
@@ -68,8 +74,9 @@ nonisolated struct PersonalSpellings: Equatable, Sendable {
     /// Whether you use `word` (lowercase) enough for it to be a word of yours.
     func knows(_ word: String) -> Bool { known.contains(word) }
 
-    /// Whether you ever insisted on `word` (lowercase), as undoing its autocorrection does.
-    func hasInsisted(on word: String) -> Bool { knows(word) && (entries[word]?.insisted ?? 0) > 0 }
+    /// Whether you put `word` (lowercase) back twice, in whichever keyboard: autocorrect then leaves it
+    /// alone even where a rule, not a cost, would change it ("dont").
+    func keeps(_ word: String) -> Bool { knows(word) && (entries[word]?.undone ?? 0) >= 2 }
 
     /// The language model's cost of `word`, `shipped` (-ln P, unigram or after the word before),
     /// with your use of it counted in.

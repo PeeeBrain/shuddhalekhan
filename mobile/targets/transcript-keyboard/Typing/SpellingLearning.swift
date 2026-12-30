@@ -105,6 +105,7 @@ final class SpellingLearning {
     }
 
     func willDelete(before: String?, isTyping: Bool) { evidence.willDelete(before: before, isTyping: isTyping) }
+    func willType() { evidence.willType() }
     func reverted(to original: String, before: String?) { evidence.reverted(to: original, before: before) }
     func interrupt() { settle(evidence.interrupt()) }
     func forget() { evidence.forget() }
