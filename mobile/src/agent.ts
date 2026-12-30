@@ -4,12 +4,18 @@ import { buildSystemPrompt, buildRuntimeContext } from '@shuddhalekhan/shared/ag
 import { humanizeName } from '@shuddhalekhan/shared/mcp';
 import { APICallError, RetryError, dynamicTool, jsonSchema, type ModelMessage, type Tool } from 'ai';
 import { z } from 'zod';
-import { MCPConnection, jsonObjectSchema } from './mcp';
+import { MCPConnection, jsonObjectSchema, type MCPTool } from './mcp';
 import { parseResponse, requestFailed, UNREACHABLE, type Fetch } from './network';
-import { toolApprovalPolicy, type MobileSettings } from './settings';
+import { toolApprovalPolicy, type MCPServerSettings, type MobileSettings } from './settings';
 import { chatGptEndpoint, chatGptError } from './chatgpt';
 import { agentCredentialsReady } from './providers';
 import { validateEndpoint } from './validation';
+
+/** Endpoints that do not parse group alone; their connect reports the error as before. */
+function originOf(endpoint: string): string {
+  try { return new URL(endpoint).origin; }
+  catch { return endpoint; }
+}
 
 export type ToolApproval = { serverName: string; toolName: string; arguments: string };
 
@@ -60,27 +66,44 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
     // Routes the run's calls to one ChatGPT prompt cache; it only needs to be unique per run. Other providers get none, as before.
     ...(chatgpt ? { sessionId: `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` } : {}) });
 
-  const connections: MCPConnection[] = [];
   const approvals = new Map<string, { serverName: string; toolName: string }>();
   const tools: Record<string, Tool> = {};
+  // Every enabled server starts connecting at once. Results are still read in settings order below, so the server
+  // blamed for a failure and the 256-tool limit come out as they did when servers connected one at a time.
+  const connecting = new AbortController();
+  const abortConnecting = () => connecting.abort(signal.reason);
+  let servers: Array<{ server: MCPServerSettings; connection: MCPConnection; attempt: Promise<MCPTool[]> }> = [];
   try {
-    for (const server of settings.mcpServers.filter(server => server.enabled)) {
+    signal.throwIfAborted();
+    signal.addEventListener('abort', abortConnecting, { once: true });
+    // Servers on one origin connect one after another: a gateway behind several servers may allow only a request or two
+    // at a time. Different origins still connect together. A predecessor's outcome never blocks its successor, and an
+    // aborted run makes every queued connect fail without a request.
+    const lastOnOrigin = new Map<string, Promise<unknown>>();
+    servers = settings.mcpServers.filter(server => server.enabled).map(server => {
+      const connection = new MCPConnection(server, fetch, settings.allowInsecureHTTP);
+      const origin = originOf(server.endpoint);
+      const previous = lastOnOrigin.get(origin) ?? Promise.resolve();
+      const attempt = previous.then(() => connection.connect(connecting.signal)).then(discovered => { completedSteps++; return discovered; });
+      lastOnOrigin.set(origin, attempt.catch(() => {}));
+      // A failure is thrown when the loop reaches its server; until then it must not count as unhandled.
+      attempt.catch(() => {});
+      return { server, connection, attempt };
+    });
+    for (const [position, { server, connection, attempt }] of servers.entries()) {
       signal.throwIfAborted();
       status(`Connecting to ${server.name}…`);
-      const connection = new MCPConnection(server, fetch, settings.allowInsecureHTTP);
-      connections.push(connection);
       let discovered;
-      try { discovered = await connection.connect(signal); }
+      try { discovered = await attempt; }
       catch (error) {
         if (signal.aborted || !(error instanceof Error)) throw error;
         // The MCP client's errors are already written for display.
         throw new AgentError(`MCP server "${server.name}": ${error.message}`);
       }
-      completedSteps++;
       for (const [index, tool] of discovered.entries()) {
         const policy = toolApprovalPolicy(server, tool.name);
         if (policy === 'disabled') continue;
-        const name = `mcp_${connections.length}_${index}`;
+        const name = `mcp_${position + 1}_${index}`;
         approvals.set(name, { serverName: server.name, toolName: tool.name });
         tools[name] = dynamicTool({
           description: `${server.name}: ${tool.name}. ${tool.description ?? ''}`,
@@ -124,7 +147,12 @@ export async function runAgent({ transcript, settings, signal, fetch, onStatus, 
     signal.throwIfAborted();
     throw displayError(error, chatgpt);
   } finally {
-    await Promise.allSettled(connections.map(connection => connection.close()));
+    // Connects still running end before any session closes, so a session id received late is still deleted.
+    signal.removeEventListener('abort', abortConnecting);
+    connecting.abort();
+    await Promise.allSettled(servers.map(({ attempt }) => attempt));
+    // The answer waits for these, so they go together: a gateway may refuse some, and closing a session is optional.
+    await Promise.allSettled(servers.map(({ connection }) => connection.close()));
   }
 }
 

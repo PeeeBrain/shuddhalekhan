@@ -9,7 +9,7 @@ import { defaultSettings, settingsError, type MobileSettings } from './settings'
 import { inOutputScript, transcribe, validateTranscript } from './transcription';
 import { chatGptEndpoint, type ChatGptAuth } from './chatgpt';
 import type { KeyboardSessionEvent } from './keyboard-session';
-import { recordingLimitSeconds, transcriptionEndpoint, transcriptionReady } from './providers';
+import { recordingFormat, recordingLimitSeconds, transcriptionEndpoint, transcriptionReady, type RecordingFormat } from './providers';
 import type { DictationPreferences } from './dictation-preference-schema';
 
 export const SAVED_ANSWER_KEPT = 'Couldn’t remove the saved Agent answer.';
@@ -38,7 +38,8 @@ export class RecordingInterruptedError extends Error {
 
 export type Recorder = {
   requestPermission(): Promise<boolean>;
-  start(signal: AbortSignal): Promise<void>;
+  /** Records in `format` if the device can; returns the format actually recorded in. */
+  start(signal: AbortSignal, format: RecordingFormat): Promise<RecordingFormat>;
   stop(onClosed: () => void, signal: AbortSignal): Promise<Blob>;
   playCue?(cue: Exclude<RecordingCue, 'start'>, signal: AbortSignal): Promise<void>;
   discard(): Promise<void>;
@@ -50,7 +51,7 @@ export class MobileController {
   private listeners = new Set<() => void>();
   // Set once an MCP tool call begins; only then can cancelling leave a tool running.
   private toolStarted = false;
-  private operation: { kind: 'working' | 'finishing'; controller: AbortController; captureFailure?: Error; captureClosed?: boolean; takeKept?: boolean; localOnly?: boolean; dictation?: { preferences: DictationPreferences; language: string } } | null = null;
+  private operation: { kind: 'working' | 'finishing'; controller: AbortController; format?: RecordingFormat; captureFailure?: Error; captureClosed?: boolean; takeKept?: boolean; localOnly?: boolean; dictation?: { preferences: DictationPreferences; language: string } } | null = null;
   private approvalDecision: ((approved: boolean) => void) | null = null;
   private initialization: Promise<void> | null = null;
   private activityStarted = false;
@@ -161,7 +162,9 @@ export class MobileController {
       if (this.operation?.captureFailure) throw this.operation.captureFailure;
       if (!granted) throw new Error('Microphone access is denied. Enable it for Shuddhalekhan in iOS Settings.');
       this.update({ status: 'Preparing the microphone…' });
-      await this.ports.recorder.start(active.signal);
+      // Settings cannot change between start and stop (saveSettings refuses unless idle), so this format still fits the provider.
+      const onDevice = localOnly || this.state.settings.transcriptionSource === 'on-device';
+      operation.format = await this.ports.recorder.start(active.signal, recordingFormat(this.state.settings, onDevice));
       active.signal.throwIfAborted();
       if (this.operation?.captureFailure) throw this.operation.captureFailure;
       this.update({ phase: 'recording', recordingStartedAt: Date.now(), status: intent === 'dictation' ? 'Recording dictation…' : 'Recording agent command…' });
@@ -203,7 +206,7 @@ export class MobileController {
         if (!this.ports.transcribeOnDevice) throw new Error('Install the updated app to use on-device Parakeet.');
         transcript = validateTranscript((await this.ports.transcribeOnDevice(active.signal, this.state.settings.language)).trim(), true);
       } else {
-        transcript = await transcribe({ audio, settings: this.state.settings, fetch: this.ports.fetch, signal: active.signal, signGoogleJwt: this.ports.signGoogleJwt });
+        transcript = await transcribe({ audio, format: operation.format ?? 'wav', settings: this.state.settings, fetch: this.ports.fetch, signal: active.signal, signGoogleJwt: this.ports.signGoogleJwt });
       }
       if (operation.dictation && this.ports.formatDictation) {
         active.signal.throwIfAborted();

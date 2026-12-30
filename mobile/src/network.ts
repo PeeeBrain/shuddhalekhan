@@ -5,6 +5,11 @@ export type Fetch = typeof globalThis.fetch;
 
 export const UNREACHABLE = 'Could not reach the endpoint. Check its URL and your network. A server on your computer must listen on its network address, not only localhost.';
 
+/** Carries the HTTP status so a caller can tell a refused upload from a failed connection. */
+export class RequestFailedError extends Error {
+  constructor(readonly status: number) { super(requestFailed(status)); }
+}
+
 /** Provider bodies can contain keys, transcripts, or tool arguments. Never display them as errors. */
 export function requestFailed(status: number): string {
   const hint = status === 401 || status === 403 ? ' Check the saved credentials.'
@@ -33,7 +38,7 @@ export async function request<T>({ fetch, endpoint, allowHTTP, signal, init, rea
   let response: Response | undefined;
   try {
     response = await fetch(endpoint, { ...init, signal: controller.signal, redirect: 'error', credentials: 'omit' });
-    if (!response.ok) throw new Error(requestFailed(response.status));
+    if (!response.ok) throw new RequestFailedError(response.status);
     return await read(response, controller.signal);
   } catch (error) {
     signal.throwIfAborted();

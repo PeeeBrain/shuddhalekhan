@@ -11,7 +11,7 @@ import { signGoogleJwt } from './native-google-auth';
 import { useKeyboardSession } from './useKeyboardSession';
 import { getDictationPreferences } from './dictation-preferences';
 import { checkedLocalLanguage, speech } from './native-speech';
-import { agentCredentialsReady, recordingLimits } from './providers';
+import { agentCredentialsReady, recordingLimits, type RecordingFormat } from './providers';
 import { isParakeetLanguage, languageLabel } from './languages';
 import { agentActivity, onAgentApprovalAction, onAgentRunStopped } from './native-agent-activity';
 
@@ -19,13 +19,24 @@ class RecordingBusyError extends Error {
   constructor() { super('Finish the current recording or stop the keyboard session first.'); }
 }
 
-const recordingOptions: RecordingOptions = {
-  ...RecordingPresets.HIGH_QUALITY,
-  fileName: 'shuddhalekhan-recording',
-  extension: '.wav', sampleRate: 16000, numberOfChannels: 1, bitRate: 256000, isMeteringEnabled: true,
-  ios: { extension: '.wav', outputFormat: IOSOutputFormat.LINEARPCM, audioQuality: AudioQuality.HIGH,
-    linearPCMBitDepth: 16, linearPCMIsBigEndian: false, linearPCMIsFloat: false },
+// Both are 16 kHz mono. AAC-LC at 48 kbps is about 6 KB a second against WAV's 32 KB, and iOS encodes it while recording. In recognition tests 48 kbps matched WAV and 24 kbps did not.
+const recordingOptions: Record<RecordingFormat, RecordingOptions> = {
+  wav: {
+    ...RecordingPresets.HIGH_QUALITY,
+    fileName: 'shuddhalekhan-recording',
+    extension: '.wav', sampleRate: 16000, numberOfChannels: 1, bitRate: 256000, isMeteringEnabled: true,
+    ios: { extension: '.wav', outputFormat: IOSOutputFormat.LINEARPCM, audioQuality: AudioQuality.HIGH,
+      linearPCMBitDepth: 16, linearPCMIsBigEndian: false, linearPCMIsFloat: false },
+  },
+  m4a: {
+    ...RecordingPresets.HIGH_QUALITY,
+    fileName: 'shuddhalekhan-recording',
+    extension: '.m4a', sampleRate: 16000, numberOfChannels: 1, bitRate: 48000, isMeteringEnabled: true,
+    ios: { extension: '.m4a', outputFormat: IOSOutputFormat.MPEG4AAC, audioQuality: AudioQuality.HIGH },
+  },
 };
+// An M4A with no speech is a few hundred bytes of container; 1 KB is about a tenth of a second of speech.
+const emptyM4aBytes = 1_024;
 const keyboardSessionLink = /^shuddhalekhan:\/\/keyboard-session(?:[/?#]|$)/;
 // iOS delivers an opening link before the app is active; the session needs the foreground for audio and the pasteboard.
 // Leaving before activation drops the link rather than starting a session on a later, unrelated open.
@@ -49,7 +60,7 @@ async function playRecordingCue(cue: RecordingCue, signal: AbortSignal) {
 
 export function useMobileApp() {
   const controllerRef = useRef<MobileController | null>(null);
-  const recorder = useAudioRecorder(recordingOptions, status => {
+  const recorder = useAudioRecorder(recordingOptions.wav, status => {
     if (status.hasError || status.mediaServicesDidReset) {
       controllerRef.current?.recordingInterrupted(status.hasError && !status.mediaServicesDidReset);
     }
@@ -58,6 +69,8 @@ export function useMobileApp() {
     let prepared = false;
     let ownsAudio = false;
     let recordingFile: File | null = null;
+    // The container of the prepared recorder; the size check depends on it.
+    let preparedFormat: RecordingFormat = 'wav';
     const closeRecorder = async (signal: AbortSignal) => {
       // Expo resolves stop() before AVAudioRecorder's delegate reports whether the file closed successfully.
       const result = Promise.withResolvers<RecordingStatus | undefined>();
@@ -81,10 +94,19 @@ export function useMobileApp() {
         subscription.remove();
       }
     };
-    const prepareRecorder = async () => {
-      await recorder.prepareToRecordAsync();
+    const prepareRecorder = async (format: RecordingFormat): Promise<RecordingFormat> => {
+      let used = format;
+      try { await recorder.prepareToRecordAsync(recordingOptions[format]); }
+      catch (error) {
+        if (format === 'wav') throw error;
+        // A device that cannot prepare the AAC encoder records WAV, before the user speaks.
+        used = 'wav';
+        await recorder.prepareToRecordAsync(recordingOptions.wav);
+      }
       prepared = true;
+      preparedFormat = used;
       recordingFile = recorder.uri ? new File(recorder.uri) : null;
+      return used;
     };
     const nativeRecorder: Recorder = {
       playCue: async (cue, signal) => { await playRecordingCue(cue, signal); },
@@ -93,7 +115,7 @@ export function useMobileApp() {
         try { return (await AudioModule.requestRecordingPermissionsAsync()).granted; }
         catch { throw new Error('Could not request microphone access. Check iOS permissions.'); }
       },
-      async start(signal) {
+      async start(signal, format) {
         signal.throwIfAborted();
         try {
           // Release preview and watch for interruptions before opening the recorder.
@@ -103,7 +125,7 @@ export function useMobileApp() {
           signal.throwIfAborted();
           await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldPlayInBackground: false });
           signal.throwIfAborted();
-          await prepareRecorder();
+          let used = await prepareRecorder(format);
           const soundsEnabled = await speech?.getRecordingSounds?.().catch(() => false);
           signal.throwIfAborted();
           if (soundsEnabled && speech?.playForegroundRecordingCue) {
@@ -112,7 +134,7 @@ export function useMobileApp() {
             if (!recorder.isRecording) throw new Error();
             await closeRecorder(signal);
             if (recordingFile?.exists) recordingFile.delete();
-            await prepareRecorder();
+            used = await prepareRecorder(used);
             signal.throwIfAborted();
             const canStart = await playRecordingCue('start', signal);
             signal.throwIfAborted();
@@ -122,6 +144,7 @@ export function useMobileApp() {
           recorder.record();
           if (await speech?.getForegroundRecordingInterrupted?.()) throw new RecordingInterruptedError();
           if (!recorder.isRecording) throw new Error();
+          return used;
         } catch (error) {
           if (signal.aborted || error instanceof RecordingInterruptedError || error instanceof RecordingBusyError) throw error;
           const interrupted = await speech?.cancelForegroundRecordingCue?.().catch(() => false);
@@ -139,7 +162,7 @@ export function useMobileApp() {
           onClosed();
           if (!recorder.uri) throw new Error();
           recordingFile = new File(recorder.uri);
-          if (!recordingFile.exists || recordingFile.size <= 44) throw new Error();
+          if (!recordingFile.exists || recordingFile.size <= (preparedFormat === 'wav' ? 44 : emptyM4aBytes)) throw new Error();
           if (recordingFile.size > recordingLimits['on-device'].maxBytes) throw new Error('Recording is too large. Keep it under five minutes.');
           return recordingFile;
         } catch (error) {
