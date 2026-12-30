@@ -319,6 +319,7 @@ final class KeyboardViewController: UIInputViewController {
     if let resetAt = state.personalSpellingsResetAt, SpellingLearning.reset(at: resetAt) {
       // The words you undid twice, which autocorrect keeps in its own list, are learned spellings too.
       TypingJournal.delete()
+      keyboard?.engine.autocorrect.forgetKeptWords()
       spellingsChanged = true
     }
     let typingChanged = tapLearningChanged || spellingsChanged || autocorrectChanged || multilingualChanged

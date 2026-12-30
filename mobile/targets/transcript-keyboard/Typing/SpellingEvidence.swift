@@ -36,7 +36,8 @@ nonisolated struct SpellingEvidence {
     private var pending: Word?
     /// The finished word you deleted into, until you finish what replaces it, and the text before it:
     /// a word finished elsewhere (the cursor moved, the message was sent) replaces nothing.
-    private var reopened: (word: Word, place: String)?
+    /// `restored`: what the strip put back in its place, until you delete into that too.
+    private var reopened: (word: Word, place: String, restored: String?)?
 
     /// `token`, the word `before` ends in, ended. `isTyped`: its every letter came from a key just now.
     /// `corrected`: what autocorrect put in its place; `picked`: the suggestion you tapped for it.
@@ -76,12 +77,13 @@ nonisolated struct SpellingEvidence {
     mutating func willDelete(before: String?, isTyping: Bool) {
         guard let before, let last = before.last else { return forget() }
         if reopened != nil {
+            reopened?.restored = nil
             // Past its start: whatever comes next is another word.
             if !last.isLetter, last != "'" { reopened = nil }
             return
         }
         guard !isTyping, last.isLetter, let word = pending, Self.ends(before, with: word.text) else { return }
-        reopened = (word, Self.place(of: word.text, in: before))
+        reopened = (word, Self.place(of: word.text, in: before), nil)
         pending = nil
     }
 
@@ -89,13 +91,19 @@ nonisolated struct SpellingEvidence {
     mutating func reverted(to original: String, before: String?) {
         // Only its last word is still open: a revert may put back the word before it too.
         let last = original.split(separator: " ").last.map(String.init) ?? original
-        reopened = (pending ?? Word(text: "", kind: .corrected), Self.place(of: last, in: before))
+        reopened = (pending ?? Word(text: "", kind: .corrected), Self.place(of: last, in: before), last.lowercased())
         pending = nil
     }
 
-    /// Something else was typed (a swipe, a text replacement) or the keyboard is leaving: the last word stood.
+    /// Something else was typed (a swipe, a text replacement) or the keyboard is leaving: the last word stood,
+    /// or what the strip put back in its place.
     mutating func interrupt() -> Outcome {
         defer { forget() }
+        if let reopened, let restored = reopened.restored {
+            var back = reopened.word.change
+            back?.stood = false
+            return Outcome(stood: Word(text: restored, kind: .chosen, fixed: true), takenBack: back)
+        }
         return Outcome(stood: pending)
     }
 
@@ -165,7 +173,8 @@ nonisolated struct SpellingProfile: Equatable, Sendable, Codable {
     private mutating func record(_ change: SpellingEvidence.Change) {
         changed += 1
         if !change.stood { takenBack += 1 }
-        guard [change.typed, change.without, change.with].allSatisfy({ $0.utf8.count <= Self.changeBytes }) else { return }
+        // Counted, but not listed: autocorrect's two words for a missed space.
+        guard [change.typed, change.without, change.with].allSatisfy({ $0.utf8.count <= Self.changeBytes && !$0.contains(" ") }) else { return }
         changes.insert(change, at: 0)
         if changes.count > Self.changeLimit { changes.removeLast() }
     }

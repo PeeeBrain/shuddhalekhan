@@ -68,6 +68,9 @@ nonisolated struct PersonalSpellings: Equatable, Sendable {
     /// Whether you use `word` (lowercase) enough for it to be a word of yours.
     func knows(_ word: String) -> Bool { known.contains(word) }
 
+    /// Whether you ever insisted on `word` (lowercase), as undoing its autocorrection does.
+    func hasInsisted(on word: String) -> Bool { knows(word) && (entries[word]?.insisted ?? 0) > 0 }
+
     /// The language model's cost of `word`, `shipped` (-ln P, unigram or after the word before),
     /// with your use of it counted in.
     func cost(of word: String, shipped: Double) -> Double {

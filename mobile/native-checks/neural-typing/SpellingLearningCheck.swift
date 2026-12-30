@@ -78,6 +78,20 @@ nonisolated enum KeyboardBridge { static let appGroup = "spelling-learning-check
         t.end("aahey", isTyped: false)
         t.type("ka")
         precondition(use("aahey", t)?.insisted == 1 && use("ahe", t) == nil, "undoing an autocorrection insists on your spelling")
+        precondition(t.learning.profile.spellings.hasInsisted(on: "aahey") && !t.learning.profile.spellings.hasInsisted(on: "mala"))
+
+        // Undone, then sent or the keyboard closed before a space: it still stood, unless you deleted into it.
+        t = typist()
+        t.type("aahey", corrected: "ahe", change: .init(typed: "aahey", without: "aahey", with: "ahe"))
+        t.revert("ahe", to: "aahey")
+        t.learning.interrupt()
+        precondition(use("aahey", t)?.insisted == 1 && t.learning.profile.takenBack == 1, "the spelling you put back teaches when sent")
+        t = typist()
+        t.type("aahey", corrected: "ahe")
+        t.revert("ahe", to: "aahey")
+        t.delete(1)
+        t.learning.interrupt()
+        precondition(use("aahey", t) == nil, "a spelling you went on to delete does not")
 
         // Swiped words, and words the cursor only passed, teach nothing; a slip typed elsewhere fixes nothing.
         t = typist()
@@ -111,6 +125,9 @@ nonisolated enum KeyboardBridge { static let appGroup = "spelling-learning-check
         t.type("re")
         let seen = t.learning.profile
         precondition(seen.changed == 2 && seen.takenBack == 1 && seen.changes.map(\.stood) == [false, true], "both changes, one taken back")
+        t.type("kaykarto", corrected: "kay karto", change: .init(typed: "kaykarto", without: "kaykarto", with: "kay karto"))
+        t.type("re")
+        precondition(t.learning.profile.changed == 3 && t.learning.profile.changes.count == 2, "two words are counted, never kept")
 
         // Kept across keyboards, dropped by Erase Learned Spellings, and never written back after it.
         var kept = Typist(learning: SpellingLearning(file: file, settings: settings))

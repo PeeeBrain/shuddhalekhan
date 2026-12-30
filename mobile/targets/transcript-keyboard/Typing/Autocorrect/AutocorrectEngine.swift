@@ -550,11 +550,23 @@ final class AutocorrectEngine {
     /// from, never a username, password or code) also counts it toward your kept words.
     func suppressAndKeep(_ word: String, learns: Bool) {
         suppressedInSession.insert(word.lowercased())
-        if learns { learnedWords.recordExplicitKeep(word) }
+        if learns {
+            // The second time keeps it for good; Learn My Spellings remembers one from an earlier keyboard.
+            if personal?.hasInsisted(on: word.lowercased()) == true { learnedWords.learn(word) }
+            learnedWords.recordExplicitKeep(word)
+        }
         userWordsRevision += 1
         // The partner never learns this keep itself; it only drops its copy of your words.
         partner?.suppressedInSession.insert(word.lowercased())
         partner?.userWordsRevision += 1
+    }
+
+    /// Call after your kept words were erased (`TypingJournal.delete`): this keyboard drops its copies too.
+    func forgetKeptWords() {
+        suppressedInSession.removeAll()
+        userWordsRevision += 1
+        decoderCache = nil
+        partner?.forgetKeptWords()
     }
 
     // MARK: - Token inspection
