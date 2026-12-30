@@ -101,18 +101,21 @@ final class SpellingLearning {
     func finish(
         _ token: String?, before: String?, isTyped: Bool, corrected: String? = nil, picked: String? = nil, change: SpellingEvidence.Change? = nil
     ) {
+        applyResetIfNeeded()
         settle(evidence.finish(token, before: before, isTyped: isTyped, corrected: corrected, picked: picked, change: change))
     }
 
     func willDelete(before: String?, isTyping: Bool) { evidence.willDelete(before: before, isTyping: isTyping) }
     func willType() { evidence.willType() }
     func reverted(to original: String, before: String?) { evidence.reverted(to: original, before: before) }
-    func interrupt() { settle(evidence.interrupt()) }
+    func interrupt() {
+        applyResetIfNeeded()
+        settle(evidence.interrupt())
+    }
     func forget() { evidence.forget() }
 
     private func settle(_ outcome: SpellingEvidence.Outcome) {
         guard outcome != SpellingEvidence.Outcome() else { return }
-        applyResetIfNeeded()
         if profile.settle(outcome) { onChange?() }
         unsaved += 1
         if unsaved >= Self.saveEvery { save() }
@@ -151,9 +154,6 @@ final class SpellingLearning {
             }
         }
     }
-
-    /// Blocks until queued writes finished (checks).
-    static func waitForWrites() { writer.sync {} }
 }
 
 extension SpellingLearning {

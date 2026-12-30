@@ -41,6 +41,14 @@ nonisolated enum KeyboardBridge { static let appGroup = "spelling-learning-check
         }
     }
 
+    private static func waitUntil(_ what: String, _ condition: () -> Bool) {
+        let deadline = Date() + 10
+        while !condition() {
+            precondition(Date() < deadline, "timed out: \(what)")
+            usleep(1_000)
+        }
+    }
+
     static func run(_ model: TypingDecoderModel) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("spellings-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -146,15 +154,16 @@ nonisolated enum KeyboardBridge { static let appGroup = "spelling-learning-check
         for _ in 0..<12 { kept.type("aahey") }
         kept.learning.interrupt()
         kept.learning.save()
-        SpellingLearning.waitForWrites()
+        waitUntil("the file is written") { FileManager.default.fileExists(atPath: file.path) }
         let reopened = SpellingLearning(file: file, settings: settings)
         precondition(reopened.profile == kept.learning.profile && reopened.profile.spellings.knows("aahey"), "the next keyboard knows it")
         kept.type("mala")
         settings.resetAt = 1_800_000_000
         kept.type("ka")
         kept.learning.save()
-        SpellingLearning.waitForWrites()
-        precondition(!kept.learning.profile.spellings.knows("aahey") && kept.learning.profile.generation == 1_800_000_000, "erased in use")
+        // Deleted on the queue that writes, so after any write still waiting there.
+        waitUntil("the file is erased") { !FileManager.default.fileExists(atPath: file.path) }
+        precondition(!kept.learning.profile.spellings.knows("aahey") && !kept.learning.profile.spellings.knows("mala") && kept.learning.profile.generation == 1_800_000_000, "erased in use")
         precondition(!SpellingLearning(file: file, settings: settings).profile.spellings.knows("aahey"), "erased on disk")
 
         // Typing Intelligence: your words, the listed ones you moved, and a full report that fits a request.

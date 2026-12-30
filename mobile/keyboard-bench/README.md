@@ -138,6 +138,7 @@ and a word is right when it is spelled as the post's author did. Wrong words of 
 `apple/run.sh` needs a Mac; the `bench/apple-keyboard-probe` branch's workflow runs it on GitHub's. To compare,
 put `apple/taps.ts`' `<kind>.<noise>.tsv` and each arm's `.flags` (Apple's come from the run; ours from
 `swift/apple/build.sh`'s `replay`, then `apple/score.ts`) in one folder and run `bun apple/compare.ts <folder>`.
+A run names its flags by its keyboards: copy the ones to compare to `<kind>.<noise>.apple.flags`.
 Runs return only which words were right, and the text encrypted to `apple/results.crt`. The key to the current
 certificate is lost: replace the certificate to read text.
 

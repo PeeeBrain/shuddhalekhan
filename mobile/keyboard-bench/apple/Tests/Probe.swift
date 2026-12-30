@@ -200,9 +200,11 @@ final class Probe: XCTestCase {
         for line in try String(contentsOfFile: env["TAPS"]!, encoding: .utf8).split(separator: "\n") {
             if Date().timeIntervalSince(began) > 65 * 60 { break }
             let f = line.split(separator: "\t"), letters = f[1].filter { $0 != " " }.count
-            var text = ""
+            var text = "", arrived = false
             // Taps the simulator dropped are its fault, not autocorrect's: type such a message once more.
+            // Twice short, it is left out, and so out of every arm (`compare.ts`).
             for attempt in 0..<2 {
+                arrived = true
                 clear.tap()
                 for _ in 0..<10 where !settled().isEmpty { clear.tap() }
                 for (word, offsets) in zip(f[1].split(separator: " "), f[2].split(separator: " ")) {
@@ -210,12 +212,14 @@ final class Probe: XCTestCase {
                         let d = offset.split(separator: ",").map { Double($0)! }, centre = centres[letter]!
                         return NSValue(cgPoint: CGPoint(x: centre.x + d[0] * pitch.width, y: centre.y + d[1] * pitch.height))
                     }
-                    _ = FastTaps(points + [NSValue(cgPoint: space)], 0.15, nil)
+                    if !FastTaps(points + [NSValue(cgPoint: space)], 0.15, nil) { arrived = false }
                 }
                 text = settled()
-                if Double(text.filter { $0.isLetter }.count) >= 0.8 * Double(letters) { break }
+                if Double(text.filter { $0.isLetter }.count) < 0.8 * Double(letters) { arrived = false }
+                if arrived { break }
                 if attempt == 0 { again += 1 } else { lost += 1 }
             }
+            guard arrived else { continue }
             file.write(Data("\(f[0])\t\(text.replacingOccurrences(of: "\n", with: " "))\n".utf8))
             done += 1
         }

@@ -27,7 +27,7 @@ sim() { xcrun simctl spawn "$phone" "$@"; }
 phone_data="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data"
 reboot() { xcrun simctl shutdown "$phone"; xcrun simctl bootstatus "$phone" -b; }
 keyboards() { { echo "--- $1"; sim defaults read -g AppleKeyboards; } >> "$out/keyboards.txt" 2>&1 || true; }
-probe() { TEST_RUNNER_OUT="$out" xcodebuild test-without-building -project AppleKeyboard.xcodeproj -scheme Probe -destination "id=$phone" -derivedDataPath build -only-testing:"Probe/Probe/$1" 2>&1 | grep -E "error:|Test Case|Executed" || true; }
+probe() { TEST_RUNNER_OUT="$out" xcodebuild test-without-building -project AppleKeyboard.xcodeproj -scheme Probe -destination "id=$phone" -derivedDataPath build -only-testing:"Probe/Probe/$1" 2>&1 | { grep -E "error:|Test Case|Executed" || true; }; }
 # iOS downloads a language's data once its keyboard is on.
 await() {
   for _ in $(seq 40); do
@@ -54,13 +54,13 @@ fi
 sim defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 command -v xcodegen >/dev/null; xcodegen generate
 xcodebuild build-for-testing -quiet -project AppleKeyboard.xcodeproj -scheme Probe -destination "id=$phone" -derivedDataPath build
-if [[ "$arm" == marathi-first ]]; then probe testAddKeyboards; else probe testWarmUp; fi
+if [[ "$arm" == marathi-first ]]; then probe testAddKeyboards || true; else probe testWarmUp || true; fi
 keyboards set
 [[ "$arm" == hindi* ]] || await mr.lm/model.dat
 [[ "$arm" == marathi ]] || await hi_Latn.lm/lm.dat
 await mul_IN.lm/unilm.bundle/unilm_joint.espresso.weights
 sleep 15
-probe testTypeFast
+probe testTypeFast || true
 [[ -n "${3:-}" ]] || exit 0
 # Marathi posts are only worth typing where Marathi is on.
 if [[ "$arm" != hindi* ]] && ! grep -q "active: [^|]*mr" "$out/typed.tsv"; then echo "Marathi is not on" | tee "$out/skipped.txt"; exit 1; fi
@@ -68,6 +68,7 @@ if [[ "$arm" == hindi-off ]]; then export TEST_RUNNER_AUTOCORRECT=off; fi
 private="$(mktemp -d)"
 bun taps.ts "$3" "$4" "$5" "$private/taps.tsv" | tee "$out/taps.log"
 export TEST_RUNNER_TAPS="$private/taps.tsv" TEST_RUNNER_TYPED="$private/typed.tsv"
+# A failed run left some messages untyped: score none of them.
 probe testMessages
 bun score.ts "$private/taps.tsv" "$private/typed.tsv" "$out/$3.$4.$arm.flags"
 # The text itself, readable only by whoever holds results.crt's key: this repository is public.
