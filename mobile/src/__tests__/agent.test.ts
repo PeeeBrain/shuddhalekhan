@@ -434,20 +434,23 @@ describe('agent MCP connections', () => {
   });
 
   test('servers on one origin make one request at a time, so a gateway that refuses a second request still serves them all', async () => {
-    // Some gateways answer 429 while another request is in flight. A 20 ms hold makes overlapping requests visible.
+    // Some gateways answer 429 while another request is in flight. Counted where the app sends, so two connects that
+    // start together always overlap, however fast the server answers.
     let inflight = 0;
     let refused = 0;
     const first = agentMCPHandler(newMCPFixtureState('first-gateway'));
     const second = agentMCPHandler(newMCPFixtureState('second-gateway'));
-    const gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async request => {
+    const gateway = Bun.serve({ hostname: '127.0.0.1', port: 0,
+      fetch: request => (new URL(request.url).pathname === '/one' ? first : second)(request) });
+    const busyGatewayFetch: typeof globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
       // Session closes go together and may be refused; only the command's own requests must get through.
-      if (inflight > 0) { if (request.method !== 'DELETE') refused++; return new Response(null, { status: 429 }); }
+      if (new URL(request.url).port !== String(gateway.port) || request.method === 'DELETE') return globalThis.fetch(request);
+      if (inflight > 0) { refused++; return new Response(null, { status: 429 }); }
       inflight++;
-      try {
-        await new Promise(resolve => setTimeout(resolve, 20));
-        return await (new URL(request.url).pathname === '/one' ? first : second)(request);
-      } finally { inflight--; }
-    } });
+      try { return await globalThis.fetch(request); }
+      finally { inflight--; }
+    }, { preconnect: globalThis.fetch.preconnect });
     try {
       await withServers([async () => chatReply('Done.')], async ([providerUrl]) => {
         const settings = multiServerSettings(providerUrl!, [
@@ -455,7 +458,7 @@ describe('agent MCP connections', () => {
           { name: 'Two', url: `http://127.0.0.1:${gateway.port}/two` },
         ]);
         const { text } = await runAgent({ transcript: 'Find it.', settings, signal: new AbortController().signal,
-          fetch: globalThis.fetch, onStatus: () => {}, approve: async () => true });
+          fetch: busyGatewayFetch, onStatus: () => {}, approve: async () => true });
         expect(text).toBe('Done.');
         expect(refused).toBe(0);
       });
