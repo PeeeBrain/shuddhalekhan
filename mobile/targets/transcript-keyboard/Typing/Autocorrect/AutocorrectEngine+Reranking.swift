@@ -19,11 +19,13 @@ extension AutocorrectEngine {
         let typed = token.lowercased(), model = decoder.model
         guard let letters = model.encode(typed), decoder.userWords.index(of: letters) == nil else { return nil }
         let isWord = valid || model.index(ofCodes: letters) != nil
-        func judges(_ text: String) -> Bool { text.allSatisfy(\.isLetter) && model.index(of: text.lowercased()) != nil }
+        func judges(_ text: String) -> Bool {
+            text.allSatisfy(\.isLetter) && (model.index(of: text.lowercased()) != nil || decoder.personal?.knows(text.lowercased()) == true)
+        }
         /// The decoder's readings with the network's scores, best first.
         func read(_ keys: TypingDecoder.Keys) -> (decision: TypingDecoder.Decision, scored: [(reading: TypingDecoder.Reading, margin: Float)])? {
             guard let decision = decoder.decide(taps: taps, typed: typed, previous: context.last, literalIsValid: valid, keys: keys) else { return nil }
-            let margins = reranker.margins(typed: typed, literalCost: decision.literalCost, isWord: isWord, readings: decision.readings, context: context)
+            let margins = reranker.margins(typed: typed, literalCost: decision.literalCost, isWord: isWord, readings: decision.readings, context: context, personal: decoder.personal)
             return (decision, zip(decision.readings, margins).map { ($0, $1) }.sorted { $0.margin > $1.margin })
         }
         guard let first = read(keys) else { return nil }

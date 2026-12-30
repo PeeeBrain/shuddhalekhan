@@ -231,6 +231,15 @@ final class AutocorrectEngine {
     var decoder: TypingDecoder? {
         didSet { if oldValue?.model !== decoder?.model { userWordsBuilt = nil; useOwnWords(decoder?.model) } }
     }
+    /// How you spell (Learn My Spellings), which `decoder` and `reranker` weigh into the word list;
+    /// nil without a decoder, while off, or where the keyboard doesn't use it.
+    var personal: PersonalSpellings? {
+        get { decoder?.personal }
+        set {
+            decoder?.personal = newValue
+            decoderCache = nil
+        }
+    }
     /// Decides among `decoder`'s readings in place of its margins, while `decoder` reads the word
     /// list this was trained for, and says which words are Hindi or Marathi, `decoder` or not
     /// (`AutocorrectEngine+Reranking`).
@@ -548,6 +557,17 @@ final class AutocorrectEngine {
         partner?.userWordsRevision += 1
     }
 
+    /// Whether you put `lower` back twice: in one keyboard, or in any while Learn My Spellings is on.
+    private func isKept(_ lower: String) -> Bool { learnedWords.contains(lower) || personal?.keeps(lower) == true }
+
+    /// Call after your kept words were erased (`TypingJournal.delete`): this keyboard drops its copies too.
+    func forgetKeptWords() {
+        suppressedInSession.removeAll()
+        userWordsRevision += 1
+        decoderCache = nil
+        partner?.forgetKeptWords()
+    }
+
     // MARK: - Token inspection
 
     /// Extracts the active word right before the caret, returning `nil` inside URLs, handles, paths, or numbers.
@@ -733,7 +753,7 @@ final class AutocorrectEngine {
         // Chat shorthand ("brb") is left alone.
         let allowAuto = !suppressedInSession.contains(lower)
             && !learning.rejected.contains(lower)
-            && !learnedWords.contains(lower)
+            && !isKept(lower)
             && (!Self.shorthandAllowlist.contains(lower) || vocabularyTerm(for: token) != nil)
 
         partner?.beforeInput = beforeInput
@@ -803,7 +823,7 @@ final class AutocorrectEngine {
             } else if language.usesEnglishFixes, let suggested = Self.suggestOnlyContractions[lower] {
                 pool.append(Self.matchCase(of: token, onto: suggested))
             } else if !suppressedInSession.contains(lower), !learning.rejected.contains(lower),
-                      !learnedWords.contains(lower), let accented = language.accentSuggestions[lower] {
+                      !isKept(lower), let accented = language.accentSuggestions[lower] {
                 // Offered, never put in by space: the plain spelling is a word of its own
                 // ("e" is "and", "ce" is "to us"), as the contractions above are.
                 pool.append(cased(accented, typed: token))
@@ -901,7 +921,7 @@ final class AutocorrectEngine {
         let lower = token.lowercased()
         guard !suppressedInSession.contains(lower),
               !learning.rejected.contains(lower),
-              !learnedWords.contains(lower) else { return nil }
+              !isKept(lower) else { return nil }
         guard isEnabled else { return nil }
         if let term = vocabularyTerm(for: token) {
             lastFixLanguage = nil
@@ -947,6 +967,25 @@ final class AutocorrectEngine {
         lastFixLanguage = fixLanguage
         lastRevisionLanguage = revisionLanguage
         return result
+    }
+
+    /// `body` read without your spellings, or nil while none count: what the keyboard would do
+    /// without Learn My Spellings, for Typing Intelligence. Keeps the same state as `onStockKeys`.
+    func withoutPersonalSpellings<T>(_ body: () -> T) -> T? {
+        syncUserWords()
+        guard let mine = decoder, mine.personal?.known.isEmpty == false else { return nil }
+        let fixLanguage = lastFixLanguage, revisionLanguage = lastRevisionLanguage
+        let cache = decoderCache, partnerCache = partner?.decoderCache
+        decoder = mine.withoutPersonal()
+        decoderCache = nil
+        defer {
+            decoder = mine
+            decoderCache = cache
+            partner?.decoderCache = partnerCache
+            lastFixLanguage = fixLanguage
+            lastRevisionLanguage = revisionLanguage
+        }
+        return body()
     }
 
     /// `cautiousReplacement` read with the centres in `decoderKeys`.
@@ -1049,7 +1088,7 @@ final class AutocorrectEngine {
         guard let partner = workingPartner, language.usesEnglishFixes, !word.contains("'"),
               let fixed = Self.unambiguousFixes[word.lowercased()], word.count >= 2 else { return nil }
         let lower = word.lowercased()
-        guard !suppressedInSession.contains(lower), !learning.rejected.contains(lower), !learnedWords.contains(lower),
+        guard !suppressedInSession.contains(lower), !learning.rejected.contains(lower), !isKept(lower),
               partner.knowsAsTyped(word), next.count >= 2, languageLean(partner, before: next, commonFrom: 2) < 0 else { return nil }
         let rest = before.hasSuffix(word) ? String(before.dropLast(word.count)) : before
         guard languageLean(partner, before: rest) == 0, mayOffer(fixed, after: Self.previousWord(before, token: word)) else { return nil }
@@ -1061,7 +1100,7 @@ final class AutocorrectEngine {
     /// doesn't count ("paris").
     func knowsAsTyped(_ token: String) -> Bool {
         let lower = token.lowercased()
-        return Self.shorthandAllowlist.contains(lower) || learnedWords.contains(lower)
+        return Self.shorthandAllowlist.contains(lower) || isKept(lower)
             || lexiconTerms.contains { $0.lowercased() == lower } || checker.isWordValid(token)
     }
 
@@ -1292,7 +1331,7 @@ final class AutocorrectEngine {
         // the dictionary knows only capitalised. German's list only decides the capital its
         // callers apply to the reading; it never makes a word the dictionary lacks untouchable
         // here.
-        let valid = Self.shorthandAllowlist.contains(lower) || learnedWords.contains(lower)
+        let valid = Self.shorthandAllowlist.contains(lower) || isKept(lower)
             || lexiconTerms.contains { $0.lowercased() == lower } || checker.isWordValid(token)
             || properNoun(for: token) != nil || partnerWord
         let previous = Self.previousWord(before, token: token)
@@ -1428,7 +1467,7 @@ final class AutocorrectEngine {
         guard isEnabled, language.usesEnglishFixes, let model = contextModel, model.language == language.rawValue,
               let group = Self.contextGroupOf[word.lowercased()] else { return nil }
         let lower = word.lowercased()
-        guard !suppressedInSession.contains(lower), !learning.rejected.contains(lower), !learnedWords.contains(lower),
+        guard !suppressedInSession.contains(lower), !learning.rejected.contains(lower), !isKept(lower),
               !lexiconTerms.contains(where: { $0.lowercased() == lower }) else { return nil }
         let own = contextCost(word, previous: previous, next: next, startsSentence: startsSentence, model: model)
         var best: (word: String, cost: Double)?
@@ -1479,7 +1518,7 @@ final class AutocorrectEngine {
               decoder.model.language == language.rawValue, !first.contains("'"), !second.contains("'") else { return nil }
         for word in [first, second] {
             let lower = word.lowercased()
-            if suppressedInSession.contains(lower) || learning.rejected.contains(lower) || learnedWords.contains(lower)
+            if suppressedInSession.contains(lower) || learning.rejected.contains(lower) || isKept(lower)
                 || Self.shorthandAllowlist.contains(lower) || lexiconTerms.contains(where: { $0.lowercased() == lower }) {
                 return nil
             }

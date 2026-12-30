@@ -147,9 +147,17 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
       Task { @MainActor [weak self] in self?.keyboardSession.onTapLearning = {} }
     }
 
-    // JSON of `TapLearningReports.Stored`, or nil before the keyboard sent one.
+    // JSON of `KeyboardReportFile.Stored`, or nil before the keyboard sent one.
     AsyncFunction("getTapLearning") { () async -> String? in
-      await MainActor.run { TapLearningReports.json }
+      await MainActor.run { KeyboardReportFile.tapLearning.json }
+    }
+
+    AsyncFunction("getSpellings") { () async -> String? in
+      await MainActor.run { KeyboardReportFile.spellings.json }
+    }
+
+    AsyncFunction("setKeyboardTypingSettingsVisible") { (visible: Bool) async in
+      await self.keyboardSession.setTypingSettingsVisible(visible)
     }
 
     AsyncFunction("initializeDictationPreferences") { (existingInstall: Bool) async throws in
@@ -372,6 +380,8 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
       let multilingualTyping: Bool?
       let adaptiveTouch: Bool?
       let adaptiveTouchResetAt: Double?
+      let personalSpellings: Bool?
+      let personalSpellingsResetAt: Double?
     }
     guard json.utf8.count <= 32_768 else { throw DictationPreferenceError.invalid }
     let patch = try JSONDecoder().decode(Patch.self, from: Data(json.utf8))
@@ -384,13 +394,18 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
     if let enabled = patch.autocorrect { preferences.autocorrect = enabled }
     if let enabled = patch.multilingualTyping { preferences.multilingualTyping = enabled }
     if let enabled = patch.adaptiveTouch { preferences.adaptiveTouch = enabled }
+    if let enabled = patch.personalSpellings { preferences.personalSpellings = enabled }
     // Each reset is later than the last, so the keyboard applies it even if the clock moved back.
     if let resetAt = patch.adaptiveTouchResetAt {
       preferences.adaptiveTouchResetAt = max(resetAt, (preferences.adaptiveTouchResetAt ?? 0) + 0.001)
     }
+    if let resetAt = patch.personalSpellingsResetAt {
+      preferences.personalSpellingsResetAt = max(resetAt, (preferences.personalSpellingsResetAt ?? 0) + 0.001)
+    }
     try DictationSettings.save(preferences)
     // What the app was told about the learning goes with it; the keyboard reports again after its reset.
-    if patch.adaptiveTouchResetAt != nil { TapLearningReports.clear() }
+    if patch.adaptiveTouchResetAt != nil { KeyboardReportFile.tapLearning.clear() }
+    if patch.personalSpellingsResetAt != nil { KeyboardReportFile.spellings.clear() }
     KeyboardSessionHost.shared.refreshPreferences()
     return DictationSettings.preferences
   }
@@ -401,8 +416,10 @@ public final class ShuddhalekhanSpeechModule: Module, @unchecked Sendable {
       "vocabulary": preferences.vocabulary, "sessionMinutes": preferences.sessionMinutes,
       "cleanupEnabled": preferences.cleanupEnabled, "autocorrect": preferences.autocorrect ?? true,
       "multilingualTyping": preferences.multilingualTyping ?? true, "adaptiveTouch": preferences.adaptiveTouch ?? false,
+      "personalSpellings": preferences.personalSpellings ?? true,
     ]
     if let resetAt = preferences.adaptiveTouchResetAt { payload["adaptiveTouchResetAt"] = resetAt }
+    if let resetAt = preferences.personalSpellingsResetAt { payload["personalSpellingsResetAt"] = resetAt }
     return payload
   }
 

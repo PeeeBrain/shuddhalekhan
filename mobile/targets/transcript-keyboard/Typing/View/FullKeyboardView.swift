@@ -633,6 +633,11 @@ final class FullKeyboardView: UIView {
                 engine.refreshSuggestions()
             }
         }
+        // Always asked for, so Typing Intelligence can report it; used only with the word list and
+        // network it was measured with (Hindi and Marathi Typing on the English keys).
+        let spellings = SpellingLearning.sharedIfEnabled(persistent: hostController?.hasFullAccess == true)
+        engine.spellings = engine.autocorrect.decoder != nil && engine.autocorrect.reranker != nil ? spellings : nil
+        engine.applySpellings()
         let keys = model == nil ? [:] : (engine.journal?.current.keys ?? [:])
         engine.tapOffsets = TypingDecoder.offsets(from: keys, layout: engine.layout)
     }

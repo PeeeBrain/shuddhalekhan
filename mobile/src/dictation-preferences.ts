@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { speech } from './native-speech';
 import { preferencesSchema, type DictationPreferences, type DictationStyle } from './dictation-preference-schema';
+import { spellingsSchema, type SpellingsReport } from './spelling-learning';
 import { tapLearningSchema, type TapLearningReport } from './tap-learning';
 
 export type { DictationPreferences, DictationStyle, SessionMinutes } from './dictation-preference-schema';
@@ -49,7 +50,15 @@ export async function getTapLearning(): Promise<TapLearningReport | null> {
   return parsed.success ? parsed.data : null;
 }
 
-/** Calls `listener` whenever the keyboard sends a report; no-op on builds without it. */
+/** `getTapLearning`, for Learn My Spellings. */
+export async function getSpellings(): Promise<SpellingsReport | null> {
+  const json = await speech?.getSpellings?.();
+  if (!json) return null;
+  const parsed = spellingsSchema.safeParse(JSON.parse(json));
+  return parsed.success ? parsed.data : null;
+}
+
+/** Calls `listener` whenever the keyboard sends either report; no-op on builds without it. */
 export function onTapLearning(listener: () => void): () => void {
   if (!speech?.getTapLearning) return () => {};
   const subscription = speech.addListener('onTapLearning', listener);

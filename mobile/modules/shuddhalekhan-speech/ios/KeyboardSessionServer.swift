@@ -3,10 +3,11 @@ import Network
 import OSLog
 import Security
 
-/// Only listens on 127.0.0.1, with a fresh 256-bit secret per microphone session. No LAN, HTTP, or Bonjour.
+/// Listens on 127.0.0.1 with a fresh 256-bit secret per listener. No LAN, HTTP, or Bonjour.
 @MainActor
 final class KeyboardSessionServer {
   private let log = Logger(subsystem: "com.shuddhalekhan.mobile", category: "KeyboardBridge")
+  private let acceptsVoiceCommands: Bool
   private var listener: NWListener?
   private var ready: CheckedContinuation<KeyboardSession.Bridge, Error>?
   private var startupTimeout: Task<Void, Never>?
@@ -27,7 +28,10 @@ final class KeyboardSessionServer {
   }
   var onCommand: (KeyboardSession.Command) -> Void = { _ in }
   var onTapLearning: (KeyboardSession.TapLearning) -> Void = { _ in }
+  var onSpellings: (KeyboardSession.Spellings) -> Void = { _ in }
   var onFailure: () -> Void = {}
+
+  init(acceptsVoiceCommands: Bool = true) { self.acceptsVoiceCommands = acceptsVoiceCommands }
 
   func start(expiresAt: Int64) async throws -> KeyboardSession.Bridge {
     stop()
@@ -123,7 +127,8 @@ final class KeyboardSessionServer {
       self.lastAuthenticatedAt = .now
       if self.authenticated.insert(id).inserted { self.log.notice("KeyboardBridge keyboard authenticated") }
       if let report = request.tapLearning { self.onTapLearning(report) }
-      if let command = request.command {
+      if let report = request.spellings { self.onSpellings(report) }
+      if self.acceptsVoiceCommands, let command = request.command {
         // A peer can stop only its own utterance, including on disconnect.
         if command.action != .start && command.action != .setStyle && (self.owners[id]?.id != command.id || self.owners[id]?.mode != command.mode) {
           return client.send(self.state)

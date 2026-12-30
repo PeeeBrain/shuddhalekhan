@@ -69,6 +69,13 @@ struct KeyboardSessionCheck {
     let leveled = spoken.with(.recording, requestId: "a", level: 0.5)
     precondition(leveled.adaptiveTouch == true && leveled.adaptiveTouchResetAt == 1_800_000_000.5, "level updates keep them")
 
+    spoken.personalSpellings = false
+    spoken.personalSpellingsResetAt = 1_800_000_001.5
+    for state in [S.decodeState(S.encode(spoken)!), spoken.with(.recording, requestId: "a", level: 0.5)] {
+      precondition(state?.personalSpellings == false && state?.personalSpellingsResetAt == 1_800_000_001.5,
+        "the keyboard learns Learn My Spellings and Erase Learned Spellings, and level updates keep them")
+    }
+
     // The app draws a tap learning report only when every key has every value, within bounds.
     let token = String(repeating: "t", count: 44)
     var report = S.TapLearning(enabled: true, saved: true, resetAt: 0, taps: 120, sessions: 2, neededTaps: 400,

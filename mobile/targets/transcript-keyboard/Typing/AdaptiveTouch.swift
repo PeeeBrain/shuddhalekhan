@@ -606,7 +606,7 @@ final class AdaptiveTouch {
                 try? FileManager.default.removeItem(at: url)
                 return
             }
-            if !Self.write(data, to: url) {
+            if !KeyboardPrivateFile.write(data, to: url) {
                 Task { @MainActor [weak self] in
                     guard let self, self.model.generation == generation else { return }
                     self.unsaved = max(1, self.unsaved)
@@ -618,26 +618,6 @@ final class AdaptiveTouch {
     /// Blocks until queued writes finished (tests).
     static func waitForWrites() {
         writer.sync {}
-    }
-
-    nonisolated private static func write(_ data: Data, to url: URL) -> Bool {
-        let folder = url.deletingLastPathComponent()
-        var excluded = URLResourceValues()
-        excluded.isExcludedFromBackup = true
-        try? FileManager.default.createDirectory(
-            at: folder, withIntermediateDirectories: true,
-            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-        )
-        // Kept only where backups leave it out, as Typing Intelligence promises.
-        var folderURL = folder
-        guard (try? folderURL.setResourceValues(excluded)) != nil,
-              (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return false }
-        var fileURL = url
-        guard (try? fileURL.setResourceValues(excluded)) != nil else {
-            try? FileManager.default.removeItem(at: url)
-            return false
-        }
-        return true
     }
 
     // MARK: - Labels
