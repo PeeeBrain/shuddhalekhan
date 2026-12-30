@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test, setSystemTime } from 'bun:test';
+import { describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { transcribe } from '../transcription';
 import { defaultSettings, type MobileSettings } from '../settings';
 import { recordingLimitSeconds } from '../providers';
@@ -66,6 +66,7 @@ describe('transcription HTTP contract', () => {
       return Response.json({ text: '  recognized words  ' });
     }, async url => {
       const text = await transcribe({
+        format: 'wav',
         audio: new Blob(['audio bytes'], { type: 'audio/wav' }),
         settings: settings(`${url}/inference`),
         signal: new AbortController().signal,
@@ -93,6 +94,7 @@ describe('transcription HTTP contract', () => {
         : new Response('provider leaked transcription-secret and private transcript', { status: 503 });
     }, async url => {
       const invoke = () => transcribe({
+        format: 'wav',
         audio: new Blob(['audio bytes'], { type: 'audio/wav' }),
         settings: settings(`${url}/inference`),
         signal: new AbortController().signal,
@@ -117,7 +119,7 @@ describe('transcription HTTP contract', () => {
       return Response.json({ text: 'done' });
     }, async url => {
       const input = {
-        audio: new Blob(['audio bytes'], { type: 'audio/wav' }),
+        audio: new Blob(['audio bytes'], { type: 'audio/wav' }), format: 'wav' as const,
         settings: settings(`${url}/inference`, { allowInsecureHTTP: false }),
         signal: new AbortController().signal,
         fetch: globalThis.fetch,
@@ -126,7 +128,7 @@ describe('transcription HTTP contract', () => {
       expect(failure.message).toBe('Use HTTPS, or explicitly allow unencrypted HTTP in Settings.');
       expect(requests).toBe(0);
 
-      await expect(transcribe({ ...input, settings: { ...input.settings, allowInsecureHTTP: true } })).resolves.toBe('done');
+      await expect(transcribe({ ...input, format: 'wav', settings: { ...input.settings, allowInsecureHTTP: true } })).resolves.toBe('done');
       expect(requests).toBe(1);
     });
   });
@@ -145,6 +147,7 @@ describe('transcription HTTP contract', () => {
         return new Response(null, { status: 302, headers: { Location: `${targetUrl}/capture` } });
       }, async sourceUrl => {
         const failure = await errorFrom(transcribe({
+          format: 'wav',
           audio: new Blob(['audio bytes'], { type: 'audio/wav' }),
           settings: settings(`${sourceUrl}/inference`),
           signal: new AbortController().signal,
@@ -184,7 +187,7 @@ describe('provider request contracts', () => {
       // A pasted token_uri must never receive the signed assertion.
       const serviceAccount = JSON.stringify({ type: 'service_account', client_email: 'dictation@project.iam.gserviceaccount.com',
         private_key: '-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n', token_uri: 'https://attacker.example/token' });
-      const text = await transcribe({ audio: audio(), signal: new AbortController().signal, fetch: viaLocal(url, hosts),
+      const text = await transcribe({ format: 'wav', audio: audio(), signal: new AbortController().signal, fetch: viaLocal(url, hosts),
         signGoogleJwt: async (_key, input) => { signed.push(input); return 'signature'; },
         settings: settings('', { transcriptionProvider: 'google-cloud-speech-v2', transcriptionModel: 'chirp_3', googleProject: 'my-project',
           googleLocation: 'us', googleServiceAccount: serviceAccount, language: 'en-IN', dictionary: 'Shuddhalekhan' }) });
@@ -212,7 +215,7 @@ describe('provider request contracts', () => {
         googleServiceAccount: JSON.stringify({ type: 'service_account', client_email: 'dictation@project.iam.gserviceaccount.com',
           private_key: '-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n' }) });
       let signatures = 0;
-      const invoke = (seconds: number) => transcribe({ settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
+      const invoke = (seconds: number) => transcribe({ format: 'wav', settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
         audio: new Blob([new Uint8Array(44 + seconds * 32_000)], { type: 'audio/wav' }),
         signGoogleJwt: async () => { signatures++; return 'signature'; } });
       await expect(invoke(recordingLimitSeconds(config) + 2)).resolves.toBe('kept dictation');
@@ -236,7 +239,7 @@ describe('provider request contracts', () => {
         return Response.json({ results: [{ alternatives: [{ transcript: 'again' }] }] });
       }, async url => {
         const config = googleSettings(googleCredential('reuse@project.iam.gserviceaccount.com'));
-        const dictate = () => transcribe({ audio: audio(), settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
+        const dictate = () => transcribe({ audio: audio(), format: 'wav', settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
           signGoogleJwt: async () => { signatures++; return 'signature'; } });
         await expect(dictate()).resolves.toBe('again');
         await expect(dictate()).resolves.toBe('again');
@@ -259,7 +262,7 @@ describe('provider request contracts', () => {
         return Response.json({ results: [{ alternatives: [{ transcript: 'after rotation' }] }] });
       }, async url => {
         const config = googleSettings(googleCredential('revoked@project.iam.gserviceaccount.com'));
-        const dictate = () => transcribe({ audio: audio(), settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
+        const dictate = () => transcribe({ audio: audio(), format: 'wav', settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
           signGoogleJwt: async () => 'signature' });
         await dictate();
         revoked = true;
@@ -280,7 +283,7 @@ describe('provider request contracts', () => {
           return Response.json({ results: [{ alternatives: [{ transcript: 'ok' }] }] });
         }, async url => {
           const config = googleSettings(googleCredential(`${name}@project.iam.gserviceaccount.com`));
-          const dictate = () => transcribe({ audio: audio(), settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
+          const dictate = () => transcribe({ audio: audio(), format: 'wav', settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
             signGoogleJwt: async () => 'signature' });
           setSystemTime(start);
           running.mockReturnValue(1_000);
@@ -313,7 +316,7 @@ describe('provider request contracts', () => {
         return rejected ? new Response('', { status: 401 }) : Response.json({ results: [{ alternatives: [{ transcript: 'fixed' }] }] });
       }, async url => {
         const config = googleSettings(googleCredential('rejected@project.iam.gserviceaccount.com'));
-        const dictate = () => transcribe({ audio: audio(), settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
+        const dictate = () => transcribe({ audio: audio(), format: 'wav', settings: config, signal: new AbortController().signal, fetch: viaLocal(url),
           signGoogleJwt: async () => 'signature' });
         await expect(dictate()).rejects.toThrow('HTTP 401');
         rejected = false;
@@ -328,12 +331,36 @@ describe('provider request contracts', () => {
         if (new URL(request.url).pathname === '/token') { tokenRequests++; return Response.json({ access_token: `token-${tokenRequests}`, expires_in: 3600 }); }
         return Response.json({ results: [{ alternatives: [{ transcript: 'ok' }] }] });
       }, async url => {
-        const dictate = (clientEmail: string) => transcribe({ audio: audio(), settings: googleSettings(googleCredential(clientEmail)),
+        const dictate = (clientEmail: string) => transcribe({ audio: audio(), format: 'wav', settings: googleSettings(googleCredential(clientEmail)),
           signal: new AbortController().signal, fetch: viaLocal(url), signGoogleJwt: async () => 'signature' });
         await dictate('first@project.iam.gserviceaccount.com');
         await dictate('second@project.iam.gserviceaccount.com');
         expect(tokenRequests).toBe(2);
       });
     });
+  });
+});
+
+describe('compressed recordings', () => {
+  test('a compressed recording is uploaded as itself, named as M4A', async () => {
+    const recording = new Blob([new Uint8Array(4_000)], { type: 'audio/mp4' });
+    const uploads: { name: string; bytes: number }[] = [];
+    // On iOS the recording is an Expo File, which React Native's Blob constructor would turn into text.
+    const append = spyOn(FormData.prototype, 'append');
+    try {
+      await withServer(async request => {
+        const file = (await request.formData()).get('file');
+        if (!(file instanceof File)) throw new Error('The upload was not a file.');
+        uploads.push({ name: file.name, bytes: file.size });
+        return Response.json({ text: 'compressed words' });
+      }, async url => {
+        await expect(transcribe({ audio: recording, format: 'm4a', settings: settings(`${url}/inference`), signal: new AbortController().signal, fetch: globalThis.fetch }))
+          .resolves.toBe('compressed words');
+      });
+      expect(append.mock.calls.find(call => call[0] === 'file')?.[1]).toBe(recording);
+    } finally {
+      append.mockRestore();
+    }
+    expect(uploads).toEqual([{ name: 'recording.m4a', bytes: 4_000 }]);
   });
 });
