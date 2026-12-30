@@ -67,11 +67,8 @@ export interface TranscriptionRequest {
    * otherwise the complete upload above runs with the usual rules.
    */
   liveUpload?: LiveAudioUpload | null;
-  /**
-   * Set for a clip that is not near-silent. A compressed upload answered with empty text is then
-   * retried once as WAV: a provider that cannot read the WebM may return nothing instead of an error.
-   */
-  retryEmptyAsWav?: boolean;
+  /** Set for a clip the silence gate would discard. Recognizing it only as WAV does not show the provider cannot read WebM. */
+  nearSilent?: boolean;
   recognition: RecognitionSettings;
   /** Aborts in-flight provider requests and prevents further ones (auth, retries). */
   signal?: AbortSignal;
@@ -424,13 +421,14 @@ async function transcribeCompleteUpload(transcriber: Transcriber, request: Trans
     const wavText = await transcriber.transcribe(wavRequest);
     // Only a WAV that then succeeds shows the format was the problem, not the model or language. After an
     // answer without a transcript, success means text: a clip with no speech is unreadable in both formats.
-    if (error.status !== undefined || wavText.trim()) remember({ status: error.status });
+    if (error.status !== undefined || (wavText.trim() && !request.nearSilent)) remember({ status: error.status });
     return wavText;
   }
-  if (text.trim() || !request.retryEmptyAsWav || request.signal?.aborted) return text;
+  // A provider that cannot read the WebM may return nothing instead of an error.
+  if (text.trim() || request.signal?.aborted) return text;
   const wavText = await transcriber.transcribe(wavRequest);
   // Empty for WebM and speech in WAV: the format was the problem. Empty for both: the speech was not recognized either way.
-  if (wavText.trim()) remember({ emptyCompressed: true });
+  if (wavText.trim() && !request.nearSilent) remember({ emptyCompressed: true });
   return wavText;
 }
 

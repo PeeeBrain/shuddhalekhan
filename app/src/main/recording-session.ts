@@ -140,6 +140,8 @@ interface RecordingRunContext {
 
 /** A live upload's state: its WebM writer, the open request, how many packets it has written, and whether it still takes them. */
 interface LiveRun {
+  /** Samples recorded so far. */
+  spooled: number;
   loudRun: LoudRunDetector;
   /** The recording holds sound the silence gate accepts. Nothing is sent live before that, in either mode. */
   admitted: boolean;
@@ -237,7 +239,7 @@ export class RecordingSession {
     if (!streaming) run.pieces = run.transcriber.startPieces?.(run.recognition, pcm => detachedPreRoll(pcm, run.preRollSamples)) ?? null;
     // Live streaming and live preview are alternatives: a streaming provider keeps its own path.
     if (run.compressed && !streaming && acceptsLiveUpload(transcriber)) {
-      run.live = { loudRun: new LoudRunDetector(), admitted: false, writer: null, upload: null, sent: 0, stopped: false };
+      run.live = { spooled: 0, loudRun: new LoudRunDetector(), admitted: false, writer: null, upload: null, sent: 0, stopped: false };
     }
 
     this.onBeginCallback?.(intent);
@@ -424,7 +426,7 @@ export class RecordingSession {
     const liveUpload = this.handOffLive(run, opus, spooled.length, lead, pcm.length, judged.length);
     try {
       this.onTranscribingCallback?.(run.intent, run.dictation, run.abort.signal);
-      const recognized = await this.recognizeWithinDeadline(run, transcriber, wav, compressedAudio, !nearSilent, liveUpload);
+      const recognized = await this.recognizeWithinDeadline(run, transcriber, wav, compressedAudio, nearSilent, liveUpload);
       if (recognized === null || this.activeRun !== run) return null;
       const text = recognized;
       if (!text.trim()) {
@@ -663,7 +665,7 @@ export class RecordingSession {
     transcriber: Transcriber,
     audioData: Uint8Array<ArrayBuffer>,
     compressedAudio: Uint8Array<ArrayBuffer> | null,
-    retryEmptyAsWav: boolean,
+    nearSilent: boolean,
     liveUpload: LiveAudioUpload | null,
   ): Promise<string | null> {
     const recognition = new AbortController();
@@ -680,7 +682,7 @@ export class RecordingSession {
         this.cancelStreaming(run);
       }, RECOGNITION_TIMEOUT_MS);
     });
-    const work = this.transcribeCompletedAudio(run, transcriber, audioData, compressedAudio, retryEmptyAsWav, liveUpload, recognition.signal);
+    const work = this.transcribeCompletedAudio(run, transcriber, audioData, compressedAudio, nearSilent, liveUpload, recognition.signal);
     work.catch(() => undefined);
     try {
       return await Promise.race([work, deadline, cancelled]);
@@ -694,7 +696,7 @@ export class RecordingSession {
     transcriber: Transcriber,
     audioData: Uint8Array<ArrayBuffer>,
     compressedAudio: Uint8Array<ArrayBuffer> | null,
-    retryEmptyAsWav: boolean,
+    nearSilent: boolean,
     liveUpload: LiveAudioUpload | null,
     signal: AbortSignal,
   ): Promise<string | null> {
@@ -729,7 +731,7 @@ export class RecordingSession {
       audio: audioData,
       compressedAudio: compressedAudio ?? undefined,
       liveUpload,
-      retryEmptyAsWav,
+      nearSilent,
       recognition: run.recognition,
       signal,
     });
@@ -837,7 +839,15 @@ export class RecordingSession {
     const run = this.activeRun;
     if (run?.id !== recordingSessionId) return;
     run.pieces?.push(pcm);
-    if (!run.live || run.live.admitted) return;
+    if (!run.live) return;
+    // Audio past the provider's limit is never transcribed, so it must not start a live upload; one already open cannot be used.
+    const maxSamples = (run.transcriber.capabilities.maxDurationSeconds ?? Infinity) * 16_000;
+    run.live.spooled += pcm.byteLength >> 1;
+    if (run.live.spooled > maxSamples) {
+      this.abortLive(run);
+      return;
+    }
+    if (run.live.admitted) return;
     // Until capture is ready, how much of the head the gate skips is unknown.
     const skip = run.state === 'starting' ? Infinity : run.gateSkipSamples;
     run.live.admitted = run.live.loudRun.push(new Int16Array(pcm.buffer, pcm.byteOffset, pcm.byteLength >> 1), skip);
