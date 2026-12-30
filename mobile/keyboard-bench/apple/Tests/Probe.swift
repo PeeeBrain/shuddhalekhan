@@ -225,5 +225,6 @@ final class Probe: XCTestCase {
         }
         try file.close()
         write(String(format: "messages\t%d\tretyped\t%d\tstill short\t%d\tseconds\t%.0f", done, again, lost, Date().timeIntervalSince(began)), to: "messages.log")
+        XCTAssertGreaterThan(done, 0, "no message arrived whole")
     }
 }
