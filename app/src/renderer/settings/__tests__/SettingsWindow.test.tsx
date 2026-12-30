@@ -507,6 +507,30 @@ describe('Settings navigation', () => {
     expect(settingsIpc.deleteManagedLocalModel).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { model: 'granite', gpu: 'ready', deletable: false },
+    { model: 'granite', gpu: 'missing', deletable: true },
+    { model: 'parakeet', gpu: 'ready', deletable: true },
+  ] as const)('offers to delete $model CPU files only when that leaves its $gpu GPU files working', async ({ model, gpu, deletable }: {
+    model: 'granite' | 'parakeet'; gpu: 'ready' | 'missing'; deletable: boolean;
+  }) => {
+    const files = (kind: 'ready' | 'missing', modelId: string) => ({ downloadBytes: 1, installedBytes: 1,
+      state: kind === 'ready' ? { kind, modelId, path: modelId } : { kind, modelId } });
+    renderSettings({
+      config: baseConfig({ transcription: { ...baseConfig().transcription, activeProvider: 'managed-local' },
+        managedLocal: { model, devices: {} } }),
+      managedLocalSnapshot: () => ({
+        ...localSnapshot(true),
+        catalog: [{ key: model, cpu: files('ready', model), cuda: files(gpu, `${model}-cuda`) }],
+      }),
+    });
+    await waitForLoaded();
+
+    expect(await screen.findByText('CPU files')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: 'Delete CPU files' })).toHaveLength(deletable ? 1 : 0);
+    expect(screen.queryAllByRole('button', { name: 'Delete GPU files' })).toHaveLength(gpu === 'ready' ? 1 : 0);
+  });
+
   it.each(['settings', 'onboarding'] as const)('keeps previous Parakeet files usable in %s until an explicit update', async (screenMode: 'settings' | 'onboarding') => {
     const { settingsIpc } = renderSettings({
       config: baseConfig({ transcription: { ...baseConfig().transcription, activeProvider: 'managed-local' },
