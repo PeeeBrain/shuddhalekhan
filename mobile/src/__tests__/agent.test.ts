@@ -438,10 +438,10 @@ describe('agent MCP connections', () => {
     // start together always overlap, however fast the server answers.
     let inflight = 0;
     let refused = 0;
-    const first = agentMCPHandler(newMCPFixtureState('first-gateway'));
-    const second = agentMCPHandler(newMCPFixtureState('second-gateway'));
+    const states = [newMCPFixtureState('first-gateway'), newMCPFixtureState('second-gateway')];
+    const [first, second] = states.map(agentMCPHandler);
     const gateway = Bun.serve({ hostname: '127.0.0.1', port: 0,
-      fetch: request => (new URL(request.url).pathname === '/one' ? first : second)(request) });
+      fetch: request => (new URL(request.url).pathname === '/one/mcp' ? first! : second!)(request) });
     const busyGatewayFetch: typeof globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       // Session closes go together and may be refused; only the command's own requests must get through.
@@ -461,6 +461,7 @@ describe('agent MCP connections', () => {
           fetch: busyGatewayFetch, onStatus: () => {}, approve: async () => true });
         expect(text).toBe('Done.');
         expect(refused).toBe(0);
+        expect(states.map(state => state.lists)).toEqual([1, 1]);
       });
     } finally {
       gateway.stop(true);
