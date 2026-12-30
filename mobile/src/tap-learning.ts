@@ -3,7 +3,7 @@ import type { DictationPreferences } from './dictation-preference-schema';
 
 const ints = z.array(z.number().int());
 
-/** `KeyboardSession.TapLearning` as the app last heard it (`TapLearningReports.Stored`). */
+/** `KeyboardSession.TapLearning` as the app last heard it (`KeyboardReportFile.Stored`). */
 export const tapLearningSchema = z.object({
   report: z.object({
     enabled: z.boolean(),
@@ -26,16 +26,28 @@ export const tapLearningSchema = z.object({
 export type TapLearningReport = z.infer<typeof tapLearningSchema>;
 export type TapLearningKeys = NonNullable<TapLearningReport['report']['keys']>;
 
-export type TapLearningState =
+/** A learning setting that is off, or whose switch or reset the keyboard hasn't confirmed. */
+export type UnsettledState =
   /**
-   * `pending`: the keyboard still learns until it next hears from a keyboard session. `resetPending`: it still
+   * `pending`: the keyboard still learns until it next syncs with the app. `resetPending`: it still
    * keeps what it learned until then.
    */
   | { kind: 'off'; pending: boolean; resetPending: boolean }
   /** On in the app; the keyboard hasn't confirmed since. */
   | { kind: 'turningOn' }
   /** Reset in the app; the keyboard hasn't confirmed since. */
-  | { kind: 'resetPending' }
+  | { kind: 'resetPending' };
+
+/** Null once the keyboard's `report` confirms the app's switch (`on`) and last reset. */
+export function unsettledState(on: boolean, resetAt: number, report: { enabled: boolean; resetAt: number } | undefined): UnsettledState | null {
+  const resetPending = resetAt > 0 && (!report || report.resetAt < resetAt);
+  if (!on) return { kind: 'off', pending: !resetPending && report?.enabled === true, resetPending };
+  if (resetPending) return { kind: 'resetPending' };
+  return report?.enabled ? null : { kind: 'turningOn' };
+}
+
+export type TapLearningState =
+  | UnsettledState
   /** Without Full Access the keyboard keeps what it learns in memory until it closes. */
   | { kind: 'sessionOnly'; taps: number; neededTaps: number; sessions: number; neededSessions: number }
   | { kind: 'learning'; taps: number; neededTaps: number; sessions: number; neededSessions: number }
@@ -45,17 +57,13 @@ export type TapLearningState =
 
 /**
  * What Learn Where I Tap is doing, from the app's preferences and the keyboard's last report. The app's
- * switch and Reset reach the keyboard only at its next keyboard session, so until the keyboard reports
+ * switch and Reset reach the keyboard when it next connects to the app, so until the keyboard reports
  * them back they are pending, and anything it reported from before a reset is not shown.
  */
 export function tapLearningState(preferences: DictationPreferences, stored: TapLearningReport | null): TapLearningState {
   const report = stored?.report;
-  const resetAt = preferences.adaptiveTouchResetAt ?? 0;
-  const resetPending = resetAt > 0 && (!report || report.resetAt < resetAt);
-  if (!preferences.adaptiveTouch) return { kind: 'off', pending: !resetPending && report?.enabled === true, resetPending };
-  if (resetPending) return { kind: 'resetPending' };
-  if (!report) return { kind: 'turningOn' };
-  if (!report.enabled) return { kind: 'turningOn' };
+  const unsettled = unsettledState(preferences.adaptiveTouch ?? false, preferences.adaptiveTouchResetAt ?? 0, report);
+  if (unsettled || !report) return unsettled ?? { kind: 'turningOn' };
   const progress = { taps: report.taps, neededTaps: report.neededTaps, sessions: report.sessions, neededSessions: report.neededSessions };
   if (!report.saved) return { kind: 'sessionOnly', ...progress };
   if (report.active) return { kind: 'active' };
@@ -72,7 +80,7 @@ export function currentKeys(state: TapLearningState, stored: TapLearningReport |
 
 /**
  * Autocorrect as the keyboard last applied it, from a current report: whether it is off there, and whether the
- * app's switch differs and so waits for the keyboard's next session. Learned centres are read only while it is on.
+ * app's switch differs and so waits for the next sync. Learned centres are read only while it is on.
  */
 export function keyboardAutocorrect(state: TapLearningState, preferences: DictationPreferences, stored: TapLearningReport | null) {
   const report = ['sessionOnly', 'learning', 'standingBy', 'active'].includes(state.kind) ? stored?.report : undefined;

@@ -16,11 +16,15 @@ struct DictationPreferences: Codable, Sendable {
   /// When Reset Tap Learning last ran, in seconds since 1970; the keyboard forgets what it learned
   /// before then (`KeyboardSession.State.adaptiveTouchResetAt`). Nil until the first reset.
   var adaptiveTouchResetAt: Double?
+  /// The keyboard's Learn My Spellings (`KeyboardSession.State.personalSpellings`); nil is on.
+  var personalSpellings: Bool?
+  /// When Erase Learned Spellings last ran, like `adaptiveTouchResetAt`.
+  var personalSpellingsResetAt: Double?
 
   func validated() throws -> Self {
     guard [5, 10, 15, 30].contains(sessionMinutes),
           let vocabulary = DictationVocabulary.validated(vocabulary),
-          adaptiveTouchResetAt.map({ $0.isFinite && $0 > 0 }) ?? true else {
+          [adaptiveTouchResetAt, personalSpellingsResetAt].allSatisfy({ $0.map { $0.isFinite && $0 > 0 } ?? true }) else {
       throw DictationPreferenceError.invalid
     }
     var value = self

@@ -13,6 +13,9 @@ export const preferencesSchema = z.object({
   // Learn Where I Tap and Reset Tap Learning, also missing from older app builds.
   adaptiveTouch: z.boolean().optional(),
   adaptiveTouchResetAt: z.number().optional(),
+  // Learn My Spellings and Erase Learned Spellings, also missing from older app builds.
+  personalSpellings: z.boolean().optional(),
+  personalSpellingsResetAt: z.number().optional(),
 });
 export type DictationPreferences = z.infer<typeof preferencesSchema>;
 export type DictationStyle = DictationPreferences['style'];

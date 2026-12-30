@@ -113,6 +113,42 @@ struct KeyboardBridgeCheck {
     }
     second.stop()
     precondition(commands == [.start, .stop], "Commands were dropped or replayed")
-    print("KeyboardBridgeCheck passed: authentication, start/stop delivery, large final result, disconnect cancellation")
+    try await checkTypingSettings()
+    print("KeyboardBridgeCheck passed: authentication, voice delivery and cancellation, typing sync without a voice session")
+  }
+
+  @MainActor private static func checkTypingSettings() async throws {
+    let server = KeyboardSessionServer(acceptsVoiceCommands: false)
+    defer { server.stop() }
+    let bridge = try await server.start(expiresAt: .max)
+    var state = KeyboardSession.State.ended
+    state.autocorrect = false
+    state.adaptiveTouch = true
+    state.personalSpellings = false
+    server.publish(state)
+    server.onCommand = { _ in preconditionFailure("The typing connection admitted a voice command") }
+    let peer = Peer(bridge)
+    let report = KeyboardSession.TapLearning(enabled: true, saved: true, resetAt: 0,
+      taps: 700, sessions: 4, neededTaps: 400, neededSessions: 3, ready: true, active: false,
+      autocorrect: false, keys: nil)
+    let delivered = await withCheckedContinuation { continuation in
+      server.onTapLearning = { continuation.resume(returning: $0) }
+      peer.channel.onOpen = {
+        let command = KeyboardSession.Command(id: "typing-sync", action: .start, mode: .dictate, sentAt: KeyboardSession.nowMs())
+        peer.channel.send(KeyboardSession.Request(token: bridge.token, command: command, tapLearning: report))
+      }
+      peer.channel.start()
+    }
+    precondition(delivered == report, "The app lost the saved tap profile during typing sync")
+    // The spellings follow in a request of their own.
+    let spellings = KeyboardSession.Spellings(enabled: true, saved: true, inUse: true, resetAt: 0, words: 1, learned: 1, changed: 0,
+      takenBack: 0, blockWords: 250, blocks: [.init(words: 1, fixed: 0)], changes: [], own: [.init(word: "aahey", uses: 1, insisted: 0)])
+    let learned = await withCheckedContinuation { continuation in
+      server.onSpellings = { continuation.resume(returning: $0) }
+      peer.channel.send(KeyboardSession.Request(token: bridge.token, command: nil, spellings: spellings))
+    }
+    precondition(learned == spellings, "The app lost the learned spellings during typing sync")
+    let applied = await peer.phase(.idle)
+    precondition(applied == state && applied.sessionEndsAt == 0, "Typing preferences should arrive with no voice session")
   }
 }

@@ -72,6 +72,22 @@ struct Swipe {
         precondition(fix("theyre", after: ["kasa"]) == nil, "a contraction that lacks only its apostrophe is the decoder's to fix")
         decoder.userWords = TypingDecoder.UserWords(["Yoi"], model: model)
         precondition(fix("yoi", after: ["i", "will", "see"], toward: [2: ("u", 0.45)]) == nil, "your own word is the decoder's to keep")
+        decoder.userWords = TypingDecoder.UserWords()
+
+        // Your spellings: a word the list lacks is kept and corrected to once you use it, and one typo is not a habit.
+        precondition(model.index(of: "aahey") == nil, "pick another word the list lacks")
+        precondition(fix("aahwy", after: ["kasa"], toward: [3: ("e", 0.45)])?.replacement != "aahey", "unknown before you use it")
+        var spellings = PersonalSpellings()
+        for _ in 0..<20 { spellings.learn("aahey") }
+        decoder.personal = spellings
+        precondition(fix("aahey", after: ["kasa"])?.replacement == nil, "your spelling stays as typed")
+        precondition(fix("aahwy", after: ["kasa"], toward: [3: ("e", 0.45)])?.replacement == "aahey", "a slip near your spelling is fixed to it")
+        var once = PersonalSpellings()
+        once.learn("yoi")
+        decoder.personal = once
+        precondition(fix("yoi", after: ["i", "will", "see"], toward: [2: ("u", 0.45)])?.replacement == "you", "a typo you left once is still fixed")
+        decoder.personal = nil
+        precondition(fix("aahwy", after: ["kasa"], toward: [3: ("e", 0.45)])?.replacement != "aahey", "erasing your spellings forgets them")
         precondition(engine.isIndicInContext("mala", after: "aaj") && !engine.isIndicInContext("delhi", after: "in"), "names keep capitals in English")
 
         // Swipes: the network's words, and nothing it may not offer.
@@ -87,6 +103,7 @@ struct Swipe {
         var azerty = keys
         (azerty.centres["q"], azerty.centres["a"]) = (keys.centres["a"], keys.centres["q"])
         precondition(!SwipeNet.fits(azerty), "another arrangement is read by shape alone")
+        SpellingLearningCheck.run(model)
         print("neural typing: ok")
     }
 

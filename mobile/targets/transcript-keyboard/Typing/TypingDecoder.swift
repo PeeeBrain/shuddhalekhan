@@ -330,6 +330,37 @@ extension TypingDecoder {
     }
 }
 
+extension TypingDecoder {
+    /// Words by their letter codes, in order, one added or removed at a time.
+    fileprivate struct SortedWords: TypingDecoderWords, Sendable {
+        private(set) var codes: [[UInt8]] = []
+
+        var wordCount: Int { codes.count }
+        func length(_ i: Int) -> Int { codes[i].count }
+        func byte(_ i: Int, _ depth: Int) -> Int { depth < codes[i].count ? Int(codes[i][depth]) : -1 }
+
+        /// Where `word` is, or belongs.
+        private func place(_ word: [UInt8]) -> Int {
+            var lo = 0, hi = codes.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if codes[mid].lexicographicallyPrecedes(word) { lo = mid + 1 } else { hi = mid }
+            }
+            return lo
+        }
+
+        mutating func insert(_ word: [UInt8]) {
+            let at = place(word)
+            if at == codes.count || codes[at] != word { codes.insert(word, at: at) }
+        }
+
+        mutating func remove(_ word: [UInt8]) {
+            let at = place(word)
+            if at < codes.count, codes[at] == word { codes.remove(at: at) }
+        }
+    }
+}
+
 extension TypingDecoderModel {
     /// The model for a language in the keyboard's bundle (`Typing/Resources/<code>.typingmodel`,
     /// built by Hex's `scripts/build-typing-model.py`), mapped once per process; nil when the
@@ -516,6 +547,30 @@ nonisolated struct TypingDecoder {
     var parameters = Parameters()
     /// Your own words, searched beside the model's.
     var userWords = UserWords()
+    /// How you spell, weighed into the language model; nil while Learn My Spellings is off.
+    var personal: PersonalSpellings? {
+        get { own?.spellings }
+        set {
+            guard let newValue else { own = nil; return }
+            var words = own?.words ?? SortedWords()
+            let before = own?.spellings.known ?? [], now = newValue.known
+            if before != now {
+                for word in before.subtracting(now) { model.encode(word).map { words.remove($0) } }
+                for word in now.subtracting(before) { model.encode(word).map { words.insert($0) } }
+            }
+            own = (newValue, words)
+        }
+    }
+    /// `personal`, and its `known` words to search beside the model's.
+    private var own: (spellings: PersonalSpellings, words: SortedWords)?
+    private var personalWords: SortedWords { own?.words ?? SortedWords() }
+
+    /// This decoder without your spellings, for what the keyboard would do without them.
+    func withoutPersonal() -> TypingDecoder {
+        var decoder = self
+        decoder.own = nil
+        return decoder
+    }
     /// Words never offered; set by `AutocorrectEngine` for the language and Suggest swear words.
     var neverSuggest = NeverSuggest()
 
@@ -558,12 +613,26 @@ nonisolated struct TypingDecoder {
         var literalLM = literalIndex.map { lmCost($0, after: prev) }
             ?? (literalIsValid ? parameters.unknownValidCost : parameters.unknownCost)
         if literalIsYours { literalLM = min(literalLM, parameters.userWordCost) }
+        let literalIsPersonal = personal?.knows(typed) == true
+        if let personal { literalLM = personal.cost(of: typed, shipped: literalLM) }
         literalCost += parameters.lmWeight * literalLM
 
         var readings: [Reading] = []
         for (word, spatial) in search(model, costs, range: 0..<costs.count, limit: 5, maxEdits: parameters.maxEdits, skipping: neverSuggest.words)
         where word != literalIndex && !neverSuggest.follows(word, after: prev) {
-            readings.append(Reading(text: model.word(word), cost: spatial + parameters.lmWeight * lmCost(word, after: prev)))
+            let text = model.word(word), shipped = lmCost(word, after: prev)
+            readings.append(Reading(text: text, cost: spatial + parameters.lmWeight * (personal?.cost(of: text, shipped: shipped) ?? shipped)))
+        }
+        let personalWords = personalWords
+        if let personal, personalWords.wordCount > 0 {
+            for (word, spatial) in search(personalWords, costs, range: 0..<costs.count, limit: 3, maxEdits: parameters.maxEdits)
+            where personalWords.codes[word] != letters {
+                let codes = personalWords.codes[word], index = model.index(ofCodes: codes)
+                let text = String(codes.map { model.characters[Int($0)] })
+                if let index, neverSuggest.words.contains(index) || neverSuggest.follows(index, after: prev) { continue }
+                let shipped = index.map { lmCost($0, after: prev) } ?? parameters.unknownCost
+                readings.append(Reading(text: text, cost: spatial + parameters.lmWeight * personal.cost(of: text, shipped: shipped)))
+            }
         }
         if !userWords.isEmpty {
             let blocked = Set(userWords.codes.indices.filter { index in
@@ -587,7 +656,7 @@ nonisolated struct TypingDecoder {
 
         var replacement: String?
         if let best = readings.first {
-            var margin = (literalIndex != nil || literalIsValid || literalIsYours) ? parameters.validMargin : parameters.autoMargin
+            var margin = (literalIndex != nil || literalIsValid || literalIsYours || literalIsPersonal) ? parameters.validMargin : parameters.autoMargin
             if Self.withoutAccents(best.text.lowercased()) == Self.withoutAccents(typed) {
                 margin = min(margin, parameters.accentMargin)
             }
@@ -598,7 +667,7 @@ nonisolated struct TypingDecoder {
         // words run together. Never second-guess a dictionary word, one of yours, or a
         // likelier reading that only missed the margin. German is left out: its model is
         // lowercase and its nouns take their capital in the single-word path.
-        if replacement == nil, literalIndex == nil, !literalIsValid, !literalIsYours,
+        if replacement == nil, literalIndex == nil, !literalIsValid, !literalIsYours, !literalIsPersonal,
            model.language != "de", parameters.splits, letters.count >= 5,
            let fallback = missedSpaceReading(costs: costs, letters: letters, prev: prev, literalCost: literalCost) {
             let best = readings.first
@@ -1013,6 +1082,8 @@ extension TypingDecoder {
         var literalLM = literalIndex.map { lmCost($0, after: prev) }
             ?? (literalIsValid ? parameters.unknownValidCost : parameters.unknownCost)
         if literalIsYours { literalLM = min(literalLM, parameters.userWordCost) }
+        let literalIsPersonal = personal?.knows(typed) == true
+        if let personal { literalLM = personal.cost(of: typed, shipped: literalLM) }
         literalCost += parameters.lmWeight * literalLM
 
         var readingLM = Double.infinity
@@ -1020,8 +1091,11 @@ extension TypingDecoder {
             readingLM = lmCost(index, after: prev)
         }
         if userWords.index(of: codes) != nil { readingLM = min(readingLM, parameters.userWordCost) }
+        if let personal, personal.knows(reading.lowercased()) {
+            readingLM = personal.cost(of: reading.lowercased(), shipped: min(readingLM, parameters.unknownCost))
+        }
         guard readingLM.isFinite else { return false }
-        var margin = (literalIndex != nil || literalIsValid || literalIsYours) ? parameters.validMargin : parameters.autoMargin
+        var margin = (literalIndex != nil || literalIsValid || literalIsYours || literalIsPersonal) ? parameters.validMargin : parameters.autoMargin
         if margin > parameters.accentMargin, Self.withoutAccents(reading.lowercased()) == Self.withoutAccents(typed) {
             margin = parameters.accentMargin
         }
