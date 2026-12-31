@@ -185,6 +185,8 @@ mock.module('../native/clipboard', () => ({
   getClipboardSequenceNumber,
   // These flows only assert the transcript was staged; the transient-versus-copy split is owned by
   // the transaction manager and native clipboard tests.
+  captureWindowsClipboard: () => ({ wasEmpty: false, windowsFormats: [{ format: 13, bytes: Buffer.from(electronMock.clipboard.readText()) }] }),
+  restoreWindowsClipboard: ([text]: { bytes: Buffer }[]) => electronMock.clipboard.write({ text: text.bytes.toString() }),
   writeTransientClipboardText: (text: string) => {
     electronMock.clipboard.writeText(text);
     return 'staged';

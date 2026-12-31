@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { electronMock, installElectronMock, resetElectronMock } from '../../test/electron-mock';
 
 installElectronMock();
@@ -8,18 +8,17 @@ mock.module('electron-store', () => ({ default: class {
   get(key: string) { return this.values[key]; }
   set(key: string, value: unknown) { this.values[key] = value; }
 } }));
-let sequence = 0;
-mock.module('../native/clipboard', () => ({
-  getClipboardSequenceNumber: () => sequence,
-  writeTransientClipboardText: () => 'staged',
-}));
 const { ElectronClipboardAdapter } = await import('../production-adapters');
 
-describe('clipboard preservation', () => {
+// Windows copies the raw clipboard instead; see native/clipboard.test.ts.
+describe('clipboard preservation through Electron', () => {
+  const { platform } = process;
   beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
     resetElectronMock();
-    electronMock.clipboard.write.mockImplementation(() => { sequence += 1; });
-    electronMock.clipboard.clear.mockImplementation(() => { sequence += 1; });
+  });
+  afterAll(() => {
+    Object.defineProperty(process, 'platform', { value: platform });
   });
 
   it('restores rich text and its plain representation in one clipboard replacement', () => {
@@ -30,7 +29,7 @@ describe('clipboard preservation', () => {
     const adapter = new ElectronClipboardAdapter();
     const snapshot = adapter.captureSnapshot();
 
-    adapter.restoreSnapshot(snapshot);
+    adapter.restoreSnapshot(snapshot, 1);
 
     expect(electronMock.clipboard.write).toHaveBeenCalledTimes(1);
     expect(electronMock.clipboard.write).toHaveBeenCalledWith({
@@ -53,8 +52,8 @@ describe('clipboard preservation', () => {
     const adapter = new ElectronClipboardAdapter();
     const snapshot = adapter.captureSnapshot();
 
-    adapter.restoreSnapshot(snapshot);
-    adapter.restoreSnapshot(snapshot);
+    adapter.restoreSnapshot(snapshot, 1);
+    adapter.restoreSnapshot(snapshot, 1);
 
     expect(electronMock.nativeImage.createFromBuffer).not.toHaveBeenCalled();
     expect(electronMock.clipboard.write).toHaveBeenCalledTimes(2);
@@ -74,7 +73,7 @@ describe('clipboard preservation', () => {
     electronMock.clipboard.readImage.mockReturnValue(image);
     const adapter = new ElectronClipboardAdapter();
 
-    adapter.restoreSnapshot(adapter.captureSnapshot());
+    adapter.restoreSnapshot(adapter.captureSnapshot(), 1);
 
     expect(electronMock.clipboard.write).toHaveBeenCalledTimes(1);
     expect(electronMock.clipboard.write).toHaveBeenCalledWith({
@@ -91,11 +90,5 @@ describe('clipboard preservation', () => {
 
     expect(snapshot.image).toBe(image as never);
     expect(snapshot.skippedFormats).toEqual([]);
-  });
-
-  it.if(process.platform === 'win32')('reports a restore that another app\'s clipboard lock silently dropped', () => {
-    electronMock.clipboard.write.mockImplementation(() => {});
-    expect(() => new ElectronClipboardAdapter().restoreSnapshot({ wasEmpty: false, text: 'hello' }))
-      .toThrow('locked');
   });
 });

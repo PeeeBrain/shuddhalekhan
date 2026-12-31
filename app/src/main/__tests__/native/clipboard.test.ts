@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test';
+import { installElectronMock } from '../../../test/electron-mock';
 
 const vi = { fn: mock };
 let sendInputResult = 4;
@@ -37,6 +38,10 @@ mock.module('koffi', () => ({
     decode: vi.fn(),
   },
 }));
+
+installElectronMock();
+mock.module('../../config', () => ({ getConfig: () => ({}) }));
+const { ElectronClipboardAdapter } = await import('../../production-adapters');
 
 import type {
   simulatePaste as SimulatePaste,
@@ -133,6 +138,114 @@ describe.skipIf(process.platform !== 'win32')('native transient clipboard write'
     expect(funcs.get('CloseClipboard')).toHaveBeenCalledTimes(1);
   });
 
+});
+
+describe.skipIf(process.platform !== 'win32')('Windows clipboard preservation', () => {
+  const CF_HDROP = 15;
+  const CF_DIBV5 = 17;
+  const registered = ['ExcludeClipboardContentFromMonitorProcessing', 'PNG', 'Preferred DropEffect', 'FileGroupDescriptorW', 'FileContents'];
+  const id = (name: string) => 0xc100 + registered.indexOf(name);
+  let clipboard: Map<number, Buffer>;
+  let sequence: number;
+
+  beforeEach(() => {
+    funcs.clear();
+    impls.clear();
+    sequence = 1;
+    let open = false;
+    // Memory blocks are their own handles: a fresh one from GlobalAlloc, or the clipboard's from GetClipboardData.
+    type Block = { bytes: Buffer };
+    const others = new Map<string, number>();
+    impls.set('RegisterClipboardFormatW', (name: string) => {
+      if (registered.includes(name)) return id(name);
+      if (!others.has(name)) others.set(name, 0xc200 + others.size);
+      return others.get(name);
+    });
+    impls.set('CreateWindowExW', () => ({ owner: true }));
+    impls.set('GetClipboardSequenceNumber', () => sequence);
+    impls.set('OpenClipboard', () => Number(open = true));
+    impls.set('CloseClipboard', () => Number(!(open = false)));
+    impls.set('EmptyClipboard', () => {
+      clipboard.clear();
+      sequence += 1;
+      return Number(open);
+    });
+    impls.set('EnumClipboardFormats', (previous: number) => {
+      const formats = [...clipboard.keys()];
+      return open ? formats[previous === 0 ? 0 : formats.indexOf(previous) + 1] ?? 0 : 0;
+    });
+    impls.set('GetClipboardData', (format: number): Block | null => {
+      const bytes = clipboard.get(format);
+      return open && bytes ? { bytes } : null;
+    });
+    impls.set('GlobalAlloc', (_flags: number, size: number): Block => ({ bytes: Buffer.alloc(size) }));
+    impls.set('GlobalSize', (block: Block) => block.bytes.length);
+    impls.set('GlobalLock', (block: Block) => block.bytes);
+    impls.set('RtlMoveMemory', (target: Buffer, source: Buffer, length: number) => { source.copy(target, 0, 0, length); });
+    impls.set('SetClipboardData', (format: number, block: Block) => {
+      if (!open) return null;
+      clipboard.set(format, block.bytes);
+      return block;
+    });
+  });
+
+  // The path list and drop effect are opaque bytes here; what matters is that they come back unchanged.
+  for (const [copied, formats] of [
+    ['files cut in Explorer', [[CF_HDROP, 'C:\\a.txt'], [id('Preferred DropEffect'), 'move']]],
+    ['an image an app copied only as PNG', [[id('PNG'), 'png bytes']]],
+    ['an image with transparency', [[CF_DIBV5, 'premultiplied bgra']]],
+  ] as [string, [number, string][]][]) {
+    it(`puts back ${copied} byte for byte after a Dictation paste`, () => {
+      const original = formats.map(([format, content]): [number, Buffer] => [format, Buffer.from(content)]);
+      clipboard = new Map(original);
+      const adapter = new ElectronClipboardAdapter();
+
+      const snapshot = adapter.captureSnapshot();
+      expect(snapshot.skippedFormats).toEqual([]);
+      expect(adapter.writeTransientText('transcript', sequence)).toBe('staged');
+      expect(clipboard.has(CF_UNICODETEXT)).toBe(true);
+      adapter.restoreSnapshot(snapshot, sequence);
+
+      expect([...clipboard]).toEqual(original);
+    });
+  }
+
+  it('keeps a copied password out of clipboard history when its app marked it without any data', () => {
+    const marker = id('ExcludeClipboardContentFromMonitorProcessing');
+    clipboard = new Map([[marker, Buffer.alloc(0)], [CF_UNICODETEXT, Buffer.from('secret')]]);
+    const adapter = new ElectronClipboardAdapter();
+    const snapshot = adapter.captureSnapshot();
+    adapter.writeTransientText('transcript', sequence);
+
+    adapter.restoreSnapshot(snapshot, sequence);
+
+    expect([...clipboard.keys()]).toEqual([marker, CF_UNICODETEXT]);
+  });
+
+  it('leaves a copy made while the restore waits for the clipboard alone', () => {
+    clipboard = new Map([[CF_HDROP, Buffer.from('old file')]]);
+    const adapter = new ElectronClipboardAdapter();
+    const snapshot = adapter.captureSnapshot();
+    adapter.writeTransientText('transcript', sequence);
+    const staged = sequence;
+    const open = impls.get('OpenClipboard');
+    impls.set('OpenClipboard', () => {
+      clipboard = new Map([[CF_HDROP, Buffer.from('new file')]]);
+      sequence += 1;
+      return open?.();
+    });
+
+    adapter.restoreSnapshot(snapshot, staged);
+
+    expect(clipboard.get(CF_HDROP)?.toString()).toBe('new file');
+  });
+
+  it('reports files it cannot put back, such as a mail attachment, instead of treating the clipboard as empty', () => {
+    clipboard = new Map([[id('FileGroupDescriptorW'), Buffer.from('names')], [id('FileContents'), Buffer.from('stream')],
+      [id('Preferred DropEffect'), Buffer.from('copy')]]);
+
+    expect(new ElectronClipboardAdapter().captureSnapshot().skippedFormats).not.toEqual([]);
+  });
 });
 
 // SendInput dispatch; native X11 dispatch has an isolated-server integration test.
