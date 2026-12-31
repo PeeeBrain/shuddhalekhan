@@ -102,7 +102,7 @@ describe('ManagedStdioMcpTransport', () => {
       cancelToolCallsOnClose: true,
     }));
     const pid = await startTransport(transport);
-    await transport.send({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'desktop_wait' } });
+    await transport.send({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'list_windows' } });
     // Its command child may outlive it, so the caller must fall back to the sidecar's process group.
     await expect(transport.close()).rejects.toThrow('did not stop');
     await waitFor(() => !isPidAlive(pid));
