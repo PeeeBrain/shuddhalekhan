@@ -3,8 +3,15 @@ import type { DictationTargetSnapshot, PasteStrategy, InjectResult } from '../ty
 import { buildPasteStrategyEvents, type PasteDispatchResult } from './paste-strategy';
 import { markTiming } from './eval-timing';
 
+export interface WindowsClipboardFormat {
+  format: number;
+  bytes: Buffer;
+}
+
 export interface ClipboardSnapshot {
   wasEmpty: boolean;
+  /** Windows only, and the only content set there: the raw clipboard, so files and image alpha come back exactly. */
+  windowsFormats?: WindowsClipboardFormat[];
   text?: string;
   html?: string;
   rtf?: string;
@@ -19,7 +26,8 @@ export interface ClipboardSnapshot {
 
 export interface ClipboardIO {
   captureSnapshot(): ClipboardSnapshot;
-  restoreSnapshot(snapshot: ClipboardSnapshot): void;
+  /** Where the OS allows, a copy made since `expectedSequence` is left alone. */
+  restoreSnapshot(snapshot: ClipboardSnapshot, expectedSequence: number): void;
   /** A deliberate copy: an ordinary clipboard entry the user keeps. */
   writeText(text: string): void;
   /**
@@ -203,7 +211,13 @@ export class ClipboardTransactionManager {
         // While our previous transcript still holds the clipboard (restore waiting or failed), keep that paste's
         // original, so it never flashes back between pastes. Anyone else's copy makes the pending restore moot.
         if (this.pendingRestore?.sequence !== sequenceBeforeCapture) this.pendingRestore = null;
-        snapshot = this.pendingRestore?.snapshot ?? this.clipboardIO.captureSnapshot();
+        try {
+          snapshot = this.pendingRestore?.snapshot ?? this.clipboardIO.captureSnapshot();
+        } catch (error) {
+          // Reading never changes the clipboard, so nothing pasted and Retry is safe.
+          return { kind: 'input-blocked', acceptedEvents: 0,
+            reason: this.formatError('Clipboard transaction failed', error) };
+        }
         if (snapshot.skippedFormats?.length) {
           return { kind: 'input-blocked', acceptedEvents: 0,
             reason: 'The current clipboard cannot be fully preserved. Copy the transcript when ready to replace it.' };
@@ -332,7 +346,7 @@ export class ClipboardTransactionManager {
     }
 
     try {
-      this.clipboardIO.restoreSnapshot(snapshot);
+      this.clipboardIO.restoreSnapshot(snapshot, sequenceAfterStage);
     } catch {
       return 'failed';
     }

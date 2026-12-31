@@ -1,7 +1,7 @@
 import { clipboard } from 'electron';
 import { resolvePasteStrategy } from './paste-strategy';
 import { getConfig } from './config';
-import { getClipboardSequenceNumber, writeTransientClipboardText } from './native/clipboard';
+import { captureWindowsClipboard, restoreWindowsClipboard, writeTransientClipboardText } from './native/clipboard';
 import type {
   ClipboardIO,
   ClipboardSnapshot,
@@ -39,6 +39,8 @@ export class ElectronClipboardAdapter implements ClipboardIO {
   constructor(private maxSize = 50 * 1024 * 1024) {}
 
   public captureSnapshot(): ClipboardSnapshot {
+    // Electron cannot read copied files or a lone "PNG" format on Windows, and it re-encodes image alpha.
+    if (process.platform === 'win32') return captureWindowsClipboard();
     const formats = clipboard.availableFormats();
     const skippedFormats = new Set<string>();
     for (const format of formats) {
@@ -120,9 +122,10 @@ export class ElectronClipboardAdapter implements ClipboardIO {
     return snapshot;
   }
 
-  public restoreSnapshot(snapshot: ClipboardSnapshot): void {
-    const before = process.platform === 'win32' ? getClipboardSequenceNumber() : undefined;
-    if (snapshot.wasEmpty) {
+  public restoreSnapshot(snapshot: ClipboardSnapshot, expectedSequence: number): void {
+    if (snapshot.windowsFormats) {
+      restoreWindowsClipboard(snapshot.windowsFormats, expectedSequence);
+    } else if (snapshot.wasEmpty) {
       clipboard.clear();
     } else {
       // Each write replaces the clipboard; restore all representations together.
@@ -133,10 +136,6 @@ export class ElectronClipboardAdapter implements ClipboardIO {
         image: snapshot.image,
         bookmark: snapshot.bookmark?.title,
       });
-    }
-    // Chromium gives up silently when another process holds the clipboard open.
-    if (before !== undefined && getClipboardSequenceNumber() === before) {
-      throw new Error('The clipboard was locked by another app.');
     }
   }
 

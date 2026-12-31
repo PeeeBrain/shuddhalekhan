@@ -166,7 +166,7 @@ describe('ClipboardTransactionManager', () => {
     const result = await createManager().inject('cancelled text', { target: defaultTarget, signal: controller.signal });
     expect(result).toMatchObject({ kind: 'input-blocked', acceptedEvents: 0 });
     expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
-    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot());
+    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot(), 1);
   });
 
   it('blocks paste when the original process ID is reused by a new process', async () => {
@@ -206,7 +206,7 @@ describe('ClipboardTransactionManager', () => {
 
       expect(result.kind).toBe('target-changed');
       expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
-      expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot());
+      expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot(), 1);
     });
   }
 
@@ -222,7 +222,7 @@ describe('ClipboardTransactionManager', () => {
 
     expect(result.kind).toBe('target-changed');
     expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
-    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot());
+    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot(), 1);
   });
 
   it('restores the original clipboard when staging fails after clearing it', async () => {
@@ -232,7 +232,7 @@ describe('ClipboardTransactionManager', () => {
 
     expect(result).toEqual({ kind: 'error', message: 'Clipboard transaction failed: the transcript could not be staged' });
     expect(mockInputSimulator.simulatePaste).not.toHaveBeenCalled();
-    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot());
+    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot(), 1);
   });
 
   it('offers Retry and leaves a newer copy alone when staging fails without touching the clipboard', async () => {
@@ -249,6 +249,13 @@ describe('ClipboardTransactionManager', () => {
     expect(result).toEqual({ kind: 'input-blocked', acceptedEvents: 0,
       reason: 'Clipboard transaction failed: OpenClipboard failed (Win32 error 5)' });
     expect(mockClipboardIO.restoreSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('offers Retry when another app holds the clipboard while it is being read', async () => {
+    mockClipboardIO.captureSnapshot = mock(() => { throw new Error('OpenClipboard failed (Win32 error 5)'); });
+
+    expect(await createManager().inject('private transcript')).toMatchObject({ kind: 'input-blocked', acceptedEvents: 0 });
+    expect(mockClipboardIO.writeTransientText).not.toHaveBeenCalled();
   });
 
   it('does not stage over a copy made after the snapshot', async () => {
@@ -337,9 +344,9 @@ describe('ClipboardTransactionManager', () => {
     const fake = fakeClipboard();
     let locked = false;
     const restore = mockClipboardIO.restoreSnapshot;
-    mockClipboardIO.restoreSnapshot = mock((snapshot: ClipboardSnapshot) => {
+    mockClipboardIO.restoreSnapshot = mock((snapshot: ClipboardSnapshot, sequence: number) => {
       if (locked) throw new Error('The clipboard was locked by another app.');
-      restore(snapshot);
+      restore(snapshot, sequence);
     });
     const stageTranscript = mockClipboardIO.writeTransientText;
     mockClipboardIO.writeTransientText = mock((text: string, sequence: number): TransientWrite => {
@@ -391,9 +398,7 @@ describe('ClipboardTransactionManager', () => {
       message: 'Paste dispatch failed: SendInput failed',
     });
     await manager.flushRestore();
-    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(
-      createClipboardSnapshot()
-    );
+    expect(mockClipboardIO.restoreSnapshot).toHaveBeenCalledWith(createClipboardSnapshot(), 1);
   });
 
 });

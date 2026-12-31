@@ -21,6 +21,7 @@ tags and commit history, not from this file. Keep new entries under
 - The website is redesigned. You can tap or hold a button to try Dictation, answer an Agent Mode approval, and see the three output scripts and the iPhone keyboard.
 - Updated the desktop runtime and WebSocket library with security fixes, and refreshed the iOS runtime and shared Agent Mode providers.
 - On Windows, keys you press in other apps are held up far less by Shuddhalekhan's hotkey check, even with many agent connections set up.
+- On Windows, Dictation puts back files you copied or cut in Explorer, images an app copied only as PNG, and image transparency; they used to be lost or damaged after the paste. A copied password also keeps its app's request to stay out of clipboard history. If nothing on the clipboard can be put back, such as a copied mail attachment, Dictation leaves it alone and offers the transcript to copy instead of pasting.
 - On Windows and Linux X11, Dictation no longer stalls before pasting, by over a second for a large photo, when an image is on the clipboard. The image is still put back after the paste, and a very large one no longer blocks it.
 - Agent Mode no longer waits about five seconds before every command when an MCP server never finishes connecting. Only the first command waits for it; a server that connects later still shows up in the next command.
 - On Windows, Linux and iOS, a reply to a long Agent Mode command no longer searches again for the tools that command already found, so it answers sooner.
