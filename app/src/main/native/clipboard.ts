@@ -34,7 +34,8 @@ const PRESERVED_FORMAT_NAMES = [
   'Chromium Web Custom MIME Data Format',
 ];
 // Put back too, but no content of their own: whether files were cut or copied, and what keeps a password out of history.
-const PRESERVED_HINT_NAMES = ['Preferred DropEffect', 'ExcludeClipboardContentFromMonitorProcessing', ...EXCLUSION_FORMATS];
+const DROP_EFFECT_FORMAT = 'Preferred DropEffect';
+const PRIVACY_FORMATS = ['ExcludeClipboardContentFromMonitorProcessing', ...EXCLUSION_FORMATS];
 
 let win32Api: ReturnType<typeof loadWin32Api> | null = null;
 let clipboardOwner: unknown = null;
@@ -170,14 +171,18 @@ export function writeTransientClipboardText(text: string, expectedSequence: numb
 export function captureWindowsClipboard(): ClipboardSnapshot {
   const api = win32();
   const preserved = new Set([...PRESERVED_FORMATS, ...PRESERVED_FORMAT_NAMES.map((name) => registerFormat(api, name))]);
-  const hints = new Set(PRESERVED_HINT_NAMES.map((name) => registerFormat(api, name)));
+  const privacyMarkers = new Set(PRIVACY_FORMATS.map((name) => registerFormat(api, name)));
+  const dropEffect = registerFormat(api, DROP_EFFECT_FORMAT);
   return withOpenClipboard(api, () => {
     const windowsFormats: WindowsClipboardFormat[] = [];
     const skippedFormats: string[] = [];
     let hasContent = false;
     for (let format = Number(api.EnumClipboardFormats(0)); format; format = Number(api.EnumClipboardFormats(format))) {
-      const isHint = hints.has(format);
-      const bytes = isHint || preserved.has(format) ? getClipboardBytes(api, format) : null;
+      const isPrivacyMarker = privacyMarkers.has(format);
+      const isHint = isPrivacyMarker || format === dropEffect;
+      let bytes = isHint || preserved.has(format) ? getClipboardBytes(api, format) : null;
+      // Apps may publish a marker without data; zero means "exclude" in each of them.
+      if (isPrivacyMarker) bytes ??= DWORD_ZERO;
       if (bytes) windowsFormats.push({ format, bytes });
       if (isHint) continue;
       if (bytes) hasContent = true;
@@ -196,10 +201,17 @@ export function restoreWindowsClipboard(formats: WindowsClipboardFormat[], expec
   const api = win32();
   withOpenClipboard(api, () => {
     if (Number(api.GetClipboardSequenceNumber()) !== expectedSequence) return;
-    // Every block is ready before the clipboard is emptied, so a failure cannot leave it half restored.
-    const blocks = formats.map(({ format, bytes }) => ({ format, memory: allocateBlock(api, bytes) }));
-    if (!api.EmptyClipboard()) throw win32Failure(api, 'EmptyClipboard');
-    for (const { format, memory } of blocks) setClipboardBlock(api, format, memory);
+    // Blocks this app still owns; each leaves the list as it is handed over.
+    const blocks: { format: number; memory: unknown }[] = [];
+    try {
+      // Every block is ready before the clipboard is emptied, so running out of memory cannot lose its content.
+      for (const { format, bytes } of formats) blocks.push({ format, memory: allocateBlock(api, bytes) });
+      if (!api.EmptyClipboard()) throw win32Failure(api, 'EmptyClipboard');
+      for (let block = blocks.shift(); block; block = blocks.shift()) setClipboardBlock(api, block.format, block.memory);
+    }
+    finally {
+      for (const { memory } of blocks) api.GlobalFree(memory);
+    }
   });
 }
 

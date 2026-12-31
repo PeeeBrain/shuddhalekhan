@@ -143,7 +143,7 @@ describe.skipIf(process.platform !== 'win32')('native transient clipboard write'
 describe.skipIf(process.platform !== 'win32')('Windows clipboard preservation', () => {
   const CF_HDROP = 15;
   const CF_DIBV5 = 17;
-  const registered = ['PNG', 'Preferred DropEffect', 'FileGroupDescriptorW', 'FileContents'];
+  const registered = ['ExcludeClipboardContentFromMonitorProcessing', 'PNG', 'Preferred DropEffect', 'FileGroupDescriptorW', 'FileContents'];
   const id = (name: string) => 0xc100 + registered.indexOf(name);
   let clipboard: Map<number, Buffer>;
   let sequence: number;
@@ -209,6 +209,18 @@ describe.skipIf(process.platform !== 'win32')('Windows clipboard preservation', 
       expect([...clipboard]).toEqual(original);
     });
   }
+
+  it('keeps a copied password out of clipboard history when its app marked it without any data', () => {
+    const marker = id('ExcludeClipboardContentFromMonitorProcessing');
+    clipboard = new Map([[marker, Buffer.alloc(0)], [CF_UNICODETEXT, Buffer.from('secret')]]);
+    const adapter = new ElectronClipboardAdapter();
+    const snapshot = adapter.captureSnapshot();
+    adapter.writeTransientText('transcript', sequence);
+
+    adapter.restoreSnapshot(snapshot, sequence);
+
+    expect([...clipboard.keys()]).toEqual([marker, CF_UNICODETEXT]);
+  });
 
   it('leaves a copy made while the restore waits for the clipboard alone', () => {
     clipboard = new Map([[CF_HDROP, Buffer.from('old file')]]);
